@@ -5,7 +5,7 @@ import {
   ongoingSumExplanation,
   scopeNetSumExplanation,
   totalRewardExplanation,
-} from '../../../../shared/explanations.ts';
+} from '../../../../shared/explanations.js';
 import { queryRows, withTenantTransaction } from '../../db/transaction.js';
 import { roundMoney } from '../commission/commission.rules.js';
 import { PRODUCT_LABELS } from '../commission/catalog.js';

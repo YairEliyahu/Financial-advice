@@ -1,16 +1,17 @@
 import {
+  annualForecastExplanation,
   clientCountExplanation,
   managedAssetsExplanation,
-  monthlyTrailingExplanation,
   netRaiseExplanation,
   netRaiseWithoutWithdrawalsNote,
   raisesExplanation,
   scopeIncomeExplanation,
   todayTasksExplanation,
-} from '../../../../shared/explanations.ts';
+} from '../../../../shared/explanations.js';
 import { queryRows, type Db } from '../../db/transaction.js';
 import { formatAgorotWords, jsonMoneyToAgorot } from '../commission/money.js';
 import { toNumber } from '../../db/numbers.js';
+import { forecastShekels, loadAnnualForecast } from '../forecast/forecast.js';
 
 const TENANT = `NULLIF(current_setting('app.tenant_id', true), '')::uuid`;
 
@@ -36,7 +37,7 @@ const RAISE_FILTER = `
 `;
 
 export interface DashboardCard {
-  id: 'aum' | 'clients' | 'raisesMonth' | 'raisesYear' | 'netRaise' | 'scopeIncome' | 'monthlyTrailing' | 'tasksToday';
+  id: 'aum' | 'clients' | 'raisesMonth' | 'raisesYear' | 'netRaise' | 'scopeIncome' | 'annualForecast' | 'tasksToday';
   label: string;
   value: number;
   unit: 'money' | 'count';
@@ -211,7 +212,8 @@ export async function loadCards(
   const withdrawals = withdrawalCount > 0 ? toNumber(row.withdrawals_month) : null;
   const netRaise = withdrawals == null ? raisesMonth : (Math.round(raisesMonth * 100) - Math.round(withdrawals * 100)) / 100;
   const scope = toNumber(row.scope_month);
-  const trailing = toNumber(row.trailing_month);
+  const forecast = await loadAnnualForecast(db, input.year);
+  const forecastNet = forecastShekels(forecast.totals.totalNetAgorot);
   const tasks = Number(row.tasks_today);
   const yearLabel = String(input.year);
 
@@ -275,12 +277,12 @@ export async function loadCards(
       note: null,
     },
     {
-      id: 'monthlyTrailing',
-      label: 'נפרעים חודשיים',
-      value: trailing,
+      id: 'annualForecast',
+      label: 'תחזית שנתית',
+      value: forecastNet,
       unit: 'money',
-      href: `/deals?month=${monthKey}`,
-      explanation: monthlyTrailingExplanation(money(trailing), input.monthLabel),
+      href: `/forecast?year=${input.year}`,
+      explanation: annualForecastExplanation(money(forecastNet), yearLabel),
       note: null,
     },
     {

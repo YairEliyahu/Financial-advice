@@ -32,6 +32,12 @@ function ClientsBody() {
   const [sourceId, setSourceId] = useState('');
   const [statusId, setStatusId] = useState('');
   const [sort, setSort] = useState<'name' | 'age' | 'joined'>('name');
+  const [manufacturerId, setManufacturerId] = useState('');
+  const [manufacturers, setManufacturers] = useState<Array<{ id: string; nameHe: string; count: number }>>([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [allCount, setAllCount] = useState(0);
+  const pageSize = 50;
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<ClientImportSummary | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -53,9 +59,20 @@ function ClientsBody() {
     if (needsReview) params.set('needsReview', 'true');
     if (sourceId) params.set('sourceId', sourceId);
     if (statusId) params.set('statusId', statusId);
+    if (manufacturerId) params.set('manufacturerId', manufacturerId);
     params.set('sort', sort);
-    const payload = await api<{ clients: Client[] }>(`/api/clients?${params.toString()}`);
+    params.set('page', String(page));
+    params.set('pageSize', String(pageSize));
+    const payload = await api<{
+      clients: Client[];
+      total: number;
+      allCount: number;
+      manufacturers: Array<{ id: string; nameHe: string; count: number }>;
+    }>(`/api/clients?${params.toString()}`);
     setClients(payload.clients);
+    setTotal(payload.total);
+    setAllCount(payload.allCount);
+    setManufacturers(payload.manufacturers);
     setSelected((current) => current.filter((id) => payload.clients.some((client) => client.id === id)));
   }
 
@@ -72,9 +89,13 @@ function ClientsBody() {
   }, []);
 
   useEffect(() => {
+    setPage(1);
+  }, [query, needsReview, sourceId, statusId, sort]);
+
+  useEffect(() => {
     load().catch((caught: Error) => setError(caught.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, needsReview, sourceId, statusId, sort]);
+  }, [query, needsReview, sourceId, statusId, sort, manufacturerId, page]);
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('client');
@@ -128,6 +149,7 @@ function ClientsBody() {
     if (needsReview) params.set('needsReview', 'true');
     if (sourceId) params.set('sourceId', sourceId);
     if (statusId) params.set('statusId', statusId);
+    if (manufacturerId) params.set('manufacturerId', manufacturerId);
     params.set('sort', sort);
     setError(null);
     try {
@@ -157,7 +179,7 @@ function ClientsBody() {
         <div>
           <p className="kicker">{productName}</p>
           <h1 className="page-title">{text.title}</h1>
-          <p className="summary">{clients.length} לקוחות ברשימה</p>
+          <p className="summary">{total} לקוחות ברשימה</p>
         </div>
         <div className="head-actions">
           <button className="btn btn-secondary" type="button" onClick={() => setCreating(true)}>
@@ -225,6 +247,25 @@ function ClientsBody() {
         </div>
       </div>
 
+      <div className="scroll-chips" role="group" aria-label={text.allManufacturers}>
+        <button type="button" aria-pressed={manufacturerId === ''} onClick={() => { setPage(1); setManufacturerId(''); }}>
+          {text.allManufacturers} {allCount}
+        </button>
+        {manufacturers.map((maker) => (
+          <button
+            key={maker.id}
+            type="button"
+            aria-pressed={manufacturerId === maker.id}
+            onClick={() => {
+              setPage(1);
+              setManufacturerId(maker.id);
+            }}
+          >
+            {maker.nameHe} {maker.count}
+          </button>
+        ))}
+      </div>
+
       <div className="table-tools">
         <button
           className={needsReview ? 'btn btn-primary' : 'btn btn-ghost'}
@@ -241,7 +282,9 @@ function ClientsBody() {
       {picked.length === 1 ? <p className="muted">{text.selectTwo}</p> : null}
 
       <div className="table-scroll card">
-        {clients.length === 0 ? <p className="empty">{query || needsReview || sourceId || statusId ? text.emptyFilter : text.empty}</p> : null}
+        {clients.length === 0 ? (
+          <p className="empty">{query || needsReview || sourceId || statusId || manufacturerId ? text.emptyFilter : text.empty}</p>
+        ) : null}
         {clients.length > 0 ? (
           <table className="data-table">
             <thead>
@@ -313,6 +356,24 @@ function ClientsBody() {
           </table>
         ) : null}
       </div>
+      {total > pageSize ? (
+        <div className="table-tools">
+          <button className="btn btn-ghost" type="button" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>
+            {text.previousPage}
+          </button>
+          <span>
+            {page} / {Math.max(1, Math.ceil(total / pageSize))}
+          </span>
+          <button
+            className="btn btn-ghost"
+            type="button"
+            disabled={page * pageSize >= total}
+            onClick={() => setPage((current) => current + 1)}
+          >
+            {text.nextPage}
+          </button>
+        </div>
+      ) : null}
 
       {creating ? (
         <NewClient

@@ -27,5 +27,13 @@ export async function verifyPassword(password: string, stored: string): Promise<
 }
 
 export function normalizePhone(phone: string): string {
-  return phone.trim().replace(/[\s-]/g, '');
+  let digits = phone.trim().replace(/[\s()-]/g, '');
+  if (digits.startsWith('+')) digits = digits.slice(1);
+  if (digits.startsWith('00972')) digits = digits.slice(2);
+  if (digits.startsWith('972')) {
+    const national = digits.slice(3);
+    return national.startsWith('0') ? national : `0${national}`;
+  }
+  if (/^5\d{8}$/.test(digits)) return `0${digits}`;
+  return digits;
 }

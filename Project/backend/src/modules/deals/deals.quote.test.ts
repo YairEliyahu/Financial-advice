@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { legacyExplanation, legacyExplanations } from '../../../../shared/explanations.ts';
-import { labels } from '../../../../shared/labels.ts';
+import { legacyExplanation, legacyExplanations } from '../../../../shared/explanations.js';
+import { labels } from '../../../../shared/labels.js';
 import { jerusalemToday } from '../dashboard/dates.js';
 import { calculateNetCommission } from '../commission/commission.rules.js';
 import { formatAgorot, scopeNetAgorot, shekelsToAgorot, trailingNetAgorot, parseDecimal } from '../commission/money.js';
@@ -302,6 +302,85 @@ describe('phase 4 deal quotes', () => {
     if (gross) {
       expect(quote.legacy.grossScope).toBe(gross);
     }
+  });
+
+  it('prices הכשרה savings at 8,000 on the later version without changing the earlier snapshot', () => {
+    const nextRules = [
+      ...rules,
+      perMillion('savings-hachshara-next', savings, '8000', {
+        versionId: later.id,
+        institutionTypeId: null,
+        institutionId: hachshara,
+        pendingConfirmation: false,
+      }),
+    ];
+    const earlier = buildDealQuote(
+      request({
+        productId: savings,
+        productName: 'חיסכון',
+        institutionId: hachshara,
+        institutionTypeId: insurance,
+        dealDate: '2024-06-01',
+        rules: nextRules,
+      }),
+    );
+    expect(earlier.versionId).toBe(early.id);
+    expect(earlier.legacy.grossScope).toBe('9000.00');
+    expect(earlier.lines.some((line) => line.text === labels.pendingConfirmation)).toBe(true);
+
+    const quote = buildDealQuote(
+      request({
+        productId: savings,
+        productName: 'חיסכון',
+        institutionId: hachshara,
+        institutionTypeId: insurance,
+        dealDate: '2026-11-30',
+        rules: nextRules,
+      }),
+    );
+    const text = quote.lines.map((line) => line.text).join('\n');
+    expect(quote.versionId).toBe(later.id);
+    expect(text).toContain('8,000.00');
+    expect(text).toContain('7,200.00');
+    expect(text).toContain('3,600.00');
+    expect(text).toContain('3,050.85');
+    expect(quote.legacy.netScope).toBe('3050.85');
+    expect(quote.lines.some((line) => line.text === labels.pendingConfirmation)).toBe(false);
+    expect(earlier.legacy.grossScope).toBe('9000.00');
+  });
+
+  it('does not block a quote when the success fee rule is not active', () => {
+    const quote = buildDealQuote(
+      request({
+        productId: portfolio,
+        productName: 'ניהול תיקים',
+        variantId: hedge,
+        institutionId: ibi,
+        institutionTypeId: house,
+        rules: rules.filter((item) => item.kind !== 'success_fee' && item.id !== 'hedge-scope'),
+      }),
+    );
+    expect(quote.message).not.toContain(labels.decision.success_fee_base);
+    expect(quote.lines.some((line) => line.text.includes(labels.decision.success_fee_base))).toBe(false);
+  });
+
+  it('does not print an expected month when payment is once a year', () => {
+    const quote = buildDealQuote(
+      request({
+        productId: investment,
+        productName: 'גמל להשקעה',
+        variantId: ongoing,
+        institutionId: altshuler,
+        separateBaseAgorot: shekelsToAgorot('1000'),
+        decisions: [
+          ...decisions.filter((item) => item.key !== 'annual_payment_month'),
+          { versionId: early.id, key: 'annual_payment_month', status: 'decided', value: 'annual' },
+        ],
+      }),
+    );
+    expect(quote.figures.ongoingExpectedPayment).toBeNull();
+    expect(quote.lines.some((line) => line.text.includes(labels.expectedPayment))).toBe(false);
+    expect(quote.lines.some((line) => line.text === labels.annualPaymentUnconfigured)).toBe(false);
   });
 
   it('shows the savings waterfall 10,000 → 9,000 → 4,500 → 3,813.56', () => {

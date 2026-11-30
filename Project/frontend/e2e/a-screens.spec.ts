@@ -70,7 +70,7 @@ test.describe('responsive screens', () => {
       await expect(page.getByRole('link', { name: 'גיוסים החודש' })).toContainText('0');
       await expect(page.getByRole('link', { name: 'גיוס נטו' })).toContainText('0');
       await expect(page.getByRole('link', { name: 'עמלת היקף' })).toContainText('0');
-      await expect(page.getByRole('link', { name: 'נפרעים חודשיים' })).toContainText('0');
+      await expect(page.getByRole('link', { name: 'תחזית שנתית' })).toContainText('0');
       await audit(page, info.project.name === 'iphone');
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
         await expect(page).toHaveScreenshot('dashboard-empty.png', { fullPage: true, mask: masks(page), animations: 'disabled', caret: 'hide' });
@@ -127,6 +127,27 @@ test.describe('responsive screens', () => {
       await audit(page, info.project.name === 'iphone');
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
         await expect(page).toHaveScreenshot('today.png', { fullPage: true, mask: masks(page), animations: 'disabled', caret: 'hide' });
+      }
+    });
+
+    test(`forecast ${width}`, async ({ page }, info) => {
+      await openScreen(page, '/forecast', width);
+      await expect(page.getByRole('heading', { name: 'תחזית שנתית לחשבונית' })).toBeVisible();
+      await page.getByRole('button', { name: 'איך זה מחושב' }).click();
+      await expect(page.getByRole('dialog')).toContainText('פעם בשנה');
+      if (info.project.name === 'iphone') {
+        await page.getByRole('heading', { name: 'תחזית שנתית לחשבונית' }).click();
+      } else {
+        await page.keyboard.press('Escape');
+      }
+      await audit(page, info.project.name === 'iphone');
+      if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
+        await expect(page).toHaveScreenshot('forecast.png', {
+          fullPage: true,
+          mask: masks(page),
+          animations: 'disabled',
+          caret: 'hide',
+        });
       }
     });
 

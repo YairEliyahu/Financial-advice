@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 
 export interface EncryptedIdNumber {
   iv: string;
@@ -37,6 +37,17 @@ export function decryptIdNumber(payload: EncryptedIdNumber, key = idEncryptionKe
     decipher.final(),
   ]);
   return plain.toString('utf8');
+}
+
+export function idNumberDigits(plain: string): string {
+  return plain.replace(/\D/g, '');
+}
+
+/** Blind index for exact ID search. The SQL path compares this digest and does not decrypt. */
+export function idNumberBlindIndex(plain: string, key = idEncryptionKey()): string | null {
+  const digits = idNumberDigits(plain.trim());
+  if (digits.length < 5) return null;
+  return createHmac('sha256', key).update(digits).digest('hex');
 }
 
 export function maskIdNumber(plain: string): string {

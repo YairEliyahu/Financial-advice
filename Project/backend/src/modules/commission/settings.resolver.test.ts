@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { labels } from '../../../../shared/labels.ts';
+import { labels } from '../../../../shared/labels.js';
 import { formatAgorot, scopeNetAgorot, shekelsToAgorot, trailingNetAgorot, parseDecimal } from './money.js';
 import {
   clawbackForDate,

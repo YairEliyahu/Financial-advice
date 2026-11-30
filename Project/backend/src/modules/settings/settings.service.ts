@@ -1,6 +1,6 @@
-import { labels, type CommissionKind, type DecisionKey } from '../../../../shared/labels.ts';
+import { annualPaymentOnceValue, labels, phoenixMergedValue, type CommissionKind, type DecisionKey } from '../../../../shared/labels.js';
 import { DomainError } from '../../domain/errors.js';
-import { withTenantTransaction } from '../../db/transaction.js';
+import { queryRows, withTenantTransaction } from '../../db/transaction.js';
 import { quoteSettings, type SettingsRateRule } from '../commission/settings.resolver.js';
 import { formatRatePercent } from '../commission/money.js';
 import * as agreementsModel from '../agreements/agreements.model.js';
@@ -21,6 +21,8 @@ function decisionValueLabel(key: string, value: string | null): string | null {
     return value === 'agent_net' ? labels.clawbackBase.agent_net : labels.clawbackBase.gross_incl_vat;
   }
   if (key === 'scope_precedence' && value === 'company_wins') return labels.precedenceDecided;
+  if (key === 'annual_payment_month' && value === annualPaymentOnceValue) return labels.annualPaymentOnce;
+  if (key === 'phoenix_entity' && value === phoenixMergedValue) return labels.phoenixMerged;
   return value;
 }
 
@@ -50,7 +52,9 @@ async function presentVersion(db: Parameters<typeof settingsModel.findVersion>[0
   const splits = await settingsModel.listSplits(db, versionId);
   const clawback = await settingsModel.listClawback(db, versionId);
   const decisions = await settingsModel.listDecisions(db, versionId);
+  const features = await queryRows<{ clawback_enabled: boolean }>(db, `SELECT clawback_enabled FROM tenants`);
   return {
+    clawbackEnabled: features[0]?.clawback_enabled ?? false,
     version,
     rates: rates.map((rate) => ({
       ...rate,

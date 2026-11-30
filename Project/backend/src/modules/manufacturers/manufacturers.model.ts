@@ -30,9 +30,25 @@ export async function listManufacturers(db: Db): Promise<ManufacturerRecord[]> {
     `SELECT id, name_he, manufacturer_type
      FROM manufacturers
      WHERE manufacturer_type IS NOT NULL
+       AND merged_into_manufacturer_id IS NULL
      ORDER BY name_he`,
   );
   return rows.map(mapManufacturer);
+}
+
+export async function findManufacturerByName(db: Db, nameHe: string): Promise<{ id: string } | null> {
+  const named = await queryRows<{ id: string }>(
+    db,
+    `SELECT id FROM manufacturers WHERE name_he = $1 AND merged_into_manufacturer_id IS NULL LIMIT 1`,
+    [nameHe],
+  );
+  if (named[0]) return named[0];
+  const alias = await queryRows<{ id: string }>(
+    db,
+    `SELECT manufacturer_id AS id FROM manufacturer_aliases WHERE alias_he = $1 LIMIT 1`,
+    [nameHe],
+  );
+  return alias[0] ?? null;
 }
 
 export async function findManufacturer(db: Db, id: string): Promise<ManufacturerRecord | null> {

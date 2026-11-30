@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertNotNeonHost } from '../../shared/refuseNeon.ts';
+import { assertNotNeonHost } from '../../shared/refuseNeon.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 

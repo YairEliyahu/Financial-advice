@@ -1,7 +1,7 @@
-import { legacyExplanation, legacyExplanations, type DealExplanations } from '../../../../shared/explanations.ts';
-import { labels, type DecisionKey } from '../../../../shared/labels.ts';
+import { legacyExplanation, legacyExplanations, type DealExplanations } from '../../../../shared/explanations.js';
+import { labels, type DecisionKey } from '../../../../shared/labels.js';
 import { DomainError } from '../../domain/errors.js';
-import { withTenantTransaction, type Db } from '../../db/transaction.js';
+import { queryRows, withTenantTransaction, type Db } from '../../db/transaction.js';
 import { CALCULATION_BASE_LABELS, PRODUCT_LABELS, type ProductType } from '../commission/catalog.js';
 import { formatAgorot, shekelsToAgorot } from '../commission/money.js';
 import * as clientsModel from '../clients/clients.model.js';
@@ -267,6 +267,13 @@ async function savePriced(db: Db, dealId: string, priced: PricedDeal, tenantId: 
 
 export async function preview(tenantId: string, request: QuoteRequest): Promise<PreviewResult> {
   return withTenantTransaction(tenantId, async (db) => previewFromPriced(await priceDeal(db, pricingInput(request, request.clientId))));
+}
+
+export async function clawbackEnabled(tenantId: string): Promise<boolean> {
+  return withTenantTransaction(tenantId, async (db) => {
+    const rows = await queryRows<{ clawback_enabled: boolean }>(db, `SELECT clawback_enabled FROM tenants`);
+    return rows[0]?.clawback_enabled ?? false;
+  });
 }
 
 export async function listDeals(tenantId: string, range?: { start: string; end: string }) {

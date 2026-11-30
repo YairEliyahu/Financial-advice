@@ -1,5 +1,5 @@
-import { externalTotalExplanation, managedTotalExplanation } from '../../../../shared/explanations.ts';
-import { labels } from '../../../../shared/labels.ts';
+import { externalTotalExplanation, managedTotalExplanation } from '../../../../shared/explanations.js';
+import { labels } from '../../../../shared/labels.js';
 import { DomainError } from '../../domain/errors.js';
 import { withTenantTransaction } from '../../db/transaction.js';
 import { jerusalemToday } from '../dashboard/dates.js';

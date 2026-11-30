@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import { labels } from '../../../../shared/labels.ts';
+import { labels } from '../../../../shared/labels.js';
 import { DomainError } from '../../domain/errors.js';
 import { withTenantTransaction } from '../../db/transaction.js';
 import { ageInJerusalem } from './age.js';
 import * as clientsModel from './clients.model.js';
 import { planImport, planRename } from './importPlan.js';
-import { decryptIdNumber, encryptIdNumber, maskIdNumber } from './idNumber.js';
+import { decryptIdNumber, encryptIdNumber, idNumberBlindIndex, maskIdNumber } from './idNumber.js';
 import { applyClientMerge } from './merge.js';
 import { defaultReviewPatterns, levenshtein, normalizeClientName, reviewName, type ReviewPattern } from './names.js';
 import { buildClientsWorkbook, readClientNameColumn, type ClientExportRow } from './workbook.js';
@@ -42,7 +42,19 @@ export interface ClientListQuery {
   sourceId?: string;
   statusId?: string;
   needsReview?: boolean;
+  manufacturerId?: string;
   sort?: 'name' | 'age' | 'joined';
+  page?: number;
+  pageSize?: number;
+}
+
+export interface ClientListResult {
+  clients: ClientView[];
+  total: number;
+  allCount: number;
+  page: number;
+  pageSize: number;
+  manufacturers: clientsModel.ManufacturerClientCount[];
 }
 
 export interface ImportSummary {
@@ -133,6 +145,7 @@ function writeFrom(
     idNumberCiphertext:
       input.idNumberCiphertext !== undefined ? input.idNumberCiphertext : (existing?.idNumberCiphertext ?? null),
     idNumberAuthTag: input.idNumberAuthTag !== undefined ? input.idNumberAuthTag : (existing?.idNumberAuthTag ?? null),
+    idNumberHash: input.idNumberHash !== undefined ? input.idNumberHash : (existing?.idNumberHash ?? null),
     birthDate: input.birthDate !== undefined ? input.birthDate : (existing?.birthDate ?? null),
     isBasePortfolio: input.isBasePortfolio ?? existing?.isBasePortfolio ?? false,
     status: input.status ?? existing?.status ?? 'ACTIVE',
@@ -153,14 +166,40 @@ function isUniqueViolation(error: unknown): boolean {
   return typeof error === 'object' && error != null && 'code' in error && error.code === '23505';
 }
 
+function isIdHashViolation(error: unknown): boolean {
+  return (
+    isUniqueViolation(error) &&
+    typeof error === 'object' &&
+    error != null &&
+    'constraint' in error &&
+    String(error.constraint).includes('id_hash')
+  );
+}
+
 async function patternsFor(db: Parameters<typeof clientsModel.listReviewPatterns>[0]): Promise<ReviewPattern[]> {
   const stored = await clientsModel.listReviewPatterns(db);
   return stored.length > 0 ? stored : defaultReviewPatterns;
 }
 
-export async function listClients(tenantId: string, filter: ClientListQuery = {}): Promise<ClientView[]> {
-  const clients = await withTenantTransaction(tenantId, (db) => clientsModel.listClients(db, filter));
-  return clients.map((client) => present(client));
+export async function listClients(tenantId: string, filter: ClientListQuery = {}): Promise<ClientListResult> {
+  const page = filter.page ?? 1;
+  const pageSize = filter.pageSize ?? 50;
+  const pageResult = await withTenantTransaction(tenantId, (db) =>
+    clientsModel.listClients(db, {
+      ...filter,
+      idNumberHash: filter.q ? idNumberBlindIndex(filter.q) : null,
+      page,
+      pageSize,
+    }),
+  );
+  return {
+    clients: pageResult.clients.map((client) => present(client)),
+    total: pageResult.total,
+    allCount: pageResult.allCount,
+    page,
+    pageSize,
+    manufacturers: pageResult.manufacturers,
+  };
 }
 
 export async function getClient(tenantId: string, clientId: string): Promise<ClientDetail> {
@@ -194,6 +233,7 @@ export async function createClient(tenantId: string, input: ClientInput): Promis
     throw new DomainError('NAME_TOO_SHORT');
   }
   const encrypted = input.idNumber && input.idNumber.trim() !== '' ? encryptIdNumber(input.idNumber.trim()) : null;
+  const idNumberHash = input.idNumber && input.idNumber.trim() !== '' ? idNumberBlindIndex(input.idNumber) : null;
   const client = await withTenantTransaction(tenantId, async (db) => {
     const patterns = await patternsFor(db);
     const existing = await clientsModel.listActiveNames(db);
@@ -230,6 +270,7 @@ export async function createClient(tenantId: string, input: ClientInput): Promis
         idNumberIv: encrypted?.iv ?? null,
         idNumberCiphertext: encrypted?.ciphertext ?? null,
         idNumberAuthTag: encrypted?.authTag ?? null,
+        idNumberHash,
         birthDate: input.birthDate ?? null,
         isBasePortfolio: input.isBasePortfolio ?? false,
         status,
@@ -245,6 +286,9 @@ export async function createClient(tenantId: string, input: ClientInput): Promis
         reviewReason: review.reviewReason,
       }),
     );
+  }).catch((error: unknown) => {
+    if (isIdHashViolation(error)) throw new DomainError('DUPLICATE_ID_NUMBER');
+    throw error;
   });
   return present(client);
 }
@@ -301,6 +345,7 @@ export async function updateClient(
       statusId = match?.id ?? existing.statusId;
     }
     const encrypted = input.idNumber && input.idNumber.trim() !== '' ? encryptIdNumber(input.idNumber.trim()) : null;
+    const idNumberHash = input.idNumber && input.idNumber.trim() !== '' ? idNumberBlindIndex(input.idNumber) : null;
     const client = await clientsModel.updateClient(
       db,
       clientId,
@@ -312,6 +357,7 @@ export async function updateClient(
               idNumberIv: encrypted.iv,
               idNumberCiphertext: encrypted.ciphertext,
               idNumberAuthTag: encrypted.authTag,
+              idNumberHash,
             }
           : {}),
         ...(input.birthDate !== undefined ? { birthDate: input.birthDate } : {}),
@@ -330,6 +376,9 @@ export async function updateClient(
       }),
     );
     return present(client);
+  }).catch((error: unknown) => {
+    if (isIdHashViolation(error)) throw new DomainError('DUPLICATE_ID_NUMBER');
+    throw error;
   });
 }
 
@@ -474,6 +523,11 @@ export async function mergeClients(tenantId: string, survivorId: string, absorbI
 }
 
 export async function exportClients(tenantId: string, filter: ClientListQuery = {}): Promise<Buffer> {
-  const clients = await listClients(tenantId, filter);
-  return buildClientsWorkbook(clients.map(toExportRow));
+  const page = await withTenantTransaction(tenantId, (db) =>
+    clientsModel.listClients(db, {
+      ...filter,
+      idNumberHash: filter.q ? idNumberBlindIndex(filter.q) : null,
+    }),
+  );
+  return buildClientsWorkbook(page.clients.map((client) => toExportRow(present(client))));
 }

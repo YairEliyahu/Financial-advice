@@ -12,8 +12,8 @@ import {
   trailingAnnualExplanation,
   trailingMonthlyExplanation,
   type DealExplanations,
-} from '../../../../shared/explanations.ts';
-import { labels, type DecisionKey } from '../../../../shared/labels.ts';
+} from '../../../../shared/explanations.js';
+import { annualPaymentOnceValue, labels, type DecisionKey } from '../../../../shared/labels.js';
 import {
   afterHqAgorot,
   afterSplitAgorot,
@@ -173,10 +173,8 @@ export function scopeWaterfallLines(gross: bigint, hqRate: string, splitRate: st
 
 export function trailingWaterfallLines(annualGross: bigint, vatRate: string): QuoteLine[] {
   const vat = parseDecimal(vatRate);
-  const monthly = roundDiv(annualGross, 12n);
   return [
     moneyLine(labels.annualTrailing, annualGross),
-    moneyLine(labels.monthlyTrailing, monthly),
     moneyLine(labels.vatExtracted, trailingNetAgorot(annualGross, vat)),
     moneyLine(labels.agentNet, trailingNetAgorot(annualGross, vat)),
   ];
@@ -194,11 +192,13 @@ export function annualPaymentDate(dealDate: string, month: number): string {
   return `${payYear}-${String(month).padStart(2, '0')}-01`;
 }
 
-function paymentMonth(decisions: SettingsDecision[], versionId: string): number | null {
+function paymentMonth(decisions: SettingsDecision[], versionId: string): number | 'annual' | null {
   const decision = decisions.find(
     (item) => item.versionId === versionId && item.key === 'annual_payment_month' && item.status === 'decided',
   );
-  if (!decision?.value || !/^\d{1,2}$/.test(decision.value)) return null;
+  if (!decision?.value) return null;
+  if (decision.value === annualPaymentOnceValue) return 'annual';
+  if (!/^\d{1,2}$/.test(decision.value)) return null;
   const month = Number(decision.value);
   if (month < 1 || month > 12) return null;
   return month;
@@ -439,7 +439,11 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     figures.trailingAnnualNetAgorot = trailingNetAgorot(annual, vat).toString();
     figures.trailingMonthlyGrossAgorot = monthly.toString();
     figures.trailingMonthlyNetAgorot = trailingNetAgorot(monthly, vat).toString();
-    lines.push({ text: labels.kind.trailing }, ...descriptive(trailingQuote.lines), ...trailingWaterfallLines(annual, version.vatRate));
+    lines.push(
+      { text: labels.kind.trailing },
+      ...descriptive(trailingQuote.lines).filter((line) => !line.text.startsWith(labels.monthlyTrailing)),
+      ...trailingWaterfallLines(annual, version.vatRate),
+    );
   }
 
   const ongoingBase = needsSeparate(matched.ongoing_deposits) ? input.separateBaseAgorot : input.aumAgorot;
@@ -452,6 +456,8 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     if (month == null) {
       figures.ongoingExpectedPayment = null;
       lines.push({ text: labels.annualPaymentUnconfigured });
+    } else if (month === 'annual') {
+      figures.ongoingExpectedPayment = null;
     } else {
       const date = annualPaymentDate(input.dealDate, month);
       figures.ongoingExpectedPayment = date;

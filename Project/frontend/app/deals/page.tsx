@@ -49,6 +49,7 @@ function DealsBody({ today }: { today: string }) {
   const year = search.get('year');
   const filterLabel = month && /^\d{4}-\d{2}$/.test(month) ? `מסונן לחודש ${month}` : year && /^\d{4}$/.test(year) ? `מסונן לשנת ${year}` : null;
   const [deals, setDeals] = useState<Deal[]>([]);
+  const [clawbackEnabled, setClawbackEnabled] = useState(false);
   const [clients, setClients] = useState<Client[]>([]);
   const [manufacturers, setManufacturers] = useState<InstitutionOption[]>([]);
   const [products, setProducts] = useState<CatalogProduct[]>([]);
@@ -71,13 +72,14 @@ function DealsBody({ today }: { today: string }) {
   async function load() {
     const dealQuery = month && /^\d{4}-\d{2}$/.test(month) ? `?month=${month}` : year && /^\d{4}$/.test(year) ? `?year=${year}` : '';
     const [dealPayload, clientPayload, manufacturerPayload, productPayload, kindPayload] = await Promise.all([
-      api<{ deals: Deal[] }>(`/api/deals${dealQuery}`),
-      api<{ clients: Client[] }>('/api/clients'),
+      api<{ deals: Deal[]; clawbackEnabled: boolean }>(`/api/deals${dealQuery}`),
+      api<{ clients: Client[] }>('/api/clients?pageSize=200'),
       api<{ institutions: InstitutionOption[] }>('/api/settings/institutions'),
       api<{ products: CatalogProduct[]; variants: CatalogVariant[] }>('/api/settings/products'),
       api<{ dealKinds: DealKindOption[] }>('/api/settings/deal-kinds'),
     ]);
     setDeals(dealPayload.deals);
+    setClawbackEnabled(dealPayload.clawbackEnabled);
     setClients(clientPayload.clients);
     setManufacturers(manufacturerPayload.institutions);
     setProducts(productPayload.products.filter((product) => product.active));
@@ -257,7 +259,15 @@ function DealsBody({ today }: { today: string }) {
           {filterLabel ? <p className="meta">{filterLabel}</p> : null}
           {deals.length === 0 ? <p className="empty">{filterLabel ? 'אין עסקאות בטווח הזה' : 'עדיין אין עסקאות'}</p> : null}
           {deals.map((deal) => (
-            <DealCard key={deal.id} deal={deal} today={today} focused={focus === deal.id} onChange={load} onEdit={() => setEditing(deal)} />
+            <DealCard
+              key={deal.id}
+              deal={deal}
+              today={today}
+              focused={focus === deal.id}
+              clawbackEnabled={clawbackEnabled}
+              onChange={load}
+              onEdit={() => setEditing(deal)}
+            />
           ))}
         </div>
       </div>
@@ -334,12 +344,14 @@ function DealCard({
   deal,
   today,
   focused,
+  clawbackEnabled,
   onChange,
   onEdit,
 }: {
   deal: Deal;
   today: string;
   focused: boolean;
+  clawbackEnabled: boolean;
   onChange: () => Promise<void>;
   onEdit: () => void;
 }) {
@@ -455,7 +467,6 @@ function DealCard({
       <FigureList
         rows={[
           { label: labels.scopeFigure, value: deal.scopeLabel, explanation: deal.explanations.scope },
-          { label: labels.trailingFigure, value: deal.trailingLabel, explanation: deal.explanations.trailingMonthly },
           { label: labels.annualTrailing, value: deal.trailingAnnualLabel, explanation: deal.explanations.trailingAnnual },
           { label: labels.kind.ongoing_deposits, value: deal.ongoingAnnualLabel, explanation: deal.explanations.ongoingAnnual },
           { label: labels.agencyShare, value: deal.agencyShareLabel, explanation: deal.explanations.agencyShare },
@@ -473,7 +484,7 @@ function DealCard({
         </div>
       ) : null}
       {deal.note ? <p>{deal.note}</p> : null}
-      {clawback ? (
+      {clawbackEnabled && clawback ? (
         <p className="meta">
           {clawback.kindLabel}: {clawback.amountLabel}
           {clawback.explanation ? <HelpTip text={clawback.explanation} /> : null}
@@ -531,13 +542,15 @@ function DealCard({
               {labels.saveReceipt}
             </button>
           </form>
-          <form onSubmit={markLeft}>
-            <label htmlFor={`left-${deal.id}`}>{labels.leaveDate}</label>
-            <input id={`left-${deal.id}`} type="date" value={leftOn} onChange={(event) => setLeftOn(event.target.value)} required />
-            <button className="btn btn-danger" type="submit">
-              {labels.clientLeft}
-            </button>
-          </form>
+          {clawbackEnabled ? (
+            <form onSubmit={markLeft}>
+              <label htmlFor={`left-${deal.id}`}>{labels.leaveDate}</label>
+              <input id={`left-${deal.id}`} type="date" value={leftOn} onChange={(event) => setLeftOn(event.target.value)} required />
+              <button className="btn btn-danger" type="submit">
+                {labels.clientLeft}
+              </button>
+            </form>
+          ) : null}
         </>
       ) : null}
       {error ? <p className="error">{error}</p> : null}

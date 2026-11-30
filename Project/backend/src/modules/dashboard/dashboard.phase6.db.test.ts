@@ -312,7 +312,8 @@ describe.skipIf(!databaseUrl || !ownerUrl)('phase 6 dashboard', () => {
     expect(card('netRaise').value).toBe(12500.5);
     expect(card('netRaise').note).toContain('אין משיכות');
     expect(card('scopeIncome').value).toBe(5438.98);
-    expect(card('monthlyTrailing').value).toBe(300);
+    expect(card('annualForecast').href).toBe('/forecast?year=2026');
+    expect(card('annualForecast').value).toBeGreaterThan(0);
     expect(card('tasksToday').value).toBe(1);
     expect(card('raisesMonth').href).toBe('/deals?month=2026-11');
     expect(card('raisesYear').href).toBe('/deals?year=2026');
@@ -330,7 +331,7 @@ describe.skipIf(!databaseUrl || !ownerUrl)('phase 6 dashboard', () => {
     expect(emptyCard('raisesYear')).toBe(12500.5);
     expect(emptyCard('netRaise')).toBe(0);
     expect(emptyCard('scopeIncome')).toBe(0);
-    expect(emptyCard('monthlyTrailing')).toBe(0);
+    expect(emptyCard('annualForecast')).toBe(card('annualForecast').value);
     expect(emptyCard('clients')).toBe(2);
     expect(emptyCard('aum')).toBe(2500);
 

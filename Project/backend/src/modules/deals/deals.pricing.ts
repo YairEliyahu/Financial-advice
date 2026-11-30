@@ -2,7 +2,7 @@ import { DomainError } from '../../domain/errors.js';
 import { queryRows, type Db } from '../../db/transaction.js';
 import { isProductType, type CalculationBase, type ProductType } from '../commission/catalog.js';
 import { agorotToNumeric, jsonMoneyToAgorot, shekelsToAgorot } from '../commission/money.js';
-import type { CommissionKind, DecisionKey } from '../../../../shared/labels.ts';
+import type { CommissionKind, DecisionKey } from '../../../../shared/labels.js';
 import type { SettingsRateRule } from '../commission/settings.resolver.js';
 import * as settingsModel from '../settings/settings.model.js';
 import { buildDealQuote, snapshotFrom, type CalculationSnapshot, type DealQuote } from './deals.quote.js';

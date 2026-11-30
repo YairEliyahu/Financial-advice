@@ -6,12 +6,17 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "check:build": "npm run build && node scripts/check-build.mjs",
+    "vercel-build": "npm run check:build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "migrate": "tsx db/migrate.ts",
     "seed": "tsx db/seed.ts",
     "import:clients": "tsx src/modules/clients/import.cli.ts",
-    "cleanup:test-tenants": "tsx db/cleanupTestTenants.ts"
+    "cleanup:test-tenants": "tsx db/cleanupTestTenants.ts",
+    "lior:dry-run": "tsx db/liorAnswers.ts",
+    "lior:apply": "tsx db/liorAnswers.ts --apply"
   },
   "dependencies": {
     "cors": "^2.8.5",

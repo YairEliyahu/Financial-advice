@@ -14,8 +14,7 @@
     "moduleDetection": "force",
     "skipLibCheck": true,
     "noEmit": true,
-    "sourceMap": true,
-    "allowImportingTsExtensions": true
+    "sourceMap": true
   },
   "include": ["src/**/*.ts", "db/**/*.ts", "api/**/*.ts", "../shared/**/*.ts"]
 }

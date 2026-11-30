@@ -1,5 +1,5 @@
 import dotenv from 'dotenv';
-import { assertNotNeonHost, databaseEnvKeys } from '../../../shared/refuseNeon.ts';
+import { assertNotNeonHost, databaseEnvKeys } from '../../../shared/refuseNeon.js';
 
 let loaded = false;
 

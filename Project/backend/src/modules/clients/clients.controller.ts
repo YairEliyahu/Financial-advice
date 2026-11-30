@@ -38,7 +38,10 @@ const listQuerySchema = z.object({
   sourceId: z.string().uuid().optional(),
   statusId: z.string().uuid().optional(),
   needsReview: z.enum(['true', 'false']).optional(),
+  manufacturerId: z.string().uuid().optional(),
   sort: z.enum(['name', 'age', 'joined']).optional(),
+  page: z.string().regex(/^\d+$/).optional(),
+  pageSize: z.string().regex(/^\d+$/).optional(),
 });
 
 const upload = multer({
@@ -56,7 +59,16 @@ function listFilter(query: z.infer<typeof listQuerySchema>): clientsService.Clie
   if (query.sourceId) filter.sourceId = query.sourceId;
   if (query.statusId) filter.statusId = query.statusId;
   if (query.needsReview != null) filter.needsReview = query.needsReview === 'true';
+  if (query.manufacturerId) filter.manufacturerId = query.manufacturerId;
   if (query.sort) filter.sort = query.sort;
+  if (query.page) {
+    const page = Number(query.page);
+    if (page >= 1) filter.page = page;
+  }
+  if (query.pageSize) {
+    const pageSize = Number(query.pageSize);
+    if (pageSize >= 1 && pageSize <= 200) filter.pageSize = pageSize;
+  }
   return filter;
 }
 
@@ -81,6 +93,7 @@ clientsRouter.get(
       sourceId: queryValue(req.query.sourceId),
       statusId: queryValue(req.query.statusId),
       needsReview: queryValue(req.query.needsReview),
+      manufacturerId: queryValue(req.query.manufacturerId),
       sort: queryValue(req.query.sort),
     });
     if (!parsed.success) {
@@ -123,14 +136,17 @@ clientsRouter.get(
       sourceId: queryValue(req.query.sourceId),
       statusId: queryValue(req.query.statusId),
       needsReview: queryValue(req.query.needsReview),
+      manufacturerId: queryValue(req.query.manufacturerId),
       sort: queryValue(req.query.sort),
+      page: queryValue(req.query.page),
+      pageSize: queryValue(req.query.pageSize),
     });
     if (!parsed.success) {
       res.status(400).json({ error: 'הסינון לא תקין' });
       return;
     }
-    const clients = await clientsService.listClients(tenantId, listFilter(parsed.data));
-    res.json({ clients });
+    const page = await clientsService.listClients(tenantId, listFilter(parsed.data));
+    res.json(page);
   }),
 );
 

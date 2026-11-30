@@ -151,6 +151,7 @@ export async function listInstitutions(db: Db): Promise<InstitutionRow[]> {
     `SELECT m.id, m.name_he, m.institution_type_id, t.name_he AS type_name, m.manufacturer_type
      FROM manufacturers m
      LEFT JOIN institution_types t ON t.id = m.institution_type_id
+     WHERE m.merged_into_manufacturer_id IS NULL
      ORDER BY m.name_he`,
   );
   return rows.map((row) => ({
@@ -403,6 +404,7 @@ export async function listRates(db: Db, versionId: string): Promise<RateRow[]> {
      LEFT JOIN institution_types t ON t.id = r.institution_type_id
      LEFT JOIN manufacturers m ON m.id = r.institution_id
      WHERE r.agreement_version_id = $1
+       AND r.active
      ORDER BY p.sort_order, p.name_he, r.kind, m.name_he NULLS FIRST`,
     [versionId],
   );
@@ -481,7 +483,7 @@ export async function listDecisions(db: Db, versionId: string): Promise<Decision
 export async function listVariants(db: Db): Promise<Array<{ id: string; productId: string; nameHe: string }>> {
   const rows = await queryRows<{ id: string; product_id: string; name_he: string }>(
     db,
-    `SELECT id, product_id, name_he FROM product_variants ORDER BY name_he`,
+    `SELECT id, product_id, name_he FROM product_variants WHERE active ORDER BY name_he`,
   );
   return rows.map((row) => ({ id: row.id, productId: row.product_id, nameHe: row.name_he }));
 }
@@ -546,11 +548,11 @@ export async function copySettingsVersion(db: Db, fromVersionId: string, toVersi
     `INSERT INTO rate_rules (
        tenant_id, agreement_version_id, product_id, variant_id, institution_type_id, institution_id,
        kind, rate_type, rate_value, cap_shekels, calculation_base, payment_frequency,
-       is_exception, requires_manual_amount, pending_confirmation
+       is_exception, requires_manual_amount, pending_confirmation, active
      )
      SELECT tenant_id, $2, product_id, variant_id, institution_type_id, institution_id,
             kind, rate_type, rate_value, cap_shekels, calculation_base, payment_frequency,
-            is_exception, requires_manual_amount, pending_confirmation
+            is_exception, requires_manual_amount, pending_confirmation, active
      FROM rate_rules WHERE agreement_version_id = $1`,
     [fromVersionId, toVersionId],
   );

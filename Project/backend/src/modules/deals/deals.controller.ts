@@ -112,7 +112,8 @@ dealsRouter.get(
       range = yearBounds(Number(year));
     }
     const deals = await dealsService.listDeals(auth.tenantId, range);
-    res.json({ deals });
+    const features = await dealsService.clawbackEnabled(auth.tenantId);
+    res.json({ deals, clawbackEnabled: features });
   }),
 );
 

@@ -110,13 +110,12 @@ test('savings scope deal shows the net and the waterfall explanation', async ({ 
   await expect(dialog).toBeHidden();
 });
 
-test('trailing net extracts VAT only and monthly is annual divided by 12', async ({ page }) => {
+test('trailing net extracts VAT only and is shown as an annual amount', async ({ page }) => {
   const card = await saveSavingsDeal(page, '2024-03-16');
   const figures = card.locator('.preview').first();
   const annualRow = figures.locator('p').filter({ has: page.locator('span', { hasText: /^נפרעים לשנה$/ }) });
-  const monthlyRow = figures.locator('p').filter({ has: page.locator('span', { hasText: /^נפרעים$/ }) });
   await expect(annualRow).toContainText('4,000.00');
-  await expect(monthlyRow).toContainText('333.33');
+  await expect(figures).not.toContainText('חלקי 12');
 
   await annualRow.getByRole('button', { name: 'איך זה מחושב' }).click();
   const annual = page.getByRole('dialog', { name: 'איך זה מחושב' });
@@ -124,13 +123,8 @@ test('trailing net extracts VAT only and monthly is annual divided by 12', async
   await expect(annual).toContainText('3,389.83 ₪');
   await expect(annual).toContainText('4,000 ₪');
   await expect(annual).not.toContainText('1,525.42');
+  await expect(annual).not.toContainText('חלקי 12');
   await page.keyboard.press('Escape');
-
-  await monthlyRow.getByRole('button', { name: 'איך זה מחושב' }).click();
-  const monthly = page.getByRole('dialog', { name: 'איך זה מחושב' });
-  await expect(monthly).toContainText('4,000 ₪');
-  await expect(monthly).toContainText('חלקי 12');
-  await expect(monthly).toContainText('333.33');
 });
 
 test('entering a received amount updates the remaining balance', async ({ page }) => {
@@ -143,32 +137,16 @@ test('entering a received amount updates the remaining balance', async ({ page }
   await expect(figures.locator('p', { hasText: 'התקבל' })).toContainText('1,500.00');
 });
 
-test('client left claws back before 12 months and not on the 12th month', async ({ page }) => {
-  const early = await saveSavingsDeal(page, '2024-05-01');
-  await early.locator('input[id^="left-"]').fill('2025-04-01');
-  await early.getByRole('button', { name: 'הלקוח עזב' }).click();
-  await expect(early).toContainText('החזר עמלת היקף:');
-  await expect(early).toContainText('-10,000.00');
-
-  const later = await saveSavingsDeal(page, '2024-06-01');
-  await later.locator('input[id^="left-"]').fill('2025-06-01');
-  await later.getByRole('button', { name: 'הלקוח עזב' }).click();
-  await expect(later).toContainText('אין החזר עמלת היקף. מועד העזיבה אינו לפני תום תקופת ההחזר');
-  await expect(later).not.toContainText('החזר עמלת היקף:');
+test('client left stays hidden while clawback is switched off', async ({ page }) => {
+  const card = await saveSavingsDeal(page, '2024-05-01');
+  await expect(card.getByRole('button', { name: 'הלקוח עזב' })).toHaveCount(0);
+  await expect(card.locator('input[id^="left-"]')).toHaveCount(0);
 });
 
-test('success fee with no base blocks save and shows the Hebrew reason', async ({ page }) => {
+test('hedge fund variant is hidden from the deal form', async ({ page }) => {
   await page.goto('/deals');
-  await page.locator('#clientId').selectOption({ label: 'לקוח בדיקה 1' });
-  await page.locator('#manufacturerId').selectOption({ label: 'איביאי' });
   await page.locator('#productId').selectOption({ label: 'ניהול תיקים' });
-  await page.locator('#variantId').selectOption({ label: 'קרן גידור בנאמנות' });
-  await page.locator('#dealDate').fill('2024-07-01');
-  await page.locator('#expectedAmount').fill('1000000');
-  const form = page.locator('form.card');
-  await expect(form).toContainText('בסיס דמי הצלחה');
-  await expect(form).toContainText('ממתין להחלטה');
-  await expect(form.getByRole('button', { name: 'שמירת עסקה' })).toBeDisabled();
+  await expect(page.locator('#variantId option', { hasText: 'קרן גידור בנאמנות' })).toHaveCount(0);
 });
 
 test('legacy deal without a snapshot shows the legacy help text', async ({ page }) => {
@@ -214,7 +192,7 @@ test('a call due today appears on the today list and marks last contact', async 
 
 test('dashboard cards open the filtered lists and an empty month is zero', async ({ page }) => {
   await page.goto('/dashboard?month=1999-01');
-  for (const name of ['גיוסים החודש', 'גיוסים מתחילת השנה', 'גיוס נטו', 'עמלת היקף', 'נפרעים חודשיים']) {
+  for (const name of ['גיוסים החודש', 'גיוסים מתחילת השנה', 'גיוס נטו', 'עמלת היקף', 'תחזית שנתית']) {
     await expect(page.getByRole('link', { name })).toContainText('0');
   }
   const netCard = page.locator('article.kpi', { has: page.getByRole('link', { name: 'גיוס נטו' }) });
@@ -227,7 +205,7 @@ test('dashboard cards open the filtered lists and an empty month is zero', async
     { name: 'גיוסים מתחילת השנה', url: /\/deals\?year=1999$/, proof: 'אין עסקאות בטווח הזה' },
     { name: 'גיוס נטו', url: /\/deals\?month=1999-01$/, proof: 'אין עסקאות בטווח הזה' },
     { name: 'עמלת היקף', url: /\/deals\?month=1999-01$/, proof: 'אין עסקאות בטווח הזה' },
-    { name: 'נפרעים חודשיים', url: /\/deals\?month=1999-01$/, proof: 'אין עסקאות בטווח הזה' },
+    { name: 'תחזית שנתית', url: /\/forecast\?year=1999$/, proof: 'תחזית שנתית לחשבונית' },
     { name: 'משימות להיום', url: /\/tasks\?due=today$/, proof: 'משימות להיום' },
   ];
   for (const card of cards) {
@@ -238,11 +216,8 @@ test('dashboard cards open the filtered lists and an empty month is zero', async
   }
 });
 
-test('settings clawback base uses Hebrew labels', async ({ page }) => {
+test('settings hides clawback while the feature is off', async ({ page }) => {
   await page.goto('/settings');
-  const select = page.locator('#clawback-base');
-  await expect(select).toBeVisible();
-  await expect(select.locator('option[value="gross_incl_vat"]')).toHaveText('ברוטו כולל מע״מ');
-  await expect(select.locator('option[value="agent_net"]')).toHaveText('נטו ליועץ');
-  await expect(page.getByLabel('בסיס החזר עמלת היקף')).toBeVisible();
+  await expect(page.locator('#clawback-base')).toHaveCount(0);
+  await expect(page.getByText('בסיס החזר עמלת היקף')).toHaveCount(0);
 });

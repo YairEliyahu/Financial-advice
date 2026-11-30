@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { assertNotNeonHost, isNeonHost } from '../../../shared/refuseNeon.ts';
+import { assertNotNeonHost, isNeonHost } from '../../../shared/refuseNeon.js';
 import { installTestDatabaseEnv } from './testDatabase.js';
 import { deletionOrder } from '../../db/deletionOrder.js';
 

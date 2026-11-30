@@ -1,4 +1,4 @@
-import { labels, type CommissionKind, type DecisionKey } from '../../../../shared/labels.ts';
+import { labels, type CommissionKind, type DecisionKey } from '../../../../shared/labels.js';
 import {
   formatAgorot,
   formatRatePercent,

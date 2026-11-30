@@ -537,6 +537,27 @@ textarea { max-width: min(100%, 40rem); }
 }
 .tabs button.active { background: var(--accent); color: #fff; border-color: transparent; }
 
+.scroll-chips {
+  display: flex;
+  gap: 0.45rem;
+  overflow-x: auto;
+  padding: 0.15rem 0 0.55rem;
+  margin: 0.7rem 0 0;
+  -webkit-overflow-scrolling: touch;
+}
+.scroll-chips button {
+  flex: 0 0 auto;
+  min-height: 2.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fff;
+  padding: 0.35rem 0.85rem;
+}
+.scroll-chips button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+}
 .chips { display: flex; gap: 0.35rem; flex-wrap: wrap; margin: 0.45rem 0; }
 .chip { border-radius: 999px; padding: 0.18rem 0.6rem; font-size: 0.75rem; background: #f3f4f6; color: var(--text); }
 .chip.ok { background: var(--green-soft); color: var(--green); }

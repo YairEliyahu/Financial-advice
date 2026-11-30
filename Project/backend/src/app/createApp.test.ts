@@ -31,6 +31,7 @@ describe('API', () => {
       '/api/clients',
       '/api/deals',
       '/api/dashboard',
+      '/api/forecast',
       '/api/agreements/current',
       '/api/manufacturers',
       '/api/commission/products',

@@ -9,6 +9,25 @@ export const labels = {
     clients: 'לקוחות',
     agreement: 'הסכם',
     settings: 'הגדרות',
+    forecast: 'תחזית',
+  },
+  forecast: {
+    title: 'תחזית שנתית לחשבונית',
+    year: 'שנה',
+    institution: 'מוסד',
+    scopeGross: 'היקף כולל מע״מ',
+    scopeNet: 'היקף נטו',
+    trailingGross: 'נפרעים כולל מע״מ',
+    trailingNet: 'נפרעים נטו',
+    ongoingGross: 'הפקדות כולל מע״מ',
+    ongoingNet: 'הפקדות נטו',
+    totalGross: 'סה״כ כולל מע״מ',
+    totalNet: 'סה״כ נטו',
+    export: 'ייצוא לאקסל',
+    empty: 'אין עמלות צפויות בשנה הזו',
+    total: 'סה״כ',
+    explanation:
+      'הסכומים הם התחזית השנתית לחשבונית: לכל מוסד, סכום עמלת ההיקף, הנפרעים השנתיים וההפקדות השוטפות של עסקאות מאותה שנה. מוצג הסכום כולל מע״מ והסכום נטו. העמלות נספרות פעם בשנה, בלי פירוק לחודש תשלום.',
   },
   settingsTitle: 'הגדרות',
   catalog: 'קטלוג',
@@ -76,7 +95,10 @@ export const labels = {
   },
   clientsPage: {
     title: 'לקוחות',
-    search: 'חיפוש לפי שם',
+    search: 'חיפוש לפי שם או תעודת זהות',
+    allManufacturers: 'הכל',
+    previousPage: 'העמוד הקודם',
+    nextPage: 'העמוד הבא',
     needsReview: 'דורש בדיקה',
     allClients: 'כל הלקוחות',
     source: 'מקור',
@@ -187,7 +209,7 @@ export const labels = {
     scope_precedence: 'סדר עדיפות בין תעריף מוצר לתעריף בית השקעות',
     success_fee_base: 'בסיס דמי הצלחה',
     annual_payment_month: 'חודש תשלום הפקדות שוטפות',
-    phoenix_entity: 'האם הפניקס והפניקס/אקסלנס הם אותו מוסד',
+    phoenix_entity: 'האם הפניקס ואקסלנס הם אותו מוסד',
     migdal_entity: 'האם מגדל ומגדל שוקי הון הם אותו מוסד',
     clawback_base: 'בסיס החזר עמלת היקף',
   },
@@ -200,7 +222,12 @@ export const labels = {
     open: 'פתוח',
     decided: 'הוחלט',
   },
+  annualPaymentOnce: 'פעם בשנה',
+  phoenixMerged: 'הפניקס ואקסלנס הם אותו מוסד',
 } as const;
+
+export const annualPaymentOnceValue = 'annual';
+export const phoenixMergedValue = 'one';
 
 export type CommissionKind = keyof typeof labels.kind;
 export type DecisionKey = keyof typeof labels.decision;

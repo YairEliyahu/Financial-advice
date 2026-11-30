@@ -9,6 +9,7 @@ export interface ClientRecord {
   idNumberIv: string | null;
   idNumberCiphertext: string | null;
   idNumberAuthTag: string | null;
+  idNumberHash: string | null;
   birthDate: string | null;
   isBasePortfolio: boolean;
   status: string;
@@ -36,6 +37,7 @@ interface ClientRow {
   id_number_iv: string | null;
   id_number_ciphertext: string | null;
   id_number_auth_tag: string | null;
+  id_number_hash: string | null;
   birth_date: string | null;
   is_base_portfolio: boolean;
   status: string;
@@ -57,7 +59,7 @@ interface ClientRow {
 }
 
 const CLIENT_SELECT = `
-  c.id, c.full_name, c.normalized_name, c.id_number_iv, c.id_number_ciphertext, c.id_number_auth_tag,
+  c.id, c.full_name, c.normalized_name, c.id_number_iv, c.id_number_ciphertext, c.id_number_auth_tag, c.id_number_hash,
   c.birth_date, c.is_base_portfolio, c.status, c.phone, c.email, c.joined_on,
   c.source_id, src.name_he AS source_name, c.status_id, st.name_he AS status_name,
   c.notes, c.last_contact_on, c.next_contact_on, c.needs_review, c.review_reason, c.merged_into_client_id
@@ -83,6 +85,7 @@ function mapClient(row: ClientRow): ClientRecord {
     idNumberIv: row.id_number_iv,
     idNumberCiphertext: row.id_number_ciphertext,
     idNumberAuthTag: row.id_number_auth_tag,
+    idNumberHash: row.id_number_hash,
     birthDate: asNullableDateString(row.birth_date),
     isBasePortfolio: row.is_base_portfolio,
     status: row.status,
@@ -106,18 +109,41 @@ function mapClient(row: ClientRow): ClientRecord {
 
 export interface ClientListFilter {
   q?: string;
+  idNumberHash?: string | null;
   sourceId?: string;
   statusId?: string;
   needsReview?: boolean;
+  manufacturerId?: string;
   sort?: 'name' | 'age' | 'joined';
+  page?: number;
+  pageSize?: number;
 }
 
-export async function listClients(db: Db, filter: ClientListFilter = {}): Promise<ClientRecord[]> {
+export interface ManufacturerClientCount {
+  id: string;
+  nameHe: string;
+  count: number;
+}
+
+export interface ClientListPage {
+  clients: ClientRecord[];
+  total: number;
+  allCount: number;
+  manufacturers: ManufacturerClientCount[];
+}
+
+function listWhere(filter: ClientListFilter, includeManufacturer: boolean): { where: string[]; params: unknown[] } {
   const params: unknown[] = [];
   const where = ['c.merged_into_client_id IS NULL'];
   if (filter.q) {
-    params.push(`%${filter.q.replace(/[\\%_]/g, (char) => `\\${char}`)}%`);
-    where.push(`c.full_name ILIKE $${params.length} ESCAPE '\\'`);
+    const pattern = `%${filter.q.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+    params.push(pattern);
+    const nameParam = `$${params.length}`;
+    params.push(filter.idNumberHash ?? null);
+    const hashParam = `$${params.length}`;
+    where.push(
+      `(c.full_name ILIKE ${nameParam} ESCAPE '\\' OR c.normalized_name ILIKE ${nameParam} ESCAPE '\\' OR (${hashParam}::text IS NOT NULL AND c.id_number_hash = ${hashParam}))`,
+    );
   }
   if (filter.sourceId) {
     params.push(filter.sourceId);
@@ -131,21 +157,66 @@ export async function listClients(db: Db, filter: ClientListFilter = {}): Promis
     params.push(filter.needsReview);
     where.push(`c.needs_review = $${params.length}`);
   }
+  if (includeManufacturer && filter.manufacturerId) {
+    params.push(filter.manufacturerId);
+    where.push(
+      `EXISTS (SELECT 1 FROM client_assets asset WHERE asset.client_id = c.id AND asset.institution_id = $${params.length})`,
+    );
+  }
+  return { where, params };
+}
+
+export async function listClients(db: Db, filter: ClientListFilter = {}): Promise<ClientListPage> {
+  const filtered = listWhere(filter, true);
+  const counted = listWhere(filter, false);
   const sort = filter.sort ?? 'name';
-  params.push(sort);
-  const sortParam = `$${params.length}`;
+  const listParams = [...filtered.params, sort];
+  const sortParam = `$${listParams.length}`;
+  let limitSql = '';
+  if (filter.page != null && filter.pageSize != null) {
+    const pageSize = filter.pageSize;
+    const offset = (filter.page - 1) * pageSize;
+    listParams.push(pageSize, offset);
+    limitSql = ` LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`;
+  }
   const rows = await queryRows<ClientRow>(
     db,
     `SELECT ${CLIENT_SELECT}
      ${CLIENT_FROM}
-     WHERE ${where.join(' AND ')}
+     WHERE ${filtered.where.join(' AND ')}
      ORDER BY
        CASE WHEN ${sortParam} = 'age' THEN c.birth_date END ASC NULLS LAST,
        CASE WHEN ${sortParam} = 'joined' THEN c.joined_on END DESC NULLS LAST,
-       c.full_name ASC`,
-    params,
+       c.full_name ASC${limitSql}`,
+    listParams,
   );
-  return rows.map(mapClient);
+  const totals = await queryRows<{ count: number }>(
+    db,
+    `SELECT count(*)::int AS count FROM clients c WHERE ${filtered.where.join(' AND ')}`,
+    filtered.params,
+  );
+  const allTotals = await queryRows<{ count: number }>(
+    db,
+    `SELECT count(*)::int AS count FROM clients c WHERE ${counted.where.join(' AND ')}`,
+    counted.params,
+  );
+  const manufacturers = await queryRows<{ id: string; name_he: string; count: number }>(
+    db,
+    `SELECT m.id, m.name_he, count(DISTINCT c.id)::int AS count
+     FROM clients c
+     JOIN client_assets asset ON asset.client_id = c.id
+     JOIN manufacturers m ON m.id = asset.institution_id AND m.merged_into_manufacturer_id IS NULL
+     WHERE ${counted.where.join(' AND ')}
+     GROUP BY m.id, m.name_he
+     ORDER BY m.name_he`,
+    counted.params,
+  );
+  return {
+    clients: rows.map(mapClient),
+    total: totals[0]?.count ?? 0,
+    allCount: allTotals[0]?.count ?? 0,
+    manufacturers: manufacturers.map((row) => ({ id: row.id, nameHe: row.name_he, count: row.count })),
+  };
 }
 
 export async function findClient(db: Db, clientId: string): Promise<ClientRecord | null> {
@@ -168,6 +239,7 @@ export interface ClientWrite {
   idNumberIv: string | null;
   idNumberCiphertext: string | null;
   idNumberAuthTag: string | null;
+  idNumberHash: string | null;
   birthDate: string | null;
   isBasePortfolio: boolean;
   status: string;
@@ -189,11 +261,11 @@ export async function insertClient(db: Db, tenantId: string, input: ClientWrite)
     `INSERT INTO clients (
        tenant_id, full_name, normalized_name, id_number_iv, id_number_ciphertext, id_number_auth_tag,
        birth_date, is_base_portfolio, status, phone, email, joined_on, source_id, status_id,
-       notes, last_contact_on, next_contact_on, needs_review, review_reason
+       notes, last_contact_on, next_contact_on, needs_review, review_reason, id_number_hash
      ) VALUES (
        $1, $2, $3, $4, $5, $6,
        $7, $8, $9, $10, $11, $12, $13, $14,
-       $15, $16, $17, $18, $19
+       $15, $16, $17, $18, $19, $20
      )
      RETURNING id`,
     [
@@ -216,6 +288,7 @@ export async function insertClient(db: Db, tenantId: string, input: ClientWrite)
       input.nextContactOn,
       input.needsReview,
       input.reviewReason,
+      input.idNumberHash,
     ],
   );
   const id = rows[0]?.id;
@@ -250,7 +323,8 @@ export async function updateClient(db: Db, clientId: string, input: ClientWrite)
        last_contact_on = $16,
        next_contact_on = $17,
        needs_review = $18,
-       review_reason = $19
+       review_reason = $19,
+       id_number_hash = $20
      WHERE id = $1
      RETURNING id`,
     [
@@ -273,6 +347,7 @@ export async function updateClient(db: Db, clientId: string, input: ClientWrite)
       input.nextContactOn,
       input.needsReview,
       input.reviewReason,
+      input.idNumberHash,
     ],
   );
   if (!rows[0]) {

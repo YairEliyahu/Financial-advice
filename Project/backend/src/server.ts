@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { productName } from '../../shared/labels.ts';
+import { productName } from '../../shared/labels.js';
 import { createApp } from './app/createApp.js';
 
 const port = Number(process.env.PORT ?? 4000);

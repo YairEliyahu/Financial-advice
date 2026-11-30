@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { productName } from '../../../../shared/labels.ts';
+import { productName } from '../../../../shared/labels.js';
 import { DomainError } from '../../domain/errors.js';
 import type { ImportSourceRow } from './importPlan.js';
 import { normalizeClientName } from './names.js';

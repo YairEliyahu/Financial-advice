@@ -111,7 +111,16 @@ clientTasksRouter.patch(
       res.status(400).json({ error: 'עדכון המשימה לא תקין' });
       return;
     }
-    res.json(await tasksService.patchForClient(tenantId, id.data, taskId.data, parsed.data));
+    const patch = parsed.data;
+    res.json(
+      await tasksService.patchForClient(tenantId, id.data, taskId.data, {
+        ...(patch.title !== undefined ? { title: patch.title } : {}),
+        ...(patch.taskKindId !== undefined ? { taskKindId: patch.taskKindId } : {}),
+        ...(patch.dueOn !== undefined ? { dueOn: patch.dueOn } : {}),
+        ...(patch.assetId !== undefined ? { assetId: patch.assetId } : {}),
+        ...(patch.done !== undefined ? { done: patch.done } : {}),
+      }),
+    );
   }),
 );
 

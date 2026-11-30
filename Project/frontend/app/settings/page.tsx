@@ -74,6 +74,7 @@ interface DecisionRow {
 }
 
 interface VersionDetail {
+  clawbackEnabled: boolean;
   version: VersionSummary & { vatRate: string; hqOverheadRate: string; partnerSplitRate: string };
   rates: RateRow[];
   split: { rate: string } | null;
@@ -86,7 +87,7 @@ interface QuoteResult {
   noRule: boolean;
 }
 
-const kinds: CommissionKind[] = ['scope', 'ongoing_deposits', 'trailing', 'success_fee'];
+const kinds: CommissionKind[] = ['scope', 'ongoing_deposits', 'trailing'];
 
 export default function SettingsPage() {
   return <Shell>{() => <SettingsBody />}</Shell>;
@@ -194,7 +195,13 @@ function SettingsBody() {
     }
   }
 
-  const openDecisions = detail?.decisions.filter((decision) => decision.status === 'open') ?? [];
+  const openDecisions =
+    detail?.decisions.filter((decision) => {
+      if (decision.status !== 'open') return false;
+      if (decision.key === 'success_fee_base') return false;
+      if (!detail.clawbackEnabled && decision.key === 'clawback_base') return false;
+      return true;
+    }) ?? [];
   const decided = detail?.decisions.filter((decision) => decision.status === 'decided') ?? [];
   const risks = products.find((product) => product.nameHe === 'סיכונים');
   const hachshara = detail?.rates.find((rate) => rate.pendingConfirmation);
@@ -228,7 +235,7 @@ function SettingsBody() {
             {openDecisions.map((decision) => (
               <li key={decision.key}>
                 {decision.label}: {decision.valueLabel ?? decision.statusLabel}
-                {decision.key === 'clawback_base' && detail ? (
+                {decision.key === 'clawback_base' && detail?.clawbackEnabled ? (
                   <ClawbackBaseEditor
                     value={decision.value === 'agent_net' ? 'agent_net' : 'gross_incl_vat'}
                     onSave={async (value) => {
@@ -257,9 +264,11 @@ function SettingsBody() {
             {decision.label}: {decision.valueLabel ?? decision.value}
           </p>
         ))}
-        <p>
-          {labels.clawback}: {detail?.clawback ? `${detail.clawback.withinMonths} חודשים, ${detail.clawback.percent}` : '—'}
-        </p>
+        {detail?.clawbackEnabled ? (
+          <p>
+            {labels.clawback}: {detail.clawback ? `${detail.clawback.withinMonths} חודשים, ${detail.clawback.percent}` : '—'}
+          </p>
+        ) : null}
         {hachshara ? (
           <p>
             {hachshara.institutionName} {hachshara.productName}: {hachshara.rateValue} {labels.perMillion}. {labels.pendingConfirmation}

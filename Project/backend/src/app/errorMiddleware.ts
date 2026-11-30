@@ -20,6 +20,7 @@ const messages: Record<string, { status: number; error: string }> = {
   VERSION_LOCKED: { status: 409, error: 'אי אפשר לערוך גרסה שכבר צמודה לעסקה. פתחו גרסה חדשה.' },
   SETTINGS_NOT_FOUND: { status: 404, error: 'הפריט לא נמצא' },
   DUPLICATE_CLIENT_NAME: { status: 409, error: 'כבר קיים לקוח עם אותו שם. אפשר למזג בין הלקוחות במקום ליצור כפילות.' },
+  DUPLICATE_ID_NUMBER: { status: 409, error: 'כבר קיים לקוח עם אותה תעודת זהות.' },
   MERGE_SAME_CLIENT: { status: 400, error: 'אי אפשר למזג לקוח עם עצמו' },
   ALREADY_MERGED: { status: 409, error: 'אחד הלקוחות כבר מוזג ללקוח אחר' },
   IMPORT_EMPTY: { status: 400, error: 'הקובץ לא מכיל גיליון' },
