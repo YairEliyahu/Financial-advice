@@ -423,7 +423,66 @@ textarea { min-height: 5.5rem; resize: vertical; }
 @media (min-width: 1024px) {
   .overlay { align-items: center; justify-items: center; padding: 1.5rem; }
   .drawer { width: min(100%, 36rem); border-radius: 1.25rem; }
+  .drawer.drawer-wide { width: min(100%, 54rem); }
 }
+
+.asset-section {
+  margin: 0 0 1.1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.asset-section h3 { margin: 0; font-size: 1.15rem; letter-spacing: -0.03em; }
+.asset-head { display: flex; justify-content: space-between; gap: 0.75rem; align-items: center; margin-bottom: 0.75rem; }
+.asset-head .btn { width: auto; margin-top: 0; }
+.asset-totals { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-bottom: 0.8rem; }
+.asset-total {
+  background: var(--accent-soft);
+  border-radius: 1rem;
+  padding: 0.75rem 0.85rem;
+}
+.asset-total span { display: block; color: var(--muted); font-size: 0.78rem; }
+.asset-total strong { font-size: 1.15rem; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.asset-grid { display: grid; gap: 0.75rem; }
+@media (min-width: 800px) {
+  .asset-grid { grid-template-columns: 1fr 1fr; }
+}
+.asset-card {
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 0.85rem;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+.asset-card header { display: flex; justify-content: space-between; gap: 0.5rem; align-items: flex-start; }
+.asset-card h4 { margin: 0; font-size: 1rem; }
+.asset-balance { margin: 0.35rem 0 0; font-size: 1.45rem; font-weight: 800; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.asset-meta { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.84rem; }
+.history-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.3rem;
+  height: 3.4rem;
+  margin-top: 0.7rem;
+}
+.history-chart span {
+  flex: 1;
+  min-height: 4px;
+  border-radius: 0.35rem 0.35rem 0.15rem 0.15rem;
+  background: linear-gradient(180deg, var(--accent), rgba(109, 93, 252, 0.45));
+}
+.history-list { list-style: none; padding: 0; margin: 0.45rem 0 0; max-height: 9rem; overflow: auto; }
+.history-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.28rem 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+.asset-card .actions .btn { min-height: 40px; }
+.asset-form { margin-top: 0.7rem; padding-top: 0.2rem; }
+.chip.transferred { background: rgba(14, 116, 144, 0.12); color: #0e7490; }
 
 .ring { width: 4.6rem; height: 4.6rem; flex: none; }
 .ring-track { fill: none; stroke: rgba(0, 0, 0, 0.08); stroke-width: 8; }

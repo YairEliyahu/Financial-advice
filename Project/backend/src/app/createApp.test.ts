@@ -71,6 +71,26 @@ describe('API', () => {
     expect(dealUpdate.status).toBe(401);
     const ranged = await request(app).get('/api/dashboard?range=quarter');
     expect(ranged.status).toBe(401);
+    const assetList = await request(app).get('/api/clients/00000000-0000-4000-8000-000000000001/assets');
+    expect(assetList.status).toBe(401);
+    const assetCreate = await request(app)
+      .post('/api/clients/00000000-0000-4000-8000-000000000001/assets')
+      .send({});
+    expect(assetCreate.status).toBe(401);
+    const balanceList = await request(app).get('/api/assets/00000000-0000-4000-8000-000000000003/balances');
+    expect(balanceList.status).toBe(401);
+    const balanceCreate = await request(app)
+      .post('/api/assets/00000000-0000-4000-8000-000000000003/balances')
+      .send({});
+    expect(balanceCreate.status).toBe(401);
+    const assetEdit = await request(app)
+      .patch('/api/assets/00000000-0000-4000-8000-000000000003')
+      .send({ trackName: '100' });
+    expect(assetEdit.status).toBe(401);
+    const assetClose = await request(app)
+      .post('/api/assets/00000000-0000-4000-8000-000000000003/close')
+      .send({ closedOn: '2026-01-01' });
+    expect(assetClose.status).toBe(401);
   });
 
   it('rejects client and deal updates without a session', async () => {

@@ -5,10 +5,12 @@ import { useEffect, type ReactNode } from 'react';
 export function Drawer({
   title,
   onClose,
+  wide = false,
   children,
 }: {
   title: string;
   onClose: () => void;
+  wide?: boolean;
   children: ReactNode;
 }) {
   useEffect(() => {
@@ -29,7 +31,7 @@ export function Drawer({
   return (
     <div className="overlay" role="presentation" onClick={onClose}>
       <div
-        className="drawer"
+        className={wide ? 'drawer drawer-wide' : 'drawer'}
         role="dialog"
         aria-modal="true"
         aria-labelledby="drawer-title"

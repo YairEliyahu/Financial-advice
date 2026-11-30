@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { closePool, getPool } from '../../db/pool.js';
+import { ensureRlsTester } from '../../db/rlsTester.js';
 import { queryRows, withTenantTransaction } from '../../db/transaction.js';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -33,17 +34,7 @@ describe.skipIf(!databaseUrl)('settings row level security', () => {
 
   it('does not let one tenant read another tenant products, rates, or decisions', async () => {
     const pool = getPool();
-    await pool.query(`
-      DO $$
-      BEGIN
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'shadow_rls_tester') THEN
-          CREATE ROLE shadow_rls_tester NOLOGIN NOBYPASSRLS;
-        END IF;
-      END $$
-    `);
-    await pool.query(`GRANT USAGE ON SCHEMA public TO shadow_rls_tester`);
-    await pool.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO shadow_rls_tester`);
-    await pool.query(`GRANT shadow_rls_tester TO CURRENT_USER`);
+    await ensureRlsTester(pool);
 
     await withTenantTransaction(tenantA, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, $2)`, [tenantA, 'בדיקת בידוד']);

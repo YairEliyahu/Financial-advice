@@ -2,6 +2,7 @@ import cors from 'cors';
 import express from 'express';
 import { errorMiddleware } from './errorMiddleware.js';
 import { agreementsRouter } from '../modules/agreements/agreements.controller.js';
+import { assetsRouter, clientAssetsRouter } from '../modules/assets/assets.controller.js';
 import { authRouter, requireAuth } from '../modules/auth/auth.controller.js';
 import { clientsRouter } from '../modules/clients/clients.controller.js';
 import { commissionRouter, dealsRouter } from '../modules/deals/deals.controller.js';
@@ -26,6 +27,8 @@ export function createApp() {
 
   app.use('/api/auth', authRouter);
   app.use('/api/clients', requireAuth, clientsRouter);
+  app.use('/api/clients', requireAuth, clientAssetsRouter);
+  app.use('/api/assets', requireAuth, assetsRouter);
   app.use('/api/deals', requireAuth, dealsRouter);
   app.use('/api/commission', requireAuth, commissionRouter);
   app.use('/api/dashboard', requireAuth, dashboardRouter);

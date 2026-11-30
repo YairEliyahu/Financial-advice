@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { labels } from '../../../shared/labels';
+import { ClientAssets } from '../../components/ClientAssets';
 import { Drawer } from '../../components/Drawer';
 import { Shell } from '../../components/Shell';
 import { api, apiForm, ApiError, downloadFile } from '../../lib/api';
@@ -508,7 +509,8 @@ function EditClient({
   }
 
   return (
-    <Drawer title="כרטיס לקוח" onClose={onClose}>
+    <Drawer title="כרטיס לקוח" wide onClose={onClose}>
+      <ClientAssets clientId={client.id} />
       <form onSubmit={save}>
         <label htmlFor="edit-name">שם</label>
         <input id="edit-name" value={fullName} onChange={(event) => setFullName(event.target.value)} required />

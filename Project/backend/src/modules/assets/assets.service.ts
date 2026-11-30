@@ -1,0 +1,387 @@
+import { labels } from '../../../../shared/labels.ts';
+import { DomainError } from '../../domain/errors.js';
+import { withTenantTransaction } from '../../db/transaction.js';
+import { jerusalemToday } from '../dashboard/dates.js';
+import { formatAgorot } from '../commission/money.js';
+import * as assetsModel from './assets.model.js';
+import {
+  appendReading,
+  applyAssetEdit,
+  assertAcceptsBalance,
+  assertNotFuture,
+  assertOnOrAfterOpen,
+  closeAsset,
+  createAssetDraft,
+  latestReading,
+  readingOnDate,
+  sumHoldings,
+  type AssetDraft,
+  type AssetStatus,
+  type BalanceInput,
+  type BalanceReading,
+} from './assets.rules.js';
+
+export interface BalanceView {
+  id: string;
+  asOf: string;
+  balanceAgorot: number | null;
+  balanceLabel: string | null;
+  monthlyDepositAgorot: number | null;
+  monthlyDepositLabel: string | null;
+  managementFeeRate: string | null;
+  managementFeeLabel: string | null;
+}
+
+export interface AssetView {
+  id: string;
+  clientId: string;
+  productId: string;
+  productName: string;
+  amountOptional: boolean;
+  variantId: string | null;
+  variantName: string | null;
+  institutionId: string;
+  institutionName: string;
+  trackName: string | null;
+  managedByMe: boolean;
+  managedLabel: string;
+  status: AssetStatus;
+  statusLabel: string;
+  openedOn: string;
+  closedOn: string | null;
+  current: BalanceView | null;
+  history: BalanceView[];
+}
+
+export interface AssetListView {
+  assets: AssetView[];
+  totals: {
+    managedAgorot: number;
+    managedLabel: string;
+    externalAgorot: number;
+    externalLabel: string;
+  };
+}
+
+export interface CreateAssetInput {
+  productId: string;
+  institutionId: string;
+  variantId: string | null;
+  trackName: string | null;
+  managedByMe: boolean;
+  openedOn: string;
+  opening: BalanceInput | null;
+}
+
+export interface UpdateAssetInput {
+  productId?: string;
+  institutionId?: string;
+  variantId?: string | null;
+  trackName?: string | null;
+  managedByMe?: boolean;
+  openedOn?: string;
+  status?: 'active' | 'transferred';
+}
+
+function moneyLabel(agorot: number | null): string | null {
+  if (agorot == null) {
+    return null;
+  }
+  return `₪${formatAgorot(BigInt(agorot))}`;
+}
+
+function feeLabel(rate: string | null): string | null {
+  if (rate == null) {
+    return null;
+  }
+  const millionths = Math.round(Number(rate) * 1_000_000);
+  if (!Number.isFinite(millionths)) {
+    return null;
+  }
+  const hundredths = Math.round(millionths / 100);
+  const whole = Math.trunc(hundredths / 100);
+  const fraction = String(Math.abs(hundredths % 100)).padStart(2, '0');
+  return `${whole}.${fraction}%`;
+}
+
+function statusLabel(status: AssetStatus): string {
+  return labels.assets.status[status];
+}
+
+function presentReading(reading: assetsModel.StoredReading): BalanceView {
+  return {
+    id: reading.id,
+    asOf: reading.asOf,
+    balanceAgorot: reading.balanceAgorot,
+    balanceLabel: moneyLabel(reading.balanceAgorot),
+    monthlyDepositAgorot: reading.monthlyDepositAgorot,
+    monthlyDepositLabel: moneyLabel(reading.monthlyDepositAgorot),
+    managementFeeRate: reading.managementFeeRate,
+    managementFeeLabel: feeLabel(reading.managementFeeRate),
+  };
+}
+
+function chosenReading(history: readonly assetsModel.StoredReading[], asOf: string | null): assetsModel.StoredReading | null {
+  const match = asOf ? readingOnDate(history, asOf) : latestReading(history);
+  if (!match) {
+    return null;
+  }
+  return history.find((reading) => reading.asOf === match.asOf) ?? null;
+}
+
+function presentAsset(row: assetsModel.AssetRow, readings: assetsModel.StoredReading[], asOf: string | null): AssetView {
+  const history = readings.filter((reading) => reading.assetId === row.id);
+  const currentReading = chosenReading(history, asOf);
+  const amountOptional = row.productName.trim() === 'סיכונים';
+  return {
+    id: row.id,
+    clientId: row.clientId,
+    productId: row.productId,
+    productName: row.productName,
+    amountOptional,
+    variantId: row.variantId,
+    variantName: row.variantName,
+    institutionId: row.institutionId,
+    institutionName: row.institutionName,
+    trackName: row.trackName,
+    managedByMe: row.managedByMe,
+    managedLabel: row.managedByMe ? labels.assets.managed : labels.assets.notManaged,
+    status: row.status,
+    statusLabel: statusLabel(row.status),
+    openedOn: row.openedOn,
+    closedOn: row.closedOn,
+    current: currentReading ? presentReading(currentReading) : null,
+    history: history.map(presentReading),
+  };
+}
+
+function draftFromRow(row: assetsModel.AssetRow): AssetDraft {
+  return {
+    clientId: row.clientId,
+    productId: row.productId,
+    variantId: row.variantId,
+    institutionId: row.institutionId,
+    trackName: row.trackName,
+    managedByMe: row.managedByMe,
+    status: row.status,
+    openedOn: row.openedOn,
+    closedOn: row.closedOn,
+    amountOptional: row.productName.trim() === 'סיכונים',
+  };
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object' && error != null && 'code' in error && error.code === '23505';
+}
+
+function feeToDb(value: number): string {
+  const millionths = Math.round(value * 1_000_000);
+  const whole = Math.trunc(millionths / 1_000_000);
+  const fraction = String(Math.abs(millionths % 1_000_000)).padStart(6, '0');
+  return `${whole}.${fraction}`;
+}
+
+export function toBalanceInput(input: {
+  asOf: string;
+  balanceAgorot?: number | null;
+  monthlyDepositAgorot?: number | null;
+  managementFeeRate?: number | null;
+}): BalanceInput {
+  const next: BalanceInput = { asOf: input.asOf };
+  if (input.balanceAgorot !== undefined) {
+    next.balanceAgorot = input.balanceAgorot;
+  }
+  if (input.monthlyDepositAgorot !== undefined) {
+    next.monthlyDepositAgorot = input.monthlyDepositAgorot;
+  }
+  if (input.managementFeeRate !== undefined) {
+    next.managementFeeRate = input.managementFeeRate === null ? null : feeToDb(input.managementFeeRate);
+  }
+  return next;
+}
+
+export async function listClientAssets(tenantId: string, clientId: string, asOf?: string): Promise<AssetListView> {
+  return withTenantTransaction(tenantId, async (db) => {
+    const today = jerusalemToday();
+    if (asOf) {
+      assertNotFuture(asOf, today);
+    }
+    if (!(await assetsModel.clientExists(db, clientId))) {
+      throw new DomainError('CLIENT_NOT_FOUND');
+    }
+    const rows = await assetsModel.listAssets(db, clientId);
+    const readings = await assetsModel.listReadings(
+      db,
+      rows.map((row) => row.id),
+    );
+    const assets = rows.map((row) => presentAsset(row, readings, asOf ?? null));
+    const totals = sumHoldings(
+      assets.map((asset) => ({
+        managedByMe: asset.managedByMe,
+        status: asset.status,
+        balanceAgorot: asset.current?.balanceAgorot ?? null,
+      })),
+    );
+    return {
+      assets,
+      totals: {
+        managedAgorot: totals.managedAgorot,
+        managedLabel: moneyLabel(totals.managedAgorot) ?? '₪0.00',
+        externalAgorot: totals.externalAgorot,
+        externalLabel: moneyLabel(totals.externalAgorot) ?? '₪0.00',
+      },
+    };
+  });
+}
+
+export async function createClientAsset(tenantId: string, clientId: string, input: CreateAssetInput): Promise<AssetView> {
+  return withTenantTransaction(tenantId, async (db) => {
+    if (!(await assetsModel.clientExists(db, clientId))) {
+      throw new DomainError('CLIENT_NOT_FOUND');
+    }
+    const product = await assetsModel.findProduct(db, input.productId);
+    const institution = await assetsModel.findInstitution(db, input.institutionId);
+    const variant = input.variantId ? await assetsModel.findVariant(db, input.variantId) : null;
+    const drafted = createAssetDraft({
+      clientId,
+      product,
+      institution,
+      variant,
+      variantId: input.variantId,
+      trackName: input.trackName,
+      managedByMe: input.managedByMe,
+      openedOn: input.openedOn,
+      today: jerusalemToday(),
+      opening: input.opening,
+    });
+    const id = await assetsModel.insertAsset(db, tenantId, drafted.asset);
+    if (drafted.opening) {
+      try {
+        await assetsModel.insertReading(db, tenantId, id, drafted.opening);
+      } catch (error) {
+        if (isUniqueViolation(error)) {
+          throw new DomainError('BALANCE_DATE_TAKEN');
+        }
+        throw error;
+      }
+    }
+    const row = await assetsModel.findAsset(db, id);
+    if (!row) {
+      throw new DomainError('ASSET_NOT_FOUND');
+    }
+    const readings = await assetsModel.listReadings(db, [id]);
+    return presentAsset(row, readings, null);
+  });
+}
+
+export async function updateClientAsset(tenantId: string, assetId: string, input: UpdateAssetInput): Promise<AssetView> {
+  return withTenantTransaction(tenantId, async (db) => {
+    const row = await assetsModel.findAsset(db, assetId);
+    if (!row) {
+      throw new DomainError('ASSET_NOT_FOUND');
+    }
+    const today = jerusalemToday();
+    const catalogTouched = input.productId !== undefined || input.institutionId !== undefined || input.variantId !== undefined;
+    const productId = input.productId ?? row.productId;
+    const institutionId = input.institutionId ?? row.institutionId;
+    const variantId = input.variantId !== undefined ? input.variantId : row.variantId;
+    const edited = applyAssetEdit(
+      draftFromRow(row),
+      {
+        ...(input.trackName !== undefined ? { trackName: input.trackName } : {}),
+        ...(input.managedByMe !== undefined ? { managedByMe: input.managedByMe } : {}),
+        ...(input.openedOn !== undefined ? { openedOn: input.openedOn } : {}),
+        ...(input.status !== undefined ? { status: input.status } : {}),
+        ...(catalogTouched
+          ? {
+              catalog: {
+                product: await assetsModel.findProduct(db, productId),
+                institution: await assetsModel.findInstitution(db, institutionId),
+                variant: variantId ? await assetsModel.findVariant(db, variantId) : null,
+                variantId,
+              },
+            }
+          : {}),
+      },
+      today,
+    );
+    const readings = await assetsModel.listReadings(db, [assetId]);
+    if (readings.some((reading) => reading.asOf < edited.openedOn)) {
+      throw new DomainError('DATE_BEFORE_OPEN');
+    }
+    if (edited.closedOn && edited.openedOn > edited.closedOn) {
+      throw new DomainError('DATE_BEFORE_OPEN');
+    }
+    await assetsModel.updateAsset(db, assetId, edited);
+    const saved = await assetsModel.findAsset(db, assetId);
+    if (!saved) {
+      throw new DomainError('ASSET_NOT_FOUND');
+    }
+    return presentAsset(saved, readings, null);
+  });
+}
+
+export async function closeClientAsset(tenantId: string, assetId: string, closedOn: string): Promise<AssetView> {
+  return withTenantTransaction(tenantId, async (db) => {
+    const row = await assetsModel.findAsset(db, assetId);
+    if (!row) {
+      throw new DomainError('ASSET_NOT_FOUND');
+    }
+    const closed = closeAsset(row, closedOn, jerusalemToday());
+    await assetsModel.updateAsset(db, assetId, { ...draftFromRow(row), ...closed });
+    const saved = await assetsModel.findAsset(db, assetId);
+    if (!saved) {
+      throw new DomainError('ASSET_NOT_FOUND');
+    }
+    const readings = await assetsModel.listReadings(db, [assetId]);
+    return presentAsset(saved, readings, null);
+  });
+}
+
+export async function addAssetBalance(tenantId: string, assetId: string, input: BalanceInput): Promise<AssetView> {
+  return withTenantTransaction(tenantId, async (db) => {
+    const row = await assetsModel.findAsset(db, assetId);
+    if (!row) {
+      throw new DomainError('ASSET_NOT_FOUND');
+    }
+    assertAcceptsBalance(row.status);
+    const today = jerusalemToday();
+    assertNotFuture(input.asOf, today);
+    assertOnOrAfterOpen(input.asOf, row.openedOn);
+    const product = await assetsModel.findProduct(db, row.productId);
+    if (!product?.active) {
+      throw new DomainError('PRODUCT_INACTIVE');
+    }
+    const existing = await assetsModel.listReadings(db, [assetId]);
+    const appended = appendReading(existing, input, { amountOptional: row.productName.trim() === 'סיכונים' });
+    try {
+      await assetsModel.insertReading(db, tenantId, assetId, appended.added);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new DomainError('BALANCE_DATE_TAKEN');
+      }
+      throw error;
+    }
+    const readings = await assetsModel.listReadings(db, [assetId]);
+    return presentAsset(row, readings, null);
+  });
+}
+
+export async function listAssetBalances(
+  tenantId: string,
+  assetId: string,
+  asOf?: string,
+): Promise<{ history: BalanceView[]; current: BalanceView | null }> {
+  return withTenantTransaction(tenantId, async (db) => {
+    if (asOf) {
+      assertNotFuture(asOf, jerusalemToday());
+    }
+    const row = await assetsModel.findAsset(db, assetId);
+    if (!row) {
+      throw new DomainError('ASSET_NOT_FOUND');
+    }
+    const readings = await assetsModel.listReadings(db, [assetId]);
+    const view = presentAsset(row, readings, asOf ?? null);
+    return { history: view.history, current: view.current };
+  });
+}

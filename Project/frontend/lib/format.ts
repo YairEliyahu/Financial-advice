@@ -37,6 +37,18 @@ export function previousIsoDate(value: string): string {
   return cursor.toISOString().slice(0, 10);
 }
 
+export function shekelsToAgorot(value: string): number | null {
+  const trimmed = value.trim().replace(/,/g, '');
+  if (!trimmed) {
+    return null;
+  }
+  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) {
+    throw new Error('הסכום צריך להיות חיובי, עם עד שתי ספרות אחרי הנקודה');
+  }
+  const [whole, fraction = ''] = trimmed.split('.');
+  return Number(whole) * 100 + Number((fraction + '00').slice(0, 2));
+}
+
 export function formatIls(value: number | null | undefined): string {
   if (value == null || Number.isNaN(value)) {
     return '—';

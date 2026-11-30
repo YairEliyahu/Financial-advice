@@ -26,6 +26,16 @@ const messages: Record<string, { status: number; error: string }> = {
   IMPORT_NO_NAME_COLUMN: { status: 400, error: 'בקובץ חסרה עמודה בשם «שם לקוח»' },
   IMPORT_FILE_TYPE: { status: 400, error: 'אפשר לייבא רק קובץ אקסל מסוג xlsx' },
   NAME_TOO_SHORT: { status: 400, error: 'השם קצר מדי' },
+  ASSET_NOT_FOUND: { status: 404, error: 'הנכס לא נמצא' },
+  PRODUCT_NOT_FOUND: { status: 404, error: 'המוצר לא נמצא בהגדרות' },
+  PRODUCT_INACTIVE: { status: 422, error: 'המוצר לא פעיל בתאריך הזה' },
+  INSTITUTION_NOT_FOUND: { status: 404, error: 'החברה לא נמצאת בהגדרות' },
+  VARIANT_MISMATCH: { status: 422, error: 'פירוט המוצר לא שייך למוצר שנבחר' },
+  DATE_IN_FUTURE: { status: 422, error: 'אי אפשר לבחור תאריך עתידי' },
+  DATE_BEFORE_OPEN: { status: 422, error: 'התאריך מוקדם מתאריך פתיחת הנכס' },
+  BALANCE_DATE_TAKEN: { status: 409, error: 'כבר קיימת יתרה לתאריך הזה. היסטוריה לא נדרסת.' },
+  AMOUNT_REQUIRED: { status: 422, error: 'צריך להזין יתרה. במוצר סיכונים אפשר בלי סכום.' },
+  ASSET_CLOSED: { status: 409, error: 'נכס סגור לא מקבל עדכון יתרה' },
 };
 
 export function errorMiddleware(error: unknown, _req: Request, res: Response, _next: NextFunction): void {

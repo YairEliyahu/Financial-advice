@@ -1,0 +1,542 @@
+'use client';
+
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { labels } from '../../shared/labels';
+import { api, ApiError } from '../lib/api';
+import { formatDate, shekelsToAgorot } from '../lib/format';
+import type { AssetBalance, ClientAsset, ClientAssetList } from '../lib/types';
+
+const text = labels.assets;
+
+interface CatalogProduct {
+  id: string;
+  nameHe: string;
+  active: boolean;
+}
+
+interface CatalogVariant {
+  id: string;
+  productId: string;
+  nameHe: string;
+}
+
+interface CatalogInstitution {
+  id: string;
+  nameHe: string;
+}
+
+function jerusalemToday(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jerusalem',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function percentToRate(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (!/^\d+(\.\d{1,4})?$/.test(trimmed)) {
+    throw new Error('דמי הניהול צריכים להיות אחוז בין 0 ל-100');
+  }
+  const [whole, fraction = ''] = trimmed.split('.');
+  const scaled = Number(whole) * 10000 + Number((fraction + '0000').slice(0, 4));
+  if (scaled > 100 * 10000) {
+    throw new Error('דמי הניהול צריכים להיות אחוז בין 0 ל-100');
+  }
+  return scaled / 1_000_000;
+}
+
+function amountFields(balance: string, deposit: string, fee: string) {
+  const balanceAgorot = shekelsToAgorot(balance);
+  const monthlyDepositAgorot = shekelsToAgorot(deposit);
+  const managementFeeRate = percentToRate(fee);
+  return {
+    ...(balanceAgorot != null ? { balanceAgorot } : {}),
+    ...(monthlyDepositAgorot != null ? { monthlyDepositAgorot } : {}),
+    ...(managementFeeRate != null ? { managementFeeRate } : {}),
+  };
+}
+
+export function ClientAssets({ clientId }: { clientId: string }) {
+  const [payload, setPayload] = useState<ClientAssetList | null>(null);
+  const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const [variants, setVariants] = useState<CatalogVariant[]>([]);
+  const [institutions, setInstitutions] = useState<CatalogInstitution[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    const [assets, productPayload, institutionPayload] = await Promise.all([
+      api<ClientAssetList>(`/api/clients/${clientId}/assets`),
+      api<{ products: CatalogProduct[]; variants: CatalogVariant[] }>('/api/settings/products'),
+      api<{ institutions: CatalogInstitution[] }>('/api/settings/institutions'),
+    ]);
+    setPayload(assets);
+    setProducts(productPayload.products);
+    setVariants(productPayload.variants);
+    setInstitutions(institutionPayload.institutions);
+  }
+
+  useEffect(() => {
+    load().catch((caught: Error) => setError(caught.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clientId]);
+
+  const activeProducts = products.filter((product) => product.active);
+  const canAdd = activeProducts.length > 0 && institutions.length > 0;
+
+  return (
+    <section className="asset-section" aria-labelledby="client-assets-title">
+      <div className="asset-head">
+        <h3 id="client-assets-title">{text.section}</h3>
+        <button className="btn btn-secondary" type="button" disabled={!canAdd} onClick={() => setAdding((value) => !value)}>
+          {text.add}
+        </button>
+      </div>
+      {payload ? (
+        <div className="asset-totals">
+          <div className="asset-total">
+            <span>{text.managedTotal}</span>
+            <strong>{payload.totals.managedLabel}</strong>
+          </div>
+          <div className="asset-total">
+            <span>{text.externalTotal}</span>
+            <strong>{payload.totals.externalLabel}</strong>
+          </div>
+        </div>
+      ) : null}
+      {error ? <p className="error">{error}</p> : null}
+      {!canAdd ? <p className="muted">{text.missingCatalog}</p> : null}
+      {adding && canAdd ? (
+        <AssetForm
+          products={activeProducts}
+          variants={variants}
+          institutions={institutions}
+          submitLabel={text.add}
+          onCancel={() => setAdding(false)}
+          onSubmit={async (body) => {
+            await api(`/api/clients/${clientId}/assets`, { method: 'POST', body: JSON.stringify(body) });
+            setAdding(false);
+            await load();
+          }}
+        />
+      ) : null}
+      {payload && payload.assets.length === 0 ? <p className="empty">{text.empty}</p> : null}
+      <div className="asset-grid">
+        {payload?.assets.map((asset) => (
+          <AssetCard
+            key={asset.id}
+            asset={asset}
+            products={products.filter((product) => product.active || product.id === asset.productId)}
+            variants={variants}
+            institutions={institutions}
+            onChange={load}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function AssetCard({
+  asset,
+  products,
+  variants,
+  institutions,
+  onChange,
+}: {
+  asset: ClientAsset;
+  products: CatalogProduct[];
+  variants: CatalogVariant[];
+  institutions: CatalogInstitution[];
+  onChange: () => Promise<void>;
+}) {
+  const [mode, setMode] = useState<'balance' | 'edit' | 'close' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const history = [...asset.history].sort((left, right) => (left.asOf < right.asOf ? -1 : 1));
+  const listed = [...history].reverse();
+  const amounts = history.map((point) => point.balanceAgorot).filter((value): value is number => value != null);
+  const max = Math.max(...amounts, 1);
+
+  async function run(task: () => Promise<void>) {
+    setError(null);
+    try {
+      await task();
+      setMode(null);
+      await onChange();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'השמירה נכשלה');
+    }
+  }
+
+  return (
+    <article className="asset-card">
+      <header>
+        <div>
+          <h4>{asset.productName}</h4>
+          <p className="asset-meta">
+            {asset.institutionName}
+            {asset.variantName ? ` · ${asset.variantName}` : ''}
+            {asset.trackName ? ` · ${asset.trackName}` : ''}
+          </p>
+        </div>
+        <span className={asset.status === 'active' ? 'chip ok' : asset.status === 'transferred' ? 'chip transferred' : 'chip'}>
+          {asset.statusLabel}
+        </span>
+      </header>
+      <p className="asset-balance">{asset.current?.balanceLabel ?? (asset.amountOptional ? text.noAmount : text.noUpdate)}</p>
+      <p className="asset-meta">
+        {asset.managedLabel}
+        {asset.current ? ` · ${text.lastUpdate} ${formatDate(asset.current.asOf)}` : ''}
+        {asset.current?.monthlyDepositLabel ? ` · ${text.monthlyDeposit} ${asset.current.monthlyDepositLabel}` : ''}
+        {asset.current?.managementFeeLabel ? ` · ${text.fee} ${asset.current.managementFeeLabel}` : ''}
+      </p>
+      <p className="asset-meta">
+        {text.openedOn} {formatDate(asset.openedOn)}
+        {asset.closedOn ? ` · ${text.closedOn} ${formatDate(asset.closedOn)}` : ''}
+      </p>
+      {amounts.length > 0 ? (
+        <div className="history-chart" aria-hidden="true">
+          {history.map((point) => (
+            <span
+              key={point.id}
+              style={{ height: `${Math.max(8, ((point.balanceAgorot ?? 0) / max) * 100)}%` }}
+              title={point.balanceLabel ?? text.noAmount}
+            />
+          ))}
+        </div>
+      ) : null}
+      {listed.length > 0 ? (
+        <ul className="history-list" aria-label={text.history}>
+          {listed.map((point) => (
+            <HistoryRow key={point.id} point={point} />
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">{text.noUpdate}</p>
+      )}
+      <div className="actions">
+        {asset.status !== 'closed' ? (
+          <button className="btn btn-secondary" type="button" onClick={() => setMode(mode === 'balance' ? null : 'balance')}>
+            {text.updateBalance}
+          </button>
+        ) : null}
+        <button className="btn btn-ghost" type="button" onClick={() => setMode(mode === 'edit' ? null : 'edit')}>
+          {text.edit}
+        </button>
+        {asset.status !== 'closed' ? (
+          <button className="btn btn-ghost" type="button" onClick={() => setMode(mode === 'close' ? null : 'close')}>
+            {text.close}
+          </button>
+        ) : null}
+      </div>
+      {error ? <p className="error">{error}</p> : null}
+      {mode === 'balance' ? (
+        <BalanceForm
+          amountOptional={asset.amountOptional}
+          onCancel={() => setMode(null)}
+          onSubmit={(body) => run(() => api(`/api/assets/${asset.id}/balances`, { method: 'POST', body: JSON.stringify(body) }).then(() => undefined))}
+        />
+      ) : null}
+      {mode === 'edit' ? (
+        <AssetForm
+          products={products}
+          variants={variants}
+          institutions={institutions}
+          asset={asset}
+          submitLabel={labels.save}
+          onCancel={() => setMode(null)}
+          onSubmit={(body) => run(() => api(`/api/assets/${asset.id}`, { method: 'PATCH', body: JSON.stringify(body) }).then(() => undefined))}
+        />
+      ) : null}
+      {mode === 'close' ? (
+        <CloseForm
+          openedOn={asset.openedOn}
+          onCancel={() => setMode(null)}
+          onSubmit={(closedOn) =>
+            run(() => api(`/api/assets/${asset.id}/close`, { method: 'POST', body: JSON.stringify({ closedOn }) }).then(() => undefined))
+          }
+        />
+      ) : null}
+    </article>
+  );
+}
+
+function HistoryRow({ point }: { point: AssetBalance }) {
+  return (
+    <li>
+      <span>{formatDate(point.asOf)}</span>
+      <span>
+        {point.balanceLabel ?? text.noAmount}
+        {point.monthlyDepositLabel ? ` · ${point.monthlyDepositLabel}` : ''}
+      </span>
+    </li>
+  );
+}
+
+function AssetForm({
+  products,
+  variants,
+  institutions,
+  asset,
+  submitLabel,
+  onCancel,
+  onSubmit,
+}: {
+  products: CatalogProduct[];
+  variants: CatalogVariant[];
+  institutions: CatalogInstitution[];
+  asset?: ClientAsset;
+  submitLabel: string;
+  onCancel: () => void;
+  onSubmit: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  const [productId, setProductId] = useState(asset?.productId ?? '');
+  const [variantId, setVariantId] = useState(asset?.variantId ?? '');
+  const [institutionId, setInstitutionId] = useState(asset?.institutionId ?? '');
+  const [trackName, setTrackName] = useState(asset?.trackName ?? '');
+  const [managedByMe, setManagedByMe] = useState(asset?.managedByMe ?? true);
+  const [openedOn, setOpenedOn] = useState(asset?.openedOn ?? jerusalemToday());
+  const [status, setStatus] = useState<'active' | 'transferred'>(asset?.status === 'transferred' ? 'transferred' : 'active');
+  const [asOf, setAsOf] = useState(asset?.openedOn ?? jerusalemToday());
+  const [balance, setBalance] = useState('');
+  const [deposit, setDeposit] = useState('');
+  const [fee, setFee] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const product = products.find((item) => item.id === productId);
+  const productVariants = variants.filter((item) => item.productId === productId);
+  const risks = product?.nameHe.trim() === 'סיכונים';
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    try {
+      if (asset) {
+        await onSubmit({
+          productId,
+          institutionId,
+          variantId: variantId || null,
+          trackName: trackName.trim() || null,
+          managedByMe,
+          openedOn,
+          ...(asset.status !== 'closed' ? { status } : {}),
+        });
+        return;
+      }
+      const amounts = amountFields(balance, deposit, fee);
+      if (!risks && !('balanceAgorot' in amounts)) {
+        throw new Error('צריך להזין יתרה. במוצר סיכונים אפשר בלי סכום.');
+      }
+      await onSubmit({
+        productId,
+        institutionId,
+        variantId: variantId || null,
+        trackName: trackName.trim() || null,
+        managedByMe,
+        openedOn,
+        ...amounts,
+        ...(Object.keys(amounts).length > 0 ? { asOf } : {}),
+      });
+    } catch (caught) {
+      setError(caught instanceof ApiError || caught instanceof Error ? caught.message : 'השמירה נכשלה');
+    }
+  }
+
+  return (
+    <form className="asset-form" onSubmit={(event) => void submit(event)}>
+      <label htmlFor={`product-${asset?.id ?? 'new'}`}>{text.product}</label>
+      <select
+        id={`product-${asset?.id ?? 'new'}`}
+        value={productId}
+        required
+        onChange={(event) => {
+          setProductId(event.target.value);
+          setVariantId('');
+        }}
+      >
+        <option value="">{text.chooseProduct}</option>
+        {products.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.nameHe}
+          </option>
+        ))}
+      </select>
+      {risks ? <p className="muted">{text.risksHint}</p> : null}
+      {productVariants.length > 0 ? (
+        <>
+          <label htmlFor={`variant-${asset?.id ?? 'new'}`}>{text.variant}</label>
+          <select id={`variant-${asset?.id ?? 'new'}`} value={variantId} onChange={(event) => setVariantId(event.target.value)}>
+            <option value="">{text.noVariant}</option>
+            {productVariants.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.nameHe}
+              </option>
+            ))}
+          </select>
+        </>
+      ) : null}
+      <label htmlFor={`company-${asset?.id ?? 'new'}`}>{text.company}</label>
+      <select id={`company-${asset?.id ?? 'new'}`} value={institutionId} required onChange={(event) => setInstitutionId(event.target.value)}>
+        <option value="">{text.chooseCompany}</option>
+        {institutions.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.nameHe}
+          </option>
+        ))}
+      </select>
+      <label htmlFor={`track-${asset?.id ?? 'new'}`}>{text.track}</label>
+      <input id={`track-${asset?.id ?? 'new'}`} value={trackName} onChange={(event) => setTrackName(event.target.value)} />
+      <label htmlFor={`opened-${asset?.id ?? 'new'}`}>{text.openedOn}</label>
+      <input
+        id={`opened-${asset?.id ?? 'new'}`}
+        type="date"
+        max={jerusalemToday()}
+        value={openedOn}
+        required
+        onChange={(event) => setOpenedOn(event.target.value)}
+      />
+      <label className="check">
+        <input type="checkbox" checked={managedByMe} onChange={(event) => setManagedByMe(event.target.checked)} />
+        {text.managed}
+      </label>
+      {asset && asset.status !== 'closed' ? (
+        <>
+          <label htmlFor={`status-${asset.id}`}>{labels.clientsPage.status}</label>
+          <select id={`status-${asset.id}`} value={status} onChange={(event) => setStatus(event.target.value as 'active' | 'transferred')}>
+            <option value="active">{text.status.active}</option>
+            <option value="transferred">{text.status.transferred}</option>
+          </select>
+        </>
+      ) : null}
+      {!asset ? (
+        <>
+          <label htmlFor="asset-asof">{text.asOf}</label>
+          <input id="asset-asof" type="date" max={jerusalemToday()} value={asOf} onChange={(event) => setAsOf(event.target.value)} />
+          <label htmlFor="asset-balance">{text.balance}</label>
+          <input id="asset-balance" inputMode="decimal" value={balance} onChange={(event) => setBalance(event.target.value)} />
+          <label htmlFor="asset-deposit">{text.monthlyDeposit}</label>
+          <input id="asset-deposit" inputMode="decimal" value={deposit} onChange={(event) => setDeposit(event.target.value)} />
+          <label htmlFor="asset-fee">{text.fee}</label>
+          <input id="asset-fee" inputMode="decimal" value={fee} onChange={(event) => setFee(event.target.value)} />
+        </>
+      ) : null}
+      {error ? <p className="error">{error}</p> : null}
+      <div className="actions">
+        <button className="btn btn-ghost" type="button" onClick={onCancel}>
+          {text.cancel}
+        </button>
+        <button className="btn btn-primary" type="submit">
+          {submitLabel}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function BalanceForm({
+  amountOptional,
+  onCancel,
+  onSubmit,
+}: {
+  amountOptional: boolean;
+  onCancel: () => void;
+  onSubmit: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  const [asOf, setAsOf] = useState(jerusalemToday());
+  const [balance, setBalance] = useState('');
+  const [deposit, setDeposit] = useState('');
+  const [fee, setFee] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const fieldId = useId();
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    try {
+      const amounts = amountFields(balance, deposit, fee);
+      if (Object.keys(amounts).length === 0) {
+        throw new Error(amountOptional ? 'צריך תאריך ולפחות שדה אחד לעדכון' : 'צריך להזין יתרה, הפקדה חודשית או דמי ניהול');
+      }
+      await onSubmit({ asOf, ...amounts });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'השמירה נכשלה');
+    }
+  }
+
+  return (
+    <form className="asset-form" onSubmit={(event) => void submit(event)}>
+      {amountOptional ? <p className="muted">{text.risksHint}</p> : null}
+      <label htmlFor={`${fieldId}-date`}>{text.asOf}</label>
+      <input id={`${fieldId}-date`} type="date" max={jerusalemToday()} value={asOf} required onChange={(event) => setAsOf(event.target.value)} />
+      <label htmlFor={`${fieldId}-amount`}>{text.balance}</label>
+      <input id={`${fieldId}-amount`} inputMode="decimal" value={balance} onChange={(event) => setBalance(event.target.value)} />
+      <label htmlFor={`${fieldId}-deposit`}>{text.monthlyDeposit}</label>
+      <input id={`${fieldId}-deposit`} inputMode="decimal" value={deposit} onChange={(event) => setDeposit(event.target.value)} />
+      <label htmlFor={`${fieldId}-fee`}>{text.fee}</label>
+      <input id={`${fieldId}-fee`} inputMode="decimal" value={fee} onChange={(event) => setFee(event.target.value)} />
+      {error ? <p className="error">{error}</p> : null}
+      <div className="actions">
+        <button className="btn btn-ghost" type="button" onClick={onCancel}>
+          {text.cancel}
+        </button>
+        <button className="btn btn-primary" type="submit">
+          {text.saveBalance}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function CloseForm({
+  openedOn,
+  onCancel,
+  onSubmit,
+}: {
+  openedOn: string;
+  onCancel: () => void;
+  onSubmit: (closedOn: string) => Promise<void>;
+}) {
+  const [closedOn, setClosedOn] = useState(jerusalemToday());
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    try {
+      if (closedOn < openedOn) {
+        throw new Error('התאריך מוקדם מתאריך פתיחת הנכס');
+      }
+      await onSubmit(closedOn);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'הסגירה נכשלה');
+    }
+  }
+
+  return (
+    <form className="asset-form" onSubmit={(event) => void submit(event)}>
+      <label htmlFor="close-date">{text.closedOn}</label>
+      <input
+        id="close-date"
+        type="date"
+        min={openedOn}
+        max={jerusalemToday()}
+        value={closedOn}
+        required
+        onChange={(event) => setClosedOn(event.target.value)}
+      />
+      {error ? <p className="error">{error}</p> : null}
+      <div className="actions">
+        <button className="btn btn-ghost" type="button" onClick={onCancel}>
+          {text.cancel}
+        </button>
+        <button className="btn btn-danger" type="submit">
+          {text.closeConfirm}
+        </button>
+      </div>
+    </form>
+  );
+}

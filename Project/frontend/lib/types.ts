@@ -31,6 +31,47 @@ export interface ClientDetail extends Client {
   importLineCount: number;
 }
 
+export interface AssetBalance {
+  id: string;
+  asOf: string;
+  balanceAgorot: number | null;
+  balanceLabel: string | null;
+  monthlyDepositAgorot: number | null;
+  monthlyDepositLabel: string | null;
+  managementFeeRate: string | null;
+  managementFeeLabel: string | null;
+}
+
+export interface ClientAsset {
+  id: string;
+  productId: string;
+  productName: string;
+  amountOptional: boolean;
+  variantId: string | null;
+  variantName: string | null;
+  institutionId: string;
+  institutionName: string;
+  trackName: string | null;
+  managedByMe: boolean;
+  managedLabel: string;
+  status: 'active' | 'transferred' | 'closed';
+  statusLabel: string;
+  openedOn: string;
+  closedOn: string | null;
+  current: AssetBalance | null;
+  history: AssetBalance[];
+}
+
+export interface ClientAssetList {
+  assets: ClientAsset[];
+  totals: {
+    managedAgorot: number;
+    managedLabel: string;
+    externalAgorot: number;
+    externalLabel: string;
+  };
+}
+
 export interface ClientImportSummary {
   totalRows: number;
   uniqueClients: number;
