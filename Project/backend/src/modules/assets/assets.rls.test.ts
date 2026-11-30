@@ -1,11 +1,13 @@
-import 'dotenv/config';
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { closePool, getPool } from '../../db/pool.js';
 import { ensureRlsTester } from '../../db/rlsTester.js';
+import { installTestDatabaseEnv } from '../../db/testDatabase.js';
 import { queryRows, withTenantTransaction } from '../../db/transaction.js';
 
-const databaseUrl = process.env.DATABASE_URL;
+installTestDatabaseEnv();
+
+const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 
 describe.skipIf(!databaseUrl)('client asset row level security', () => {
   const tenantA = randomUUID();

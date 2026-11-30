@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "migrate": "tsx db/migrate.ts",
     "seed": "tsx db/seed.ts",
-    "import:clients": "tsx src/modules/clients/import.cli.ts"
+    "import:clients": "tsx src/modules/clients/import.cli.ts",
+    "cleanup:test-tenants": "tsx db/cleanupTestTenants.ts"
   },
   "dependencies": {
     "cors": "^2.8.5",

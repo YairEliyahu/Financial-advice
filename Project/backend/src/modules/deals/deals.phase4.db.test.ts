@@ -1,14 +1,16 @@
-import 'dotenv/config';
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../../app/createApp.js';
 import { closePool } from '../../db/pool.js';
+import { installTestDatabaseEnv } from '../../db/testDatabase.js';
 import { queryRows, withTenantTransaction } from '../../db/transaction.js';
 import { hashPassword } from '../auth/password.js';
 import { addMonths } from './deals.quote.js';
 
-const databaseUrl = process.env.DATABASE_URL;
+installTestDatabaseEnv();
+
+const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 
 describe.skipIf(!databaseUrl)('phase 4 deal api', () => {
   const tenantId = randomUUID();

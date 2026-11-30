@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -8,14 +7,17 @@ import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../app/createApp.js';
 import { closePool } from '../../db/pool.js';
+import { installTestDatabaseEnv } from '../../db/testDatabase.js';
 import type { Db } from '../../db/transaction.js';
 import { hashPassword } from '../auth/password.js';
 import { jerusalemToday } from './dates.js';
 import { dashboard } from './dashboard.service.js';
 import type { DashboardCard } from './dashboard.cards.js';
 
-const databaseUrl = process.env.DATABASE_URL?.trim();
-const ownerUrl = process.env.MIGRATION_DATABASE_URL?.trim() || databaseUrl;
+installTestDatabaseEnv();
+
+const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
+const ownerUrl = databaseUrl;
 
 describe.skipIf(!databaseUrl || !ownerUrl)('phase 6 dashboard', () => {
   const tenantId = randomUUID();
@@ -34,7 +36,9 @@ describe.skipIf(!databaseUrl || !ownerUrl)('phase 6 dashboard', () => {
   const externalAsset = randomUUID();
   const closedAsset = randomUUID();
   const app = createApp();
-  const owner = new pg.Pool({ connectionString: ownerUrl });
+  const owner = new pg.Pool({
+    connectionString: ownerUrl ?? 'postgresql://refused:refused@127.0.0.1:9/refused',
+  });
   const originalDatabaseUrl = process.env.DATABASE_URL;
 
   async function applyRuntimeRole(): Promise<void> {

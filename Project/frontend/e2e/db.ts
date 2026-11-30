@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { assertNotNeonHost } from '../../shared/refuseNeon';
 
 const backend = path.resolve(process.cwd(), '../backend');
 const tsx = path.join(backend, 'node_modules/tsx/dist/cli.mjs');
@@ -9,6 +10,7 @@ export function runDatabaseScript(script: string): Promise<void> {
   if (!connection) {
     throw new Error('E2E_DATABASE_URL is required');
   }
+  assertNotNeonHost(connection, 'E2E_DATABASE_URL');
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [tsx, script], {
       cwd: backend,

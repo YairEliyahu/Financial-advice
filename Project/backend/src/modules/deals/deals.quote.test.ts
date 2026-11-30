@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { legacyExplanation, legacyExplanations } from '../../../../shared/explanations.ts';
 import { labels } from '../../../../shared/labels.ts';
+import { jerusalemToday } from '../dashboard/dates.js';
 import { calculateNetCommission } from '../commission/commission.rules.js';
 import { formatAgorot, scopeNetAgorot, shekelsToAgorot, trailingNetAgorot, parseDecimal } from '../commission/money.js';
 import type { SettingsRateRule, SettingsVersion } from '../commission/settings.resolver.js';
@@ -315,6 +316,38 @@ describe('phase 4 deal quotes', () => {
     expect(text.indexOf(labels.afterHq)).toBeLessThan(text.indexOf(labels.afterSplit));
     expect(text.indexOf(labels.afterSplit)).toBeLessThan(text.indexOf(labels.vatExtracted));
     expect(quote.legacy.netScope).toBe('3813.56');
+  });
+
+  it('resolves a quote dated today only when the version is open', () => {
+    const today = jerusalemToday();
+    const savingsAtInsurer = {
+      productId: savings,
+      productName: 'חיסכון',
+      institutionId: phoenix,
+      institutionTypeId: insurance,
+      aumAgorot: shekelsToAgorot('1000000'),
+    };
+    const closed = buildDealQuote(
+      request({
+        ...savingsAtInsurer,
+        dealDate: today,
+        versions: [{ ...early, validTo: '2025-12-31' }],
+      }),
+    );
+    expect(today > '2025-12-31').toBe(true);
+    expect(closed.versionId).toBeNull();
+    expect(closed.blocked).toBe(true);
+
+    const open = buildDealQuote(
+      request({
+        ...savingsAtInsurer,
+        dealDate: today,
+        versions: [{ ...early, validTo: null }],
+      }),
+    );
+    expect(open.versionId).toBe(early.id);
+    expect(open.ready).toBe(true);
+    expect(open.legacy.netScope).toBe('3813.56');
   });
 
   it('lets a company rate win for portfolio, savings, and pension, and ignores company on גמל והשתלמות', () => {

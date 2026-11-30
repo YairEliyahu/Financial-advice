@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertNotNeonHost } from '../../shared/refuseNeon.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -9,6 +10,7 @@ async function main(): Promise<void> {
   if (!connectionString) {
     throw new Error('E2E_DATABASE_URL is required');
   }
+  assertNotNeonHost(connectionString, 'E2E_DATABASE_URL');
   const databaseName = new URL(connectionString).pathname.replace(/^\//, '').split('?')[0] ?? '';
   if (!/e2e|test/i.test(databaseName)) {
     throw new Error('Refusing to reset a database whose name does not include e2e or test');

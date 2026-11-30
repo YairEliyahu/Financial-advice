@@ -1,0 +1,75 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { assertNotNeonHost, isNeonHost } from '../../../shared/refuseNeon.ts';
+import { installTestDatabaseEnv } from './testDatabase.js';
+import { deletionOrder } from '../../db/deletionOrder.js';
+
+const localUrl = 'postgresql://user:pass@127.0.0.1:5432/shadow_ledger_test';
+const neonUrl = 'postgresql://user:pass@ep-example.eu-central-1.aws.neon.tech/neondb?sslmode=require';
+
+afterEach(() => {
+  delete process.env.TEST_DATABASE_URL;
+  delete process.env.E2E_DATABASE_URL;
+  installTestDatabaseEnv();
+});
+
+describe('neon host guard', () => {
+  it('recognises neon hosts and leaves other hosts alone', () => {
+    expect(isNeonHost('ep-plain.eu-central-1.aws.neon.tech')).toBe(true);
+    expect(isNeonHost('neon.tech')).toBe(true);
+    expect(isNeonHost('neon.tech.example.com')).toBe(false);
+    expect(isNeonHost('127.0.0.1')).toBe(false);
+  });
+
+  it('refuses a neon connection string and accepts a local one', () => {
+    expect(() => assertNotNeonHost(neonUrl, 'TEST_DATABASE_URL')).toThrow(/neon\.tech/);
+    expect(() => assertNotNeonHost(localUrl, 'TEST_DATABASE_URL')).not.toThrow();
+  });
+
+  it('refuses to point DATABASE_URL at Neon when TEST_DATABASE_URL is a Neon host', () => {
+    process.env.TEST_DATABASE_URL = neonUrl;
+    expect(() => installTestDatabaseEnv()).toThrow(/TEST_DATABASE_URL/);
+  });
+
+  it('uses only TEST_DATABASE_URL and blanks a Neon DATABASE_URL', () => {
+    process.env.DATABASE_URL = neonUrl;
+    process.env.MIGRATION_DATABASE_URL = neonUrl;
+    process.env.PGHOST = 'ep-example.eu-central-1.aws.neon.tech';
+    process.env.TEST_DATABASE_URL = localUrl;
+    installTestDatabaseEnv();
+    expect(process.env.DATABASE_URL).toBe(localUrl);
+    expect(process.env.MIGRATION_DATABASE_URL).toBe(localUrl);
+    expect(process.env.PGHOST).toBe('');
+    expect(process.env.DATABASE_URL).not.toContain('neon.tech');
+  });
+
+  it('drops a Neon DATABASE_URL when no test database is configured', () => {
+    delete process.env.TEST_DATABASE_URL;
+    process.env.DATABASE_URL = neonUrl;
+    process.env.PGHOST = 'ep-example.eu-central-1.aws.neon.tech';
+    installTestDatabaseEnv();
+    expect(process.env.DATABASE_URL).toBe('');
+    expect(process.env.MIGRATION_DATABASE_URL).toBe('');
+    expect(process.env.PGHOST).toBe('');
+  });
+});
+
+describe('deletion order', () => {
+  it('deletes commission lines before deals, and deals before clients', () => {
+    const order = deletionOrder(
+      ['clients', 'deals', 'commission_lines', 'client_assets', 'tasks'],
+      [
+        { child: 'commission_lines', parent: 'deals' },
+        { child: 'deals', parent: 'clients' },
+        { child: 'deals', parent: 'client_assets' },
+        { child: 'client_assets', parent: 'clients' },
+        { child: 'tasks', parent: 'clients' },
+        { child: 'tasks', parent: 'client_assets' },
+        { child: 'commission_lines', parent: 'commission_lines' },
+      ],
+    );
+    expect(order.indexOf('commission_lines')).toBeLessThan(order.indexOf('deals'));
+    expect(order.indexOf('deals')).toBeLessThan(order.indexOf('client_assets'));
+    expect(order.indexOf('client_assets')).toBeLessThan(order.indexOf('clients'));
+    expect(order.indexOf('tasks')).toBeLessThan(order.indexOf('clients'));
+  });
+});

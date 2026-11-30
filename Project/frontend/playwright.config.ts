@@ -1,11 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
 import path from 'node:path';
+import { assertNotNeonHost, databaseEnvKeys } from '../shared/refuseNeon';
 
 const here = process.cwd();
 const e2eDatabaseUrl = process.env.E2E_DATABASE_URL?.trim();
 if (!e2eDatabaseUrl) {
   throw new Error('Set E2E_DATABASE_URL to a dedicated test database before running Playwright. It must not be the dev database.');
 }
+assertNotNeonHost(e2eDatabaseUrl, 'E2E_DATABASE_URL');
 
 const frontendOrigin = 'http://127.0.0.1:3100';
 const apiOrigin = 'http://127.0.0.1:4100';
@@ -15,7 +17,7 @@ const testEncryptionKey = 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=';
 function childEnv(port: string, extra: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value === undefined || key === 'DATABASE_URL' || key === 'PORT') continue;
+    if (value === undefined || key === 'PORT' || key === 'DATABASE_URL' || databaseEnvKeys().includes(key)) continue;
     env[key] = value;
   }
   return {

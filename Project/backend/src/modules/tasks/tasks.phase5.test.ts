@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -9,6 +8,7 @@ import request from 'supertest';
 import { createApp } from '../../app/createApp.js';
 import { closePool, getPool } from '../../db/pool.js';
 import { ensureRlsTester } from '../../db/rlsTester.js';
+import { installTestDatabaseEnv } from '../../db/testDatabase.js';
 import { queryRows, withTenantTransaction } from '../../db/transaction.js';
 import { hashPassword } from '../auth/password.js';
 import { jerusalemToday } from '../dashboard/dates.js';
@@ -18,7 +18,9 @@ import { currentAgreement } from '../agreements/agreements.service.js';
 import { getVersion, listVersions } from '../settings/settings.service.js';
 import { listDue } from './tasks.service.js';
 
-const databaseUrl = process.env.DATABASE_URL;
+installTestDatabaseEnv();
+
+const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const migrationPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../db/migrations/005_tasks.sql');
 
 function trackPgOverlap() {

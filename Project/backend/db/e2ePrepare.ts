@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { assertNotNeonHost } from '../../shared/refuseNeon.ts';
 
 const TENANT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
 const USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
@@ -12,6 +13,7 @@ const PASSWORD = 'E2e-test-pass';
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 function assertSafeDatabase(connectionString: string): void {
+  assertNotNeonHost(connectionString, 'E2E_DATABASE_URL');
   const envPath = path.join(here, '../.env');
   let devUrl = '';
   try {
