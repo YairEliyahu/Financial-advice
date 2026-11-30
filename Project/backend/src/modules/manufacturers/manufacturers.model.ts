@@ -39,13 +39,20 @@ export async function listManufacturers(db: Db): Promise<ManufacturerRecord[]> {
 export async function findManufacturerByName(db: Db, nameHe: string): Promise<{ id: string } | null> {
   const named = await queryRows<{ id: string }>(
     db,
-    `SELECT id FROM manufacturers WHERE name_he = $1 AND merged_into_manufacturer_id IS NULL LIMIT 1`,
+    `SELECT id FROM manufacturers
+     WHERE name_he = $1
+       AND merged_into_manufacturer_id IS NULL
+       AND tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+     LIMIT 1`,
     [nameHe],
   );
   if (named[0]) return named[0];
   const alias = await queryRows<{ id: string }>(
     db,
-    `SELECT manufacturer_id AS id FROM manufacturer_aliases WHERE alias_he = $1 LIMIT 1`,
+    `SELECT manufacturer_id AS id FROM manufacturer_aliases
+     WHERE alias_he = $1
+       AND tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+     LIMIT 1`,
     [nameHe],
   );
   return alias[0] ?? null;

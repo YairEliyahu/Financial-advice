@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { annualPaymentOnceValue, phoenixMergedValue } from '../../../../shared/labels.js';
-import { closePool } from '../../db/pool.js';
+import { closePool, getPool } from '../../db/pool.js';
+import { ensureRlsTester } from '../../db/rlsTester.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
 import { queryRows, withTenantTransaction } from '../../db/transaction.js';
 import { idNumberBlindIndex } from '../clients/idNumber.js';
@@ -148,7 +149,8 @@ describe.skipIf(!databaseUrl)('Lior answers on a tenant database', () => {
       expect(deal[0]?.manufacturer_id).toBe(phoenix?.id);
       const migdal = await queryRows<{ name_he: string; merged_into_manufacturer_id: string | null }>(
         db,
-        `SELECT name_he, merged_into_manufacturer_id FROM manufacturers WHERE name_he IN ('מגדל', 'מגדל שוקי הון') ORDER BY name_he`,
+        `SELECT name_he, merged_into_manufacturer_id FROM manufacturers WHERE tenant_id = $1 AND name_he IN ('מגדל', 'מגדל שוקי הון') ORDER BY name_he`,
+        [tenantId],
       );
       expect(migdal).toHaveLength(2);
       expect(migdal.every((row) => row.merged_into_manufacturer_id == null)).toBe(true);
@@ -199,13 +201,35 @@ describe.skipIf(!databaseUrl)('Lior answers on a tenant database', () => {
     expect(filtered.clients.map((client) => client.fullName)).toContain('לקוח ישן');
     expect(filtered.allCount).toBeGreaterThanOrEqual(filtered.total);
 
-    await withTenantTransaction(otherTenant, async (db) => {
-      await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'אחר')`, [otherTenant]);
+    await ensureRlsTester(getPool());
+    const hashedVisible = await withTenantTransaction(tenantId, async (db) => {
+      await db.query(`SET LOCAL ROLE shadow_rls_tester`);
+      const rows = await queryRows<{ count: number }>(
+        db,
+        `SELECT count(*)::int AS count FROM clients WHERE id_number_hash = $1`,
+        [hashed],
+      );
+      return rows[0]?.count ?? 0;
     });
-    const hidden = await clientsService.listClients(otherTenant, { q: '123456782' });
-    expect(hidden.clients).toEqual([]);
-    expect(hidden.manufacturers).toEqual([]);
-    const hiddenAlias = await withTenantTransaction(otherTenant, (db) => findManufacturerByName(db, 'אקסלנס'));
-    expect(hiddenAlias).toBeNull();
+    expect(hashedVisible).toBe(1);
+    const hidden = await withTenantTransaction(otherTenant, async (db) => {
+      await db.query(`SET LOCAL ROLE shadow_rls_tester`);
+      const clients = await queryRows<{ count: number }>(
+        db,
+        `SELECT count(*)::int AS count FROM clients WHERE id_number_hash = $1 OR full_name ILIKE '%' || $2 || '%'`,
+        [hashed, 'רותי'],
+      );
+      const aliases = await queryRows<{ count: number }>(db, `SELECT count(*)::int AS count FROM manufacturer_aliases`);
+      const makers = await queryRows<{ count: number }>(
+        db,
+        `SELECT count(*)::int AS count FROM manufacturers WHERE name_he = 'הפניקס'`,
+      );
+      return {
+        clients: clients[0]?.count ?? 0,
+        aliases: aliases[0]?.count ?? 0,
+        makers: makers[0]?.count ?? 0,
+      };
+    });
+    expect(hidden).toEqual({ clients: 0, aliases: 0, makers: 0 });
   });
 });

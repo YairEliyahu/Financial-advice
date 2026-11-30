@@ -15,8 +15,12 @@ async function main(): Promise<void> {
   const pool = new pg.Pool({ connectionString });
   const client = await pool.connect();
   try {
+    await client.query('GRANT shadow_app TO CURRENT_USER');
     await client.query('BEGIN');
     await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [PILOT_TENANT_ID]);
+    // The owner role bypasses row-level security. The data change has to run
+    // as the runtime role so it only sees this tenant.
+    await client.query('SET LOCAL ROLE shadow_app');
     const exists = await client.query(`SELECT id FROM tenants WHERE id = $1`, [PILOT_TENANT_ID]);
     if (exists.rowCount === 0) {
       console.log(JSON.stringify({ tenantId: PILOT_TENANT_ID, found: false }, null, 2));

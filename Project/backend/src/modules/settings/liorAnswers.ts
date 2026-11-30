@@ -1,4 +1,5 @@
 import { annualPaymentOnceValue, phoenixMergedValue } from '../../../../shared/labels.js';
+import { toNumber } from '../../db/numbers.js';
 import type { Db } from '../../db/transaction.js';
 import { queryRows } from '../../db/transaction.js';
 import * as agreementsModel from '../agreements/agreements.model.js';
@@ -47,24 +48,61 @@ async function hachsharaRate(db: Db, versionId: string): Promise<{ rate: string 
   return { rate: rows[0]?.rate_value ?? null, pending: rows[0]?.pending_confirmation ?? null };
 }
 
-async function snapshotFingerprint(db: Db): Promise<string> {
+async function snapshotFingerprint(db: Db, tenantId: string): Promise<string> {
   const rows = await queryRows<{ fingerprint: string }>(
     db,
     `SELECT COALESCE(string_agg(id::text || ':' || agreement_version_id::text || ':' || COALESCE(calculation_snapshot::text, ''), '|' ORDER BY id), '') AS fingerprint
-     FROM deals`,
+     FROM deals
+     WHERE tenant_id = $1`,
+    [tenantId],
   );
   return rows[0]?.fingerprint ?? '';
 }
 
+async function openVersionForTenant(db: Db, tenantId: string) {
+  const rows = await queryRows<{
+    id: string;
+    valid_from: string;
+    vat_rate: string;
+    hq_overhead_rate: string;
+    partner_split_rate: string;
+    meeting_quota: number;
+    meeting_cost: string;
+    vehicle_credit: string;
+  }>(
+    db,
+    `SELECT id::text, valid_from::text, vat_rate::text, hq_overhead_rate::text, partner_split_rate::text,
+            meeting_quota, meeting_cost::text, vehicle_credit::text
+     FROM agreement_versions
+     WHERE tenant_id = $1 AND valid_to IS NULL
+     ORDER BY valid_from DESC
+     LIMIT 1`,
+    [tenantId],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    validFrom: row.valid_from.slice(0, 10),
+    vatRate: toNumber(row.vat_rate),
+    hqOverheadRate: toNumber(row.hq_overhead_rate),
+    partnerSplitRate: toNumber(row.partner_split_rate),
+    meetingQuota: Number(row.meeting_quota),
+    meetingCost: toNumber(row.meeting_cost),
+    vehicleCredit: toNumber(row.vehicle_credit),
+  };
+}
+
 export async function applyLiorAnswers(db: Db, tenantId: string, today: string): Promise<LiorReport> {
-  const beforeSnapshots = await snapshotFingerprint(db);
+  const beforeSnapshots = await snapshotFingerprint(db, tenantId);
   const beforeVersions = await queryRows<{ id: string }>(db, `SELECT id FROM agreement_versions`);
   await db.query(`UPDATE tenants SET clawback_enabled = false WHERE id = $1`, [tenantId]);
 
   const makers = await queryRows<{ id: string; name_he: string; merged_into_manufacturer_id: string | null }>(
     db,
-    `SELECT id, name_he, merged_into_manufacturer_id FROM manufacturers WHERE name_he IN ($1, $2, 'מגדל', 'מגדל שוקי הון')`,
-    [PHOENIX, EXCELLENCE],
+    `SELECT id, name_he, merged_into_manufacturer_id FROM manufacturers
+     WHERE tenant_id = $3 AND name_he IN ($1, $2, 'מגדל', 'מגדל שוקי הון')`,
+    [PHOENIX, EXCELLENCE, tenantId],
   );
   const phoenix = makers.find((row) => row.name_he === PHOENIX && row.merged_into_manufacturer_id == null) ?? makers.find((row) => row.name_he === PHOENIX);
   const excellence = makers.find((row) => row.name_he === EXCELLENCE);
@@ -172,7 +210,7 @@ export async function applyLiorAnswers(db: Db, tenantId: string, today: string):
 
   await db.query(`UPDATE product_variants SET active = false WHERE tenant_id = $1 AND name_he = $2`, [tenantId, HEDGE_VARIANT]);
 
-  const open = await agreementsModel.findOpenVersion(db);
+  const open = await openVersionForTenant(db, tenantId);
   if (!open) {
     throw new Error('NO_AGREEMENT');
   }
@@ -182,7 +220,11 @@ export async function applyLiorAnswers(db: Db, tenantId: string, today: string):
     `SELECT value FROM rule_decisions WHERE agreement_version_id = $1 AND decision_key = 'annual_payment_month'`,
     [open.id],
   );
-  const alreadyApplied = open.validFrom === today && marker.rate === '8000' && marker.pending === false && annual[0]?.value === annualPaymentOnceValue;
+  const alreadyApplied =
+    open.validFrom === today &&
+    Number(marker.rate) === 8000 &&
+    marker.pending === false &&
+    annual[0]?.value === annualPaymentOnceValue;
 
   let previousId = open.id;
   let openId = open.id;
@@ -240,7 +282,9 @@ export async function applyLiorAnswers(db: Db, tenantId: string, today: string):
     db,
     `SELECT id, id_number_iv, id_number_ciphertext, id_number_auth_tag
      FROM clients
-     WHERE id_number_ciphertext IS NOT NULL AND id_number_iv IS NOT NULL AND id_number_auth_tag IS NOT NULL AND id_number_hash IS NULL`,
+     WHERE tenant_id = $1
+       AND id_number_ciphertext IS NOT NULL AND id_number_iv IS NOT NULL AND id_number_auth_tag IS NOT NULL AND id_number_hash IS NULL`,
+    [tenantId],
   );
   let hashesUpdated = 0;
   for (const client of clients) {
@@ -289,11 +333,11 @@ export async function applyLiorAnswers(db: Db, tenantId: string, today: string):
   const decisionValue = (key: string) => decisions.find((row) => row.decision_key === key)?.value ?? null;
   const hedge = await queryRows<{ active: boolean }>(
     db,
-    `SELECT active FROM product_variants WHERE name_he = $1 LIMIT 1`,
-    [HEDGE_VARIANT],
+    `SELECT active FROM product_variants WHERE tenant_id = $2 AND name_he = $1 LIMIT 1`,
+    [HEDGE_VARIANT, tenantId],
   );
   const clawback = await queryRows<{ clawback_enabled: boolean }>(db, `SELECT clawback_enabled FROM tenants WHERE id = $1`, [tenantId]);
-  const afterSnapshots = await snapshotFingerprint(db);
+  const afterSnapshots = await snapshotFingerprint(db, tenantId);
   void beforeVersions;
 
   return {
