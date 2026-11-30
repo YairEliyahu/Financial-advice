@@ -59,10 +59,8 @@ export async function currentAgreement(tenantId: string) {
     if (!version) {
       throw new DomainError('NO_AGREEMENT');
     }
-    const [rules, targets] = await Promise.all([
-      agreementsModel.listRules(db, version.id),
-      agreementsModel.getTargets(db),
-    ]);
+    const rules = await agreementsModel.listRules(db, version.id);
+    const targets = await agreementsModel.getTargets(db);
     return {
       version,
       targets,

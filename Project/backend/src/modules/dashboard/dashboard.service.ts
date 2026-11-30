@@ -12,7 +12,7 @@ import { PRODUCT_LABELS } from '../commission/catalog.js';
 import { formatAgorotWords, jsonMoneyToAgorot } from '../commission/money.js';
 import * as agreementsModel from '../agreements/agreements.model.js';
 import * as dealsModel from '../deals/deals.model.js';
-import { hebrewMonthLabel, monthBounds, rangeBounds, rangeLabel, yearBounds, type DashboardRange } from './dates.js';
+import { hebrewMonthLabel, jerusalemToday, monthBounds, rangeBounds, rangeLabel, yearBounds, type DashboardRange } from './dates.js';
 
 function inRange(date: string | null, start: string, end: string): boolean {
   return date != null && date >= start && date < end;
@@ -91,12 +91,18 @@ function bucketsFor(start: string, end: string, grain: 'day' | 'month'): string[
 
 export async function dashboard(tenantId: string, year: number, month: number, range: DashboardRange) {
   return withTenantTransaction(tenantId, async (db) => {
-    const [deals, targets, tenantRows, clientRows] = await Promise.all([
-      dealsModel.listDeals(db),
-      agreementsModel.getTargets(db),
-      queryRows<{ name: string }>(db, `SELECT name FROM tenants LIMIT 1`),
-      queryRows<{ count: string }>(db, `SELECT count(*)::text AS count FROM clients`),
-    ]);
+    const deals = await dealsModel.listDeals(db);
+    const targets = await agreementsModel.getTargets(db);
+    const tenantRows = await queryRows<{ name: string }>(db, `SELECT name FROM tenants LIMIT 1`);
+    const clientRows = await queryRows<{ count: string }>(db, `SELECT count(*)::text AS count FROM clients`);
+    const today = jerusalemToday();
+    const taskRows = await queryRows<{ count: string }>(
+      db,
+      `SELECT count(*)::text AS count FROM tasks
+       WHERE done_at IS NULL AND due_on <= $1::date
+         AND tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`,
+      [today],
+    );
     const monthRange = monthBounds(year, month);
     const yearRange = yearBounds(year);
     const selected = rangeBounds(range, year, month);
@@ -283,6 +289,7 @@ export async function dashboard(tenantId: string, year: number, month: number, r
       periodEnd: selected.end,
       advisorName: tenantRows[0]?.name ?? '',
       clientCount,
+      todayTaskCount: Number(taskRows[0]?.count ?? 0),
       discrepancies,
       activity,
       aum: { total: aumTotal, base, partnership },

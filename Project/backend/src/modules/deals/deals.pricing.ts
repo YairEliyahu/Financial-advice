@@ -76,17 +76,15 @@ function legacyBase(value: DealQuote['calculationBase']): CalculationBase {
 }
 
 export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal> {
-  const [products, variants, institutions, kinds, context, legacyCodes] = await Promise.all([
-    settingsModel.listProducts(db),
-    settingsModel.listVariants(db),
-    settingsModel.listInstitutions(db),
-    settingsModel.listDealKinds(db),
-    settingsModel.loadQuoteContext(db),
-    queryRows<{ product_id: string; legacy_code: string }>(
-      db,
-      `SELECT product_id, legacy_code FROM product_legacy_codes`,
-    ),
-  ]);
+  const products = await settingsModel.listProducts(db);
+  const variants = await settingsModel.listVariants(db);
+  const institutions = await settingsModel.listInstitutions(db);
+  const kinds = await settingsModel.listDealKinds(db);
+  const context = await settingsModel.loadQuoteContext(db);
+  const legacyCodes = await queryRows<{ product_id: string; legacy_code: string }>(
+    db,
+    `SELECT product_id, legacy_code FROM product_legacy_codes`,
+  );
 
   let product = input.productId ? products.find((item) => item.id === input.productId) : undefined;
   let variant = input.variantId ? variants.find((item) => item.id === input.variantId) : null;

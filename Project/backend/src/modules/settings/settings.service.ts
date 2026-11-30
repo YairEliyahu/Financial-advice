@@ -46,12 +46,10 @@ async function presentVersion(db: Parameters<typeof settingsModel.findVersion>[0
   if (!version) {
     throw new DomainError('SETTINGS_NOT_FOUND');
   }
-  const [rates, splits, clawback, decisions] = await Promise.all([
-    settingsModel.listRates(db, versionId),
-    settingsModel.listSplits(db, versionId),
-    settingsModel.listClawback(db, versionId),
-    settingsModel.listDecisions(db, versionId),
-  ]);
+  const rates = await settingsModel.listRates(db, versionId);
+  const splits = await settingsModel.listSplits(db, versionId);
+  const clawback = await settingsModel.listClawback(db, versionId);
+  const decisions = await settingsModel.listDecisions(db, versionId);
   return {
     version,
     rates: rates.map((rate) => ({

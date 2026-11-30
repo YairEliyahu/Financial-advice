@@ -173,6 +173,40 @@ test('legacy deal without a snapshot shows the legacy help text', async ({ page 
   await expect(page.getByRole('dialog')).toContainText('עסקה ישנה – החישוב נשמר לפני מנגנון ההסבר');
 });
 
+function jerusalemToday(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jerusalem',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+test('a call due today appears on the today list and marks last contact', async ({ page }) => {
+  const today = jerusalemToday();
+  const [year, month, day] = today.split('-');
+  const shown = `${day}/${month}/${year}`;
+  await openClient(page, 'לקוח בדיקה 1');
+  await page.getByRole('button', { name: 'משימה חדשה' }).click();
+  const form = page.locator('form.task-form');
+  await form.locator('#task-kind').selectOption({ label: 'שיחה' });
+  await form.locator('#task-title').fill('שיחת בוקר');
+  await fillDateById(page, 'task-due', today);
+  await form.getByRole('button', { name: 'שמירת משימה' }).click();
+  await expect(page.getByText('שיחת בוקר')).toBeVisible();
+
+  await page.goto('/today');
+  await expect(page.getByRole('heading', { name: 'היום', exact: true })).toBeVisible();
+  const row = page.locator('article.task-row', { hasText: 'שיחת בוקר' });
+  await expect(row).toBeVisible();
+  await expect(row.getByRole('link', { name: 'לקוח בדיקה 1' })).toBeVisible();
+  await row.getByRole('button', { name: 'בוצע' }).click();
+  await expect(page.getByText('שיחת בוקר')).toHaveCount(0);
+
+  await openClient(page, 'לקוח בדיקה 1');
+  await expect(page.getByText(`קשר אחרון: ${shown}`)).toBeVisible();
+});
+
 test('settings clawback base uses Hebrew labels', async ({ page }) => {
   await page.goto('/settings');
   const select = page.locator('#clawback-base');

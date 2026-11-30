@@ -27,6 +27,7 @@ async function main(): Promise<void> {
     await db.query(`DELETE FROM commission_lines`);
     await db.query(`DELETE FROM financial_events`);
     await db.query(`DELETE FROM deals WHERE id <> $1`, [seed.legacyDealId]);
+    await db.query(`DELETE FROM tasks`);
     await db.query(`DELETE FROM client_asset_balances`);
     await db.query(`DELETE FROM client_assets`);
   });

@@ -1,0 +1,113 @@
+import { randomUUID } from 'node:crypto';
+import { DomainError } from '../../domain/errors.js';
+import { withTenantTransaction } from '../../db/transaction.js';
+import { jerusalemToday } from '../dashboard/dates.js';
+import * as tasksModel from './tasks.model.js';
+import type { TaskDue } from './tasks.model.js';
+
+export interface TaskView extends tasksModel.TaskRecord {
+  overdue: boolean;
+}
+
+function present(task: tasksModel.TaskRecord, today: string): TaskView {
+  return { ...task, overdue: task.doneAt == null && task.dueOn < today };
+}
+
+async function requireClient(db: Parameters<typeof tasksModel.clientExists>[0], clientId: string) {
+  if (!(await tasksModel.clientExists(db, clientId))) {
+    throw new DomainError('CLIENT_NOT_FOUND');
+  }
+}
+
+async function requireActiveKind(db: Parameters<typeof tasksModel.findTaskKind>[0], taskKindId: string) {
+  const kind = await tasksModel.findTaskKind(db, taskKindId);
+  if (!kind) throw new DomainError('TASK_KIND_NOT_FOUND');
+  if (!kind.active) throw new DomainError('TASK_KIND_INACTIVE');
+  return kind;
+}
+
+export async function listDue(tenantId: string, due: TaskDue, now = new Date()) {
+  const today = jerusalemToday(now);
+  return withTenantTransaction(tenantId, async (db) => {
+    const tasks = await tasksModel.listTasksByDue(db, due, today);
+    return { today, tasks: tasks.map((task) => present(task, today)) };
+  });
+}
+
+export async function listForClient(tenantId: string, clientId: string, now = new Date()) {
+  const today = jerusalemToday(now);
+  return withTenantTransaction(tenantId, async (db) => {
+    await requireClient(db, clientId);
+    const tasks = await tasksModel.listClientTasks(db, clientId);
+    const contact = await tasksModel.clientContact(db, clientId);
+    return { today, ...contact, tasks: tasks.map((task) => present(task, today)) };
+  });
+}
+
+export async function createForClient(
+  tenantId: string,
+  clientId: string,
+  input: { taskKindId: string; title: string; dueOn: string; assetId: string | null },
+  now = new Date(),
+) {
+  const today = jerusalemToday(now);
+  return withTenantTransaction(tenantId, async (db) => {
+    await requireClient(db, clientId);
+    await requireActiveKind(db, input.taskKindId);
+    if (input.assetId && !(await tasksModel.assetBelongsToClient(db, input.assetId, clientId))) {
+      throw new DomainError('ASSET_NOT_FOUND');
+    }
+    const task = await tasksModel.insertTask(db, tenantId, { ...input, clientId });
+    await tasksModel.refreshClientContact(db, clientId, null);
+    const contact = await tasksModel.clientContact(db, clientId);
+    return { task: present(task, today), ...contact };
+  });
+}
+
+export async function patchForClient(
+  tenantId: string,
+  clientId: string,
+  taskId: string,
+  input: { title?: string; taskKindId?: string; dueOn?: string; assetId?: string | null; done?: boolean },
+  now = new Date(),
+) {
+  const today = jerusalemToday(now);
+  return withTenantTransaction(tenantId, async (db) => {
+    await requireClient(db, clientId);
+    const existing = await tasksModel.findTask(db, taskId);
+    if (!existing || existing.clientId !== clientId) {
+      throw new DomainError('TASK_NOT_FOUND');
+    }
+    if (input.taskKindId) {
+      await requireActiveKind(db, input.taskKindId);
+    }
+    if (input.assetId && !(await tasksModel.assetBelongsToClient(db, input.assetId, clientId))) {
+      throw new DomainError('ASSET_NOT_FOUND');
+    }
+    const completing = input.done === true && existing.doneAt == null;
+    const task = await tasksModel.updateTask(db, taskId, input);
+    if (!task) throw new DomainError('TASK_NOT_FOUND');
+    await tasksModel.refreshClientContact(db, clientId, completing ? today : null);
+    const contact = await tasksModel.clientContact(db, clientId);
+    return { task: present(task, today), ...contact };
+  });
+}
+
+export async function listKinds(tenantId: string) {
+  return withTenantTransaction(tenantId, (db) => tasksModel.listTaskKinds(db));
+}
+
+export async function createKind(tenantId: string, nameHe: string) {
+  const key = `custom_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  return withTenantTransaction(tenantId, (db) => tasksModel.insertTaskKind(db, tenantId, nameHe, key));
+}
+
+export async function updateKind(
+  tenantId: string,
+  id: string,
+  input: { nameHe?: string; active?: boolean; sort?: number },
+) {
+  const row = await withTenantTransaction(tenantId, (db) => tasksModel.updateTaskKind(db, id, input));
+  if (!row) throw new DomainError('TASK_KIND_NOT_FOUND');
+  return row;
+}

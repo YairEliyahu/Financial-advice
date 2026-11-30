@@ -91,7 +91,7 @@ function DashboardBody() {
           <p className="kicker">Shadow Ledger</p>
           <h1 className="page-title">{data.advisorName || 'יועץ'}</h1>
           <p className="summary">
-            {formatCount(data.clientCount)} לקוחות · שווי תיק פעיל {formatIls(data.aum.total)}
+            {formatCount(data.clientCount)} לקוחות · {formatCount(data.todayTaskCount)} משימות להיום · שווי תיק פעיל {formatIls(data.aum.total)}
           </p>
           <p className="period">
             {data.periodLabel} · {formatDate(data.periodStart)} – {endLabel}

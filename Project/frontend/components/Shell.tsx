@@ -9,6 +9,7 @@ import type { SessionUser } from '../lib/types';
 
 const links = [
   { href: '/dashboard', label: labels.nav.dashboard },
+  { href: '/today', label: labels.nav.today },
   { href: '/deals', label: labels.nav.deals },
   { href: '/clients', label: labels.nav.clients },
   { href: '/agreement', label: labels.nav.agreement },
@@ -91,6 +92,15 @@ function NavIcon({ name }: { name: string }) {
         <rect x="13" y="3" width="8" height="5" rx="2" />
         <rect x="13" y="10" width="8" height="11" rx="2" />
         <rect x="3" y="13" width="8" height="8" rx="2" />
+      </svg>
+    );
+  }
+  if (name === '/today') {
+    return (
+      <svg {...common}>
+        <rect x="4" y="5" width="16" height="15" rx="2" />
+        <path d="M8 3v4M16 3v4M4 10h16" />
+        <path d="M8 14l2.2 2.2L16 11" />
       </svg>
     );
   }

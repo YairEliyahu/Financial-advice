@@ -39,6 +39,13 @@ interface Named {
   legacyKey?: string | null;
 }
 
+interface TaskKind {
+  id: string;
+  nameHe: string;
+  active: boolean;
+  sort: number;
+}
+
 interface VersionSummary {
   id: string;
   validFrom: string;
@@ -93,6 +100,7 @@ function SettingsBody() {
   const [sources, setSources] = useState<Named[]>([]);
   const [statuses, setStatuses] = useState<Named[]>([]);
   const [dealKinds, setDealKinds] = useState<Named[]>([]);
+  const [taskKinds, setTaskKinds] = useState<TaskKind[]>([]);
   const [versions, setVersions] = useState<VersionSummary[]>([]);
   const [detail, setDetail] = useState<VersionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -105,12 +113,13 @@ function SettingsBody() {
   const [shekels, setShekels] = useState('1000000');
 
   async function load() {
-    const [productPayload, institutionPayload, sourcePayload, statusPayload, kindPayload, versionPayload] = await Promise.all([
+    const [productPayload, institutionPayload, sourcePayload, statusPayload, kindPayload, taskPayload, versionPayload] = await Promise.all([
       api<{ products: Product[]; variants: Variant[] }>('/api/settings/products'),
       api<{ institutions: Institution[]; institutionTypes: InstitutionType[] }>('/api/settings/institutions'),
       api<{ sources: Named[] }>('/api/settings/sources'),
       api<{ statuses: Named[] }>('/api/settings/statuses'),
       api<{ dealKinds: Named[] }>('/api/settings/deal-kinds'),
+      api<{ taskKinds: TaskKind[] }>('/api/settings/task-kinds'),
       api<{ versions: VersionSummary[] }>('/api/settings/versions'),
     ]);
     setProducts(productPayload.products);
@@ -120,6 +129,7 @@ function SettingsBody() {
     setSources(sourcePayload.sources);
     setStatuses(statusPayload.statuses);
     setDealKinds(kindPayload.dealKinds);
+    setTaskKinds(taskPayload.taskKinds);
     setVersions(versionPayload.versions);
     const open = versionPayload.versions.find((version) => version.validTo == null) ?? versionPayload.versions[0];
     if (open) {
@@ -254,6 +264,10 @@ function SettingsBody() {
         <CatalogList title={labels.sources} rows={sources} onAdd={(name) => addNamed('/api/settings/sources', name)} />
         <CatalogList title={labels.statuses} rows={statuses} onAdd={(name) => addNamed('/api/settings/statuses', name)} />
         <CatalogList title={labels.dealKinds} rows={dealKinds.map((item) => ({ ...item, detail: item.countsAsRaise ? 'נחשב לגיוס' : 'לא נחשב לגיוס' }))} onAdd={(name) => addNamed('/api/settings/deal-kinds', name)} />
+        <TaskKindEditor
+          kinds={taskKinds}
+          onSaved={(next) => setTaskKinds(next)}
+        />
       </article>
 
       <article className="card">
@@ -366,6 +380,78 @@ function ClawbackBaseEditor({ value, onSave }: { value: 'gross_incl_vat' | 'agen
       <button className="btn btn-ghost" type="submit">{labels.save}</button>
       {error ? <p className="error">{error}</p> : null}
     </form>
+  );
+}
+
+function TaskKindEditor({ kinds, onSaved }: { kinds: TaskKind[]; onSaved: (kinds: TaskKind[]) => void }) {
+  const [name, setName] = useState('');
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+
+  async function reload() {
+    const payload = await api<{ taskKinds: TaskKind[] }>('/api/settings/task-kinds');
+    onSaved(payload.taskKinds);
+  }
+
+  async function add(event: FormEvent) {
+    event.preventDefault();
+    if (name.trim().length < 2) return;
+    setError(null);
+    try {
+      await api('/api/settings/task-kinds', { method: 'POST', body: JSON.stringify({ nameHe: name.trim() }) });
+      setName('');
+      await reload();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'הוספת סוג המשימה נכשלה');
+    }
+  }
+
+  async function save(kind: TaskKind, active: boolean) {
+    const nameHe = (drafts[kind.id] ?? kind.nameHe).trim();
+    if (nameHe.length < 2) return;
+    setError(null);
+    try {
+      await api(`/api/settings/task-kinds/${kind.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ nameHe, active }),
+      });
+      await reload();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'עדכון סוג המשימה נכשל');
+    }
+  }
+
+  return (
+    <div>
+      <h3>{labels.taskKinds}</h3>
+      <ul className="task-kind-list">
+        {kinds.map((kind) => (
+          <li key={kind.id} className="task-kind-row">
+            <input
+              aria-label={kind.nameHe}
+              value={drafts[kind.id] ?? kind.nameHe}
+              onChange={(event) => setDrafts((current) => ({ ...current, [kind.id]: event.target.value }))}
+            />
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={kind.active}
+                onChange={(event) => void save({ ...kind, nameHe: drafts[kind.id] ?? kind.nameHe }, event.target.checked)}
+              />
+              {labels.tasks.active}
+            </label>
+            <button className="btn btn-secondary" type="button" onClick={() => void save(kind, kind.active)}>
+              {labels.save}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <form className="actions" onSubmit={add}>
+        <input value={name} onChange={(event) => setName(event.target.value)} aria-label={labels.taskKinds} />
+        <button className="btn btn-secondary" type="submit">{labels.add}</button>
+      </form>
+      {error ? <p className="error">{error}</p> : null}
+    </div>
   );
 }
 

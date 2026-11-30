@@ -89,6 +89,7 @@ async function main(): Promise<void> {
     }
     await db.query(`SELECT seed_settings_for_current_tenant()`);
     await db.query(`SELECT seed_client_review_patterns_for_current_tenant()`);
+    await db.query(`SELECT seed_task_kinds_for_current_tenant()`);
 
     const clientIds: string[] = [];
     for (const name of ['לקוח בדיקה 1', 'לקוח בדיקה 2']) {

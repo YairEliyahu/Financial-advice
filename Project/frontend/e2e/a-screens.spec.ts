@@ -107,6 +107,15 @@ test.describe('responsive screens', () => {
       }
     });
 
+    test(`today ${width}`, async ({ page }, info) => {
+      await openScreen(page, '/today', width);
+      await expect(page.getByRole('heading', { name: 'היום', exact: true })).toBeVisible();
+      await audit(page, info.project.name === 'iphone');
+      if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
+        await expect(page).toHaveScreenshot('today.png', { fullPage: true, mask: masks(page), animations: 'disabled', caret: 'hide' });
+      }
+    });
+
     test(`settings ${width}`, async ({ page }, info) => {
       await openScreen(page, '/settings', width);
       await expect(page.getByRole('heading', { name: 'הגדרות' })).toBeVisible();

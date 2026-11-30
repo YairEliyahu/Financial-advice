@@ -91,6 +91,20 @@ describe('API', () => {
       .post('/api/assets/00000000-0000-4000-8000-000000000003/close')
       .send({ closedOn: '2026-01-01' });
     expect(assetClose.status).toBe(401);
+    const taskList = await request(app).get('/api/tasks?due=today');
+    expect(taskList.status).toBe(401);
+    const clientTasks = await request(app).get('/api/clients/00000000-0000-4000-8000-000000000001/tasks');
+    expect(clientTasks.status).toBe(401);
+    const taskCreate = await request(app)
+      .post('/api/clients/00000000-0000-4000-8000-000000000001/tasks')
+      .send({});
+    expect(taskCreate.status).toBe(401);
+    const taskPatch = await request(app)
+      .patch('/api/clients/00000000-0000-4000-8000-000000000001/tasks/00000000-0000-4000-8000-000000000004')
+      .send({ done: true });
+    expect(taskPatch.status).toBe(401);
+    const kindList = await request(app).get('/api/settings/task-kinds');
+    expect(kindList.status).toBe(401);
   });
 
   it('rejects client and deal updates without a session', async () => {

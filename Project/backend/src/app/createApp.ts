@@ -9,6 +9,7 @@ import { commissionRouter, dealsRouter } from '../modules/deals/deals.controller
 import { dashboardRouter } from '../modules/dashboard/dashboard.controller.js';
 import { manufacturersRouter } from '../modules/manufacturers/manufacturers.controller.js';
 import { settingsRouter } from '../modules/settings/settings.controller.js';
+import { clientTasksRouter, taskKindsRouter, tasksRouter } from '../modules/tasks/tasks.controller.js';
 
 export function createApp() {
   const app = express();
@@ -28,6 +29,8 @@ export function createApp() {
   app.use('/api/auth', authRouter);
   app.use('/api/clients', requireAuth, clientsRouter);
   app.use('/api/clients', requireAuth, clientAssetsRouter);
+  app.use('/api/clients', requireAuth, clientTasksRouter);
+  app.use('/api/tasks', requireAuth, tasksRouter);
   app.use('/api/assets', requireAuth, assetsRouter);
   app.use('/api/deals', requireAuth, dealsRouter);
   app.use('/api/commission', requireAuth, commissionRouter);
@@ -35,6 +38,7 @@ export function createApp() {
   app.use('/api/agreements', requireAuth, agreementsRouter);
   app.use('/api/manufacturers', requireAuth, manufacturersRouter);
   app.use('/api/settings', requireAuth, settingsRouter);
+  app.use('/api/settings', requireAuth, taskKindsRouter);
 
   app.use(errorMiddleware);
   return app;

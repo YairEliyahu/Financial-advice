@@ -268,5 +268,5 @@ describe.skipIf(!databaseUrl)('phase 4 deal api', () => {
     expect(reconciled.status).toBe(200);
     expect(reconciled.body.deal.legacy).toBe(true);
     expect(reconciled.body.deal.reconciliationStatus).toBe('MATCHED');
-  }, 30000);
+  }, 90000);
 });

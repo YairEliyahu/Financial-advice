@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { labels } from '../../../shared/labels';
 import { ClientAssets } from '../../components/ClientAssets';
+import { ClientTasks } from '../../components/ClientTasks';
 import { DateField } from '../../components/DateField';
 import { Drawer } from '../../components/Drawer';
 import { Shell } from '../../components/Shell';
@@ -74,6 +75,14 @@ function ClientsBody() {
     load().catch((caught: Error) => setError(caught.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, needsReview, sourceId, statusId, sort]);
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('client');
+    if (!id) return;
+    api<ClientDetail>(`/api/clients/${id}`)
+      .then(setDetail)
+      .catch((caught: Error) => setError(caught.message));
+  }, []);
 
   function toggleSelected(id: string) {
     setSelected((current) => {
@@ -512,6 +521,13 @@ function EditClient({
   return (
     <Drawer title="כרטיס לקוח" wide onClose={onClose}>
       <ClientAssets clientId={client.id} />
+      <ClientTasks
+        clientId={client.id}
+        onContacts={(lastContactOn, nextContactOn) => {
+          setLastContactOn(lastContactOn ?? '');
+          setNextContactOn(nextContactOn ?? '');
+        }}
+      />
       <form onSubmit={save}>
         <label htmlFor="edit-name">שם</label>
         <input id="edit-name" value={fullName} onChange={(event) => setFullName(event.target.value)} required />

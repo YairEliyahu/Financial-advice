@@ -225,6 +225,7 @@ export interface Dashboard {
   periodEnd: string;
   advisorName: string;
   clientCount: number;
+  todayTaskCount: number;
   discrepancies: Array<{
     id: string;
     clientName: string;

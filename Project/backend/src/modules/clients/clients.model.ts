@@ -448,6 +448,7 @@ export async function findByNormalizedName(db: Db, normalizedName: string): Prom
 export async function mergeClientsSql(db: Db, survivorId: string, absorbId: string): Promise<void> {
   await db.query(`UPDATE client_import_lines SET client_id = $1 WHERE client_id = $2`, [survivorId, absorbId]);
   await db.query(`UPDATE deals SET client_id = $1 WHERE client_id = $2`, [survivorId, absorbId]);
+  await db.query(`UPDATE tasks SET client_id = $1 WHERE client_id = $2`, [survivorId, absorbId]);
   await db.query(`UPDATE clients SET merged_into_client_id = $1 WHERE merged_into_client_id = $2`, [
     survivorId,
     absorbId,
