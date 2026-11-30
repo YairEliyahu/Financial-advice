@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { labels, type CommissionKind } from '../../../shared/labels';
 import { DateField } from '../../components/DateField';
+import { FeedbackNotes } from '../../components/FeedbackNotes';
 import { Shell } from '../../components/Shell';
 import { api, ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
@@ -112,7 +113,7 @@ function SettingsBody() {
   const [kind, setKind] = useState<CommissionKind>('scope');
   const [dealDate, setDealDate] = useState('2024-06-01');
   const [shekels, setShekels] = useState('1000000');
-  const [tab, setTab] = useState<'decisions' | 'catalog' | 'rates' | 'quote' | 'versions'>('decisions');
+  const [tab, setTab] = useState<'decisions' | 'catalog' | 'rates' | 'quote' | 'versions' | 'feedback'>('decisions');
 
   async function load() {
     const [productPayload, institutionPayload, sourcePayload, statusPayload, kindPayload, taskPayload, versionPayload] = await Promise.all([
@@ -220,6 +221,7 @@ function SettingsBody() {
             ['rates', labels.rates],
             ['quote', 'חישוב'],
             ['versions', 'גרסאות'],
+            ['feedback', labels.feedback.title],
           ] as const
         ).map(([id, label]) => (
           <button key={id} type="button" className={tab === id ? 'active' : undefined} aria-pressed={tab === id} onClick={() => setTab(id)}>
@@ -397,6 +399,8 @@ function SettingsBody() {
         ) : null}
       </article>
       ) : null}
+
+      {tab === 'feedback' ? <FeedbackNotes /> : null}
 
       {tab === 'versions' ? (
       <article className="card">

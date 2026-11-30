@@ -25,6 +25,7 @@ async function main(): Promise<void> {
   const { withTenantTransaction } = await import('../src/db/transaction.js');
 
   await withTenantTransaction(seed.tenantId, async (db) => {
+    await db.query(`DELETE FROM feedback_notes`);
     await db.query(`DELETE FROM commission_lines WHERE kind = 'clawback'`);
     await db.query(`DELETE FROM commission_lines`);
     await db.query(`DELETE FROM financial_events`);

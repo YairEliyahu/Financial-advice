@@ -7,6 +7,7 @@ import { authRouter, requireAuth } from '../modules/auth/auth.controller.js';
 import { clientsRouter } from '../modules/clients/clients.controller.js';
 import { commissionRouter, dealsRouter } from '../modules/deals/deals.controller.js';
 import { dashboardRouter } from '../modules/dashboard/dashboard.controller.js';
+import { feedbackRouter } from '../modules/feedback/feedback.controller.js';
 import { forecastRouter } from '../modules/forecast/forecast.controller.js';
 import { manufacturersRouter } from '../modules/manufacturers/manufacturers.controller.js';
 import { settingsRouter } from '../modules/settings/settings.controller.js';
@@ -39,6 +40,7 @@ export function createApp() {
   app.use('/api/forecast', requireAuth, forecastRouter);
   app.use('/api/agreements', requireAuth, agreementsRouter);
   app.use('/api/manufacturers', requireAuth, manufacturersRouter);
+  app.use('/api/feedback', requireAuth, feedbackRouter);
   app.use('/api/settings', requireAuth, settingsRouter);
   app.use('/api/settings', requireAuth, taskKindsRouter);
 

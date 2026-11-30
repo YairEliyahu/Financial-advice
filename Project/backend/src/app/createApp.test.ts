@@ -106,6 +106,14 @@ describe('API', () => {
     expect(taskPatch.status).toBe(401);
     const kindList = await request(app).get('/api/settings/task-kinds');
     expect(kindList.status).toBe(401);
+    const feedbackList = await request(app).get('/api/feedback');
+    expect(feedbackList.status).toBe(401);
+    const feedbackCreate = await request(app).post('/api/feedback').send({ body: 'הערה' });
+    expect(feedbackCreate.status).toBe(401);
+    const feedbackPatch = await request(app)
+      .patch('/api/feedback/00000000-0000-4000-8000-000000000005')
+      .send({ status: 'done' });
+    expect(feedbackPatch.status).toBe(401);
   });
 
   it('rejects client and deal updates without a session', async () => {

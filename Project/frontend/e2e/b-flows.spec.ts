@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { runDatabaseScript } from './db';
 import { assertNoLegacyProductName } from './textGuard';
 
 test.afterEach(async ({ page }) => {
@@ -47,6 +48,7 @@ async function saveSavingsDeal(page: Page, date: string): Promise<Locator> {
 }
 
 test('client assets update totals and exclude a closed asset', async ({ page }) => {
+  await runDatabaseScript('db/e2eReset.ts');
   await openClient(page, 'לקוח בדיקה 1');
   await page.getByRole('button', { name: 'הוספת נכס' }).click();
   const form = page.locator('form.asset-form');

@@ -7,6 +7,7 @@ import { labels } from '../../shared/labels';
 import { api } from '../lib/api';
 import type { SessionUser } from '../lib/types';
 import { BrandMark } from './BrandMark';
+import { FeedbackButton, FeedbackProvider } from './FeedbackWidget';
 
 const links = [
   { href: '/dashboard', label: labels.nav.dashboard },
@@ -65,6 +66,7 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
   }
 
   return (
+    <FeedbackProvider>
     <div className="shell">
       <aside className="sidebar">
         <BrandMark phone={session.phone} />
@@ -76,6 +78,7 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
             </Link>
           ))}
         </nav>
+        <FeedbackButton className="feedback-fab-sidebar" />
         <button className="btn btn-ghost logout" type="button" onClick={logout}>
           יציאה
         </button>
@@ -84,9 +87,12 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
         <div className="workspace-inner">
           <header className="mobile-top">
             <BrandMark />
-            <button className="btn btn-ghost" type="button" onClick={logout}>
-              יציאה
-            </button>
+            <div className="mobile-tools">
+              <FeedbackButton />
+              <button className="btn btn-ghost" type="button" onClick={logout}>
+                יציאה
+              </button>
+            </div>
           </header>
           {children(session)}
         </div>
@@ -120,6 +126,7 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
         </div>
       ) : null}
     </div>
+    </FeedbackProvider>
   );
 }
 

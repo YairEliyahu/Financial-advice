@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { runDatabaseScript } from './db';
 import { assertNoLegacyProductName } from './textGuard';
 
 test.afterEach(async ({ page }) => {
@@ -6,6 +7,7 @@ test.afterEach(async ({ page }) => {
 });
 
 test('client search, manufacturer chips, and the annual forecast', async ({ page }, info) => {
+  await runDatabaseScript('db/e2eSearchFixtures.ts');
   await page.goto('/clients');
   const chips = page.locator('.scroll-chips');
   await expect(chips.getByRole('button', { name: /הכל/ })).toBeVisible();

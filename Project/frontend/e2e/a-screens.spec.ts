@@ -78,6 +78,7 @@ test.describe('responsive screens', () => {
     });
 
     test(`clients list ${width}`, async ({ page }, info) => {
+      await runDatabaseScript('db/e2eSearchFixtures.ts');
       await openScreen(page, '/clients', width);
       await expect(page.getByText('לקוח בדיקה 1')).toBeVisible();
       await audit(page, info.project.name === 'iphone');
