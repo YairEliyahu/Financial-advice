@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Heebo } from 'next/font/google';
 import type { ReactNode } from 'react';
+import { productName, productTagline } from '../../shared/labels';
 import './globals.css';
 
 const heebo = Heebo({
@@ -10,13 +11,13 @@ const heebo = Heebo({
 });
 
 export const metadata: Metadata = {
-  title: 'Shadow Ledger',
-  description: 'יומן צל ליועץ פיננסי',
-  applicationName: 'Shadow Ledger',
+  title: productName,
+  description: productTagline,
+  applicationName: productName,
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
-    title: 'Shadow Ledger',
+    title: productName,
     statusBarStyle: 'default',
   },
   icons: {

@@ -119,7 +119,7 @@ export function ClientTasks({
           {text.nextContact}: {formatDate(contacts.nextContactOn)}
         </p>
       </div>
-      {tasks.length === 0 ? <p className="muted">{text.emptyOpen}</p> : null}
+      {tasks.length === 0 ? <p className="empty-card">{text.emptyOpen}</p> : null}
       <div className="task-list">
         {tasks.map((task) => (
           <article key={task.id} className={task.overdue ? 'task-row overdue' : 'task-row'}>

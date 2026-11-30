@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { runDatabaseScript } from './db';
 import { collectLayoutIssues, formatLayoutIssues, type LayoutIssue } from './layout';
-import { findRawKeys } from './textGuard';
+import { assertNoLegacyProductName, findRawKeys } from './textGuard';
 
 const widths = [360, 390, 768, 1024, 1440] as const;
 
@@ -18,6 +18,7 @@ async function openScreen(page: Page, route: string, width: number): Promise<voi
 }
 
 async function audit(page: Page, tapTargets: boolean): Promise<void> {
+  await assertNoLegacyProductName(page);
   await page.evaluate(() => {
     for (const animation of document.getAnimations()) animation.finish();
   });
@@ -144,4 +145,18 @@ test.describe('responsive screens', () => {
       }
     });
   }
+});
+
+test('signed-out login does not show the old product name', async ({ browser }, testInfo) => {
+  const context = await browser.newContext({
+    ...testInfo.project.use,
+    storageState: { cookies: [], origins: [] },
+  });
+  const page = await context.newPage();
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'כניסה' })).toBeVisible();
+  await expect(page.locator('.brand-name')).toHaveText('Advisor360');
+  await expect(page.locator('.brand-tagline')).toHaveText('מערכת ניהול ליועצים פיננסים');
+  await assertNoLegacyProductName(page);
+  await context.close();
 });

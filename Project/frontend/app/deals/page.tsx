@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { legacyExplanation } from '../../../shared/explanations';
-import { labels } from '../../../shared/labels';
+import { labels, productName } from '../../../shared/labels';
 import { Drawer } from '../../components/Drawer';
 import { HelpTip } from '../../components/HelpTip';
 import { Shell } from '../../components/Shell';
@@ -154,7 +154,7 @@ function DealsBody({ today }: { today: string }) {
     <>
       <header className="page-head">
         <div>
-          <p className="kicker">Shadow Ledger</p>
+          <p className="kicker">{productName}</p>
           <h1 className="page-title">עסקאות והלימה</h1>
         </div>
       </header>
@@ -253,7 +253,7 @@ function DealsBody({ today }: { today: string }) {
             שמירת עסקה
           </button>
         </form>
-        <div>
+        <div className="card-stack">
           {filterLabel ? <p className="meta">{filterLabel}</p> : null}
           {deals.length === 0 ? <p className="empty">{filterLabel ? 'אין עסקאות בטווח הזה' : 'עדיין אין עסקאות'}</p> : null}
           {deals.map((deal) => (

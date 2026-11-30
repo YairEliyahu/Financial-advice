@@ -1,4 +1,4 @@
--- Shadow Ledger pilot schema.
+-- Advisor360 pilot schema.
 -- Every tenant transaction must start with:
 --   SELECT set_config('app.tenant_id', '<uuid>', true);
 -- Login lookup sets app.login_phone. Session lookup sets app.session_id.

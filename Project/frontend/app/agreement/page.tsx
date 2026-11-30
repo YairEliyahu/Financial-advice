@@ -6,6 +6,7 @@ import { Shell } from '../../components/Shell';
 import { api, ApiError } from '../../lib/api';
 import { formatDate, formatIls, formatRate } from '../../lib/format';
 import type { Agreement, Manufacturer } from '../../lib/types';
+import { productName } from '../../../shared/labels';
 
 export default function AgreementPage() {
   return <Shell>{() => <AgreementBody />}</Shell>;
@@ -112,11 +113,10 @@ function AgreementBody() {
     <>
       <header className="page-head">
         <div>
-          <p className="kicker">Shadow Ledger</p>
+          <p className="kicker">{productName}</p>
           <h1 className="page-title">גרסת הסכם</h1>
           <p className="summary">
-            בתוקף מ-{formatDate(agreement.version.validFrom)}
-            {agreement.version.validTo ? ` עד ${formatDate(agreement.version.validTo)}` : ''}
+            בתוקף מ-<span dir="ltr">{formatDate(agreement.version.validFrom)}{agreement.version.validTo ? ` – ${formatDate(agreement.version.validTo)}` : ''}</span>
           </p>
         </div>
       </header>
@@ -181,7 +181,7 @@ function AgreementBody() {
           </form>
         </section>
       </section>
-      <section className="cards-2" style={{ marginTop: '0.8rem' }}>
+      <section className="cards-2 stack-gap">
         {agreement.rules.map((rule) => (
           <article className="card rise" key={rule.id}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem' }}>
@@ -195,7 +195,7 @@ function AgreementBody() {
           </article>
         ))}
       </section>
-      <form className="card rise" onSubmit={openVersion} style={{ marginTop: '0.8rem' }}>
+      <form className="card rise form-sheet stack-gap" onSubmit={openVersion}>
         <h2>גרסה חדשה</h2>
         <p className="muted">תאריך תחילת התוקף סוגר את הגרסה הנוכחית. עסקאות שכבר נקלטו נשארות על הצילום שלהן.</p>
         <div className="form-grid two">

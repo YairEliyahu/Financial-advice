@@ -111,6 +111,7 @@ function SettingsBody() {
   const [kind, setKind] = useState<CommissionKind>('scope');
   const [dealDate, setDealDate] = useState('2024-06-01');
   const [shekels, setShekels] = useState('1000000');
+  const [tab, setTab] = useState<'decisions' | 'catalog' | 'rates' | 'quote' | 'versions'>('decisions');
 
   async function load() {
     const [productPayload, institutionPayload, sourcePayload, statusPayload, kindPayload, taskPayload, versionPayload] = await Promise.all([
@@ -199,13 +200,28 @@ function SettingsBody() {
   const hachshara = detail?.rates.find((rate) => rate.pendingConfirmation);
 
   return (
-    <section>
+    <section className="settings-screen">
       <header className="page-head">
         <h1 className="page-title">{labels.settingsTitle}</h1>
       </header>
       {error ? <p className="error">{error}</p> : null}
+      <div className="tabs" role="group" aria-label="חלקי ההגדרות">
+        {(
+          [
+            ['decisions', 'החלטות'],
+            ['catalog', labels.catalog],
+            ['rates', labels.rates],
+            ['quote', 'חישוב'],
+            ['versions', 'גרסאות'],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} type="button" className={tab === id ? 'active' : undefined} aria-pressed={tab === id} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
 
-      {openDecisions.length > 0 ? (
+      {tab === 'decisions' && openDecisions.length > 0 ? (
         <article className="card">
           <h2>{labels.openQuestions}</h2>
           <ul>
@@ -230,6 +246,7 @@ function SettingsBody() {
         </article>
       ) : null}
 
+      {tab === 'decisions' ? (
       <article className="card">
         <h2>{labels.decided}</h2>
         <p>{labels.splitAllProducts}{detail?.split ? ` ${detail.split.rate}` : ''}</p>
@@ -255,7 +272,9 @@ function SettingsBody() {
           </p>
         ) : null}
       </article>
+      ) : null}
 
+      {tab === 'catalog' ? (
       <article className="card">
         <h2>{labels.catalog}</h2>
         <CatalogList title={labels.products} rows={products.map((product) => ({ ...product, detail: String(product.ruleCount) }))} onAdd={(name) => addNamed('/api/settings/products', name)} />
@@ -269,7 +288,9 @@ function SettingsBody() {
           onSaved={(next) => setTaskKinds(next)}
         />
       </article>
+      ) : null}
 
+      {tab === 'rates' ? (
       <article className="card">
         <h2>{labels.rates}</h2>
         <div className="table-scroll">
@@ -307,33 +328,55 @@ function SettingsBody() {
           </table>
         </div>
       </article>
+      ) : null}
 
+      {tab === 'quote' ? (
       <article className="card">
         <h2>{labels.quote}</h2>
-        <form onSubmit={runQuote} className="form-grid two">
-          <select value={productId} onChange={(event) => setProductId(event.target.value)} aria-label={labels.products}>
-            {products.map((product) => (
-              <option key={product.id} value={product.id}>{product.nameHe}</option>
-            ))}
-          </select>
-          <select value={variantId} onChange={(event) => setVariantId(event.target.value)} aria-label="מסלול">
-            <option value="">ללא מסלול</option>
-            {variants.filter((variant) => variant.productId === productId).map((variant) => (
-              <option key={variant.id} value={variant.id}>{variant.nameHe}</option>
-            ))}
-          </select>
-          <select value={institutionId} onChange={(event) => setInstitutionId(event.target.value)} aria-label={labels.institutions}>
-            {institutions.map((institution) => (
-              <option key={institution.id} value={institution.id}>{institution.nameHe}</option>
-            ))}
-          </select>
-          <select value={kind} onChange={(event) => setKind(event.target.value as CommissionKind)} aria-label={labels.kind.scope}>
-            {kinds.map((item) => (
-              <option key={item} value={item}>{labels.kind[item]}</option>
-            ))}
-          </select>
-          <DateField value={dealDate} onChange={setDealDate} ariaLabel="תאריך" />
-          <input value={shekels} onChange={(event) => setShekels(event.target.value)} inputMode="numeric" aria-label="סכום בשקלים" />
+        <form onSubmit={runQuote} className="form-sheet">
+          <div className="form-grid two">
+            <div>
+              <label htmlFor="quote-product">{labels.products}</label>
+              <select id="quote-product" value={productId} onChange={(event) => setProductId(event.target.value)}>
+                {products.map((product) => (
+                  <option key={product.id} value={product.id}>{product.nameHe}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="quote-variant">מסלול</label>
+              <select id="quote-variant" value={variantId} onChange={(event) => setVariantId(event.target.value)}>
+                <option value="">ללא מסלול</option>
+                {variants.filter((variant) => variant.productId === productId).map((variant) => (
+                  <option key={variant.id} value={variant.id}>{variant.nameHe}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="quote-institution">{labels.institutions}</label>
+              <select id="quote-institution" value={institutionId} onChange={(event) => setInstitutionId(event.target.value)}>
+                {institutions.map((institution) => (
+                  <option key={institution.id} value={institution.id}>{institution.nameHe}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="quote-kind">סוג עמלה</label>
+              <select id="quote-kind" value={kind} onChange={(event) => setKind(event.target.value as CommissionKind)}>
+                {kinds.map((item) => (
+                  <option key={item} value={item}>{labels.kind[item]}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="quote-date">תאריך</label>
+              <DateField id="quote-date" value={dealDate} onChange={setDealDate} ariaLabel="תאריך" />
+            </div>
+            <div>
+              <label htmlFor="quote-amount">סכום בשקלים</label>
+              <input id="quote-amount" value={shekels} onChange={(event) => setShekels(event.target.value)} inputMode="numeric" />
+            </div>
+          </div>
           <button className="btn btn-primary" type="submit">{labels.howCalculated}</button>
         </form>
         {quoteLines.length > 0 ? (
@@ -344,7 +387,9 @@ function SettingsBody() {
           </div>
         ) : null}
       </article>
+      ) : null}
 
+      {tab === 'versions' ? (
       <article className="card">
         <h2>{labels.versions}</h2>
         <ul>
@@ -358,6 +403,7 @@ function SettingsBody() {
           ))}
         </ul>
       </article>
+      ) : null}
     </section>
   );
 }

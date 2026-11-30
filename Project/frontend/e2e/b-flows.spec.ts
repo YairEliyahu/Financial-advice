@@ -1,4 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { assertNoLegacyProductName } from './textGuard';
+
+test.afterEach(async ({ page }) => {
+  await assertNoLegacyProductName(page);
+});
 
 async function fillDate(scope: Locator, iso: string): Promise<void> {
   const [year, month, day] = iso.split('-');

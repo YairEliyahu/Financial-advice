@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 const columnNames = [
   'tenant_id',
@@ -43,6 +43,15 @@ const columnNames = [
   'ongoing_deposits',
   'calculation_base',
 ];
+
+const legacyProductNames = ['Shadow', 'יומן הצל'] as const;
+
+export async function assertNoLegacyProductName(page: Page): Promise<void> {
+  const visible = `${await page.title()}\n${await page.locator('body').innerText()}`;
+  for (const name of legacyProductNames) {
+    expect(visible, `screen still shows the old product name “${name}”`).not.toContain(name);
+  }
+}
 
 export async function findRawKeys(page: Page): Promise<string[]> {
   const text = await page.locator('body').innerText();

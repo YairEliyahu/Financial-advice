@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { labels } from '../../shared/labels';
 import { api } from '../lib/api';
 import type { SessionUser } from '../lib/types';
+import { BrandMark } from './BrandMark';
 
 const links = [
   { href: '/dashboard', label: labels.nav.dashboard },
@@ -16,10 +17,17 @@ const links = [
   { href: '/settings', label: labels.nav.settings },
 ];
 
+const moreHrefs = new Set(['/agreement', '/settings']);
+
 export function Shell({ children }: { children: (session: SessionUser) => ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [session, setSession] = useState<SessionUser | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const mainLinks = links.filter((link) => !moreHrefs.has(link.href));
+  const moreLinks = links.filter((link) => moreHrefs.has(link.href));
+  const moreActive = moreLinks.some((link) => pathname === link.href);
 
   useEffect(() => {
     if ('serviceWorker' in navigator) {
@@ -29,6 +37,23 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
       .then(setSession)
       .catch(() => router.replace('/'));
   }, [router]);
+
+  useEffect(() => {
+    setMoreOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    function close(event: PointerEvent) {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (moreRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest('.nav-more')) return;
+      setMoreOpen(false);
+    }
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [moreOpen]);
 
   function logout() {
     void api('/api/auth/logout', { method: 'POST' }).finally(() => router.replace('/'));
@@ -41,13 +66,7 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand-lockup">
-          <span className="logo-dot" aria-hidden="true" />
-          <div>
-            <strong>Shadow Ledger</strong>
-            <p>{session.phone}</p>
-          </div>
-        </div>
+        <BrandMark phone={session.phone} />
         <nav className="side-nav" aria-label="ניווט ראשי">
           {links.map((link) => (
             <Link key={link.href} href={link.href} className={pathname === link.href ? 'side-link active' : 'side-link'}>
@@ -63,7 +82,7 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
       <div className="workspace">
         <div className="workspace-inner">
           <header className="mobile-top">
-            <strong>Shadow Ledger</strong>
+            <BrandMark />
             <button className="btn btn-ghost" type="button" onClick={logout}>
               יציאה
             </button>
@@ -72,14 +91,44 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
         </div>
       </div>
       <nav className="bottom-nav" aria-label="ניווט">
-        {links.map((link) => (
+        {mainLinks.map((link) => (
           <Link key={link.href} href={link.href} className={pathname === link.href ? 'active' : undefined}>
             <NavIcon name={link.href} />
             {link.label}
           </Link>
         ))}
+        <button
+          className={moreActive ? 'nav-more active' : 'nav-more'}
+          type="button"
+          aria-expanded={moreOpen}
+          aria-controls="more-nav"
+          onClick={() => setMoreOpen((open) => !open)}
+        >
+          <MoreIcon />
+          עוד
+        </button>
       </nav>
+      {moreOpen ? (
+        <div id="more-nav" className="more-sheet" ref={moreRef}>
+          {moreLinks.map((link) => (
+            <Link key={link.href} href={link.href} className={pathname === link.href ? 'active' : undefined}>
+              <NavIcon name={link.href} />
+              {link.label}
+            </Link>
+          ))}
+        </div>
+      ) : null}
     </div>
+  );
+}
+
+function MoreIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="6" cy="12" r="1.7" />
+      <circle cx="12" cy="12" r="1.7" />
+      <circle cx="18" cy="12" r="1.7" />
+    </svg>
   );
 }
 

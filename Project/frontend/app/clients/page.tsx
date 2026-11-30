@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
-import { labels } from '../../../shared/labels';
+import { labels, productName } from '../../../shared/labels';
 import { ClientAssets } from '../../components/ClientAssets';
 import { ClientTasks } from '../../components/ClientTasks';
 import { DateField } from '../../components/DateField';
@@ -155,7 +155,7 @@ function ClientsBody() {
     <>
       <header className="page-head">
         <div>
-          <p className="kicker">Shadow Ledger</p>
+          <p className="kicker">{productName}</p>
           <h1 className="page-title">{text.title}</h1>
           <p className="summary">{clients.length} לקוחות ברשימה</p>
         </div>

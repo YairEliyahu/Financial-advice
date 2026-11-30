@@ -1,10 +1,10 @@
-# Shadow Ledger
+# Advisor360
 
 An independent book for a financial advisor who originates business inside a partnership and needs to prove that assets, scope commissions, and ongoing fees match the partner’s system.
 
 [עברית](README.he.md) · [Specification](docs/specification.md) · [Code layout](Project/README.md)
 
-The partner’s platform remains their book of record. This project is the advisor’s **shadow ledger**: every deal is stored locally, calculated from a dated agreement version, and then checked against the partner. A later change to the partnership terms does not rewrite a fee that was already recognized.
+The partner’s platform remains their book of record. **Advisor360** is the advisor’s own book: every deal is stored locally, calculated from a dated agreement version, and then checked against the partner. A later change to the partnership terms does not rewrite a fee that was already recognized.
 
 ## Pilot
 
@@ -111,4 +111,4 @@ Specification and repository layout. The Next.js app and the Express API are the
 
 ## Disclaimer
 
-Shadow Ledger is a private reconciliation tool for the advisor’s own book. It does not provide investment advice, it does not execute trades, and it is not a regulated advisory platform.
+Advisor360 is a private reconciliation tool for the advisor’s own book. It does not provide investment advice, it does not execute trades, and it is not a regulated advisory platform.

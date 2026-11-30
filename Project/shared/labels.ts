@@ -1,3 +1,6 @@
+export const productName = 'Advisor360';
+export const productTagline = 'מערכת ניהול ליועצים פיננסים';
+
 export const labels = {
   nav: {
     dashboard: 'דאשבורד',

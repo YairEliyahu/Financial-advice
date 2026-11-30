@@ -72,7 +72,7 @@ function TasksBody() {
         <h1 className="page-title">{copy.title}</h1>
       </header>
       {error ? <p className="error">{error}</p> : null}
-      {tasks.length === 0 ? <p className="muted">{copy.empty}</p> : null}
+      {tasks.length === 0 ? <p className="empty-card">{copy.empty}</p> : null}
       <TaskGroup title={text.overdue} tasks={overdue} onDone={markDone} />
       <TaskGroup title={due === 'today' ? text.dueToday : copy.title} tasks={rest} onDone={markDone} />
     </section>

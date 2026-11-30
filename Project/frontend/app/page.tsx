@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
+import { BrandMark } from '../components/BrandMark';
 import { api, ApiError } from '../lib/api';
 
 export default function LoginPage() {
@@ -37,8 +38,10 @@ export default function LoginPage() {
   return (
     <main className="login-frame">
       <section className="card login-card rise">
-        <p className="kicker">Shadow Ledger</p>
-        <h1>כניסה ליומן הצל</h1>
+        <div className="login-brand">
+          <BrandMark />
+        </div>
+        <h1>כניסה</h1>
         <p className="muted">טלפון וסיסמה. ההתחברות נשמרת במכשיר.</p>
         <form onSubmit={onSubmit}>
           <label htmlFor="phone">מספר טלפון</label>

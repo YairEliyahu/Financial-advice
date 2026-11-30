@@ -8,6 +8,7 @@ import { HelpTip } from '../../components/HelpTip';
 import { Shell } from '../../components/Shell';
 import { api } from '../../lib/api';
 import { formatCount, formatDate, formatIls, formatPercent, previousIsoDate } from '../../lib/format';
+import { productName } from '../../../shared/labels';
 import type { Dashboard, DashboardCard, DashboardRange, TargetPeriod } from '../../lib/types';
 
 const RANGES: Array<{ id: DashboardRange; label: string }> = [
@@ -96,13 +97,13 @@ function DashboardBody() {
     <>
       <header className="page-head rise">
         <div>
-          <p className="kicker">Shadow Ledger</p>
+          <p className="kicker">{productName}</p>
           <h1 className="page-title">{data.advisorName || 'יועץ'}</h1>
           <p className="summary">
             {formatCount(data.clientCount)} לקוחות · {formatCount(data.todayTaskCount)} משימות להיום · נכסים בניהול {formatIls(managed?.value ?? 0)}
           </p>
           <p className="period">
-            {data.periodLabel} · {formatDate(data.periodStart)} – {endLabel}
+            {data.periodLabel} · <span dir="ltr">{formatDate(data.periodStart)} – {endLabel}</span>
           </p>
         </div>
         <div className="segmented" role="group" aria-label="טווח">
@@ -191,7 +192,7 @@ function DashboardBody() {
         </article>
       </section>
 
-      <section className="panel rise" style={{ marginTop: '0.8rem' }}>
+      <section className="panel rise stack-gap">
         <div className="table-tools">
           <h2>{tableMode === 'deals' ? 'עסקאות אחרונות' : 'פילוח יצרנים'}</h2>
           <div className="segmented" role="group" aria-label="תצוגת טבלה">

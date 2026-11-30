@@ -58,7 +58,7 @@ function TodayBody() {
         <h1 className="page-title">{text.today}</h1>
       </header>
       {error ? <p className="error">{error}</p> : null}
-      {tasks.length === 0 ? <p className="muted">{text.emptyToday}</p> : null}
+      {tasks.length === 0 ? <p className="empty-card">{text.emptyToday}</p> : null}
       <TaskGroup title={text.overdue} tasks={overdue} onDone={markDone} />
       <TaskGroup title={text.dueToday} tasks={dueToday} onDone={markDone} />
     </section>

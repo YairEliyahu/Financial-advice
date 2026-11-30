@@ -1,4 +1,4 @@
-# Shadow Ledger — pilot plan
+# Advisor360 — pilot plan
 
 This document is the pilot plan. It does not change schema, APIs, or UI by itself. Each phase below starts only after a separate approval. Existing deals, clients, login, dashboard, and the current commission waterfall stay working until the phase that explicitly switches them.
 

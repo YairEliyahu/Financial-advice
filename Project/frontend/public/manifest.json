@@ -1,7 +1,7 @@
 {
-  "name": "Shadow Ledger",
-  "short_name": "Shadow Ledger",
-  "description": "יומן צל ליועץ פיננסי",
+  "name": "Advisor360",
+  "short_name": "Advisor360",
+  "description": "מערכת ניהול ליועצים פיננסים",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { productName } from '../../../../shared/labels.ts';
 import { DomainError } from '../../domain/errors.js';
 import type { ImportSourceRow } from './importPlan.js';
 import { normalizeClientName } from './names.js';
@@ -91,7 +92,7 @@ function displayDate(value: string | null): string {
 
 export async function buildClientsWorkbook(rows: readonly ClientExportRow[]): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'Shadow Ledger';
+  workbook.creator = productName;
   const sheet = workbook.addWorksheet('לקוחות', { views: [{ rightToLeft: true }] });
   sheet.addRow([...clientExportHeaders]);
   sheet.getRow(1).font = { bold: true };
