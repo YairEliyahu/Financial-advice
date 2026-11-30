@@ -43,7 +43,11 @@ export default function DealsPage() {
 }
 
 function DealsBody({ today }: { today: string }) {
-  const focus = useSearchParams().get('deal');
+  const search = useSearchParams();
+  const focus = search.get('deal');
+  const month = search.get('month');
+  const year = search.get('year');
+  const filterLabel = month && /^\d{4}-\d{2}$/.test(month) ? `מסונן לחודש ${month}` : year && /^\d{4}$/.test(year) ? `מסונן לשנת ${year}` : null;
   const [deals, setDeals] = useState<Deal[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [manufacturers, setManufacturers] = useState<InstitutionOption[]>([]);
@@ -65,8 +69,9 @@ function DealsBody({ today }: { today: string }) {
   const productVariants = variants.filter((variant) => variant.productId === productId);
 
   async function load() {
+    const dealQuery = month && /^\d{4}-\d{2}$/.test(month) ? `?month=${month}` : year && /^\d{4}$/.test(year) ? `?year=${year}` : '';
     const [dealPayload, clientPayload, manufacturerPayload, productPayload, kindPayload] = await Promise.all([
-      api<{ deals: Deal[] }>('/api/deals'),
+      api<{ deals: Deal[] }>(`/api/deals${dealQuery}`),
       api<{ clients: Client[] }>('/api/clients'),
       api<{ institutions: InstitutionOption[] }>('/api/settings/institutions'),
       api<{ products: CatalogProduct[]; variants: CatalogVariant[] }>('/api/settings/products'),
@@ -83,7 +88,7 @@ function DealsBody({ today }: { today: string }) {
 
   useEffect(() => {
     load().catch((caught: Error) => setError(caught.message));
-  }, []);
+  }, [month, year]);
 
   useEffect(() => {
     if (!focus) return;
@@ -249,7 +254,8 @@ function DealsBody({ today }: { today: string }) {
           </button>
         </form>
         <div>
-          {deals.length === 0 ? <p className="empty">עדיין אין עסקאות</p> : null}
+          {filterLabel ? <p className="meta">{filterLabel}</p> : null}
+          {deals.length === 0 ? <p className="empty">{filterLabel ? 'אין עסקאות בטווח הזה' : 'עדיין אין עסקאות'}</p> : null}
           {deals.map((deal) => (
             <DealCard key={deal.id} deal={deal} today={today} focused={focus === deal.id} onChange={load} onEdit={() => setEditing(deal)} />
           ))}

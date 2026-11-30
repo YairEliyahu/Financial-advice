@@ -118,6 +118,39 @@ export function averageScopeExplanation(average: string, count: number): string 
   return `ממוצע עמלת ההיקף ברוטו על ${count} עסקאות שנקלטו הוא ${average}.`;
 }
 
+export function managedAssetsExplanation(amount: string): string {
+  return `סך היתרה העדכנית של כל נכס פתוח שבניהולך הוא ${amount}. נכס שאינו בניהולך לא נכלל.`;
+}
+
+export function clientCountExplanation(count: number): string {
+  return `נספרים ${count} לקוחות ברשימה. לקוח שמוזג לתוך לקוח אחר לא נספר.`;
+}
+
+export function raisesExplanation(amount: string, period: string): string {
+  return `הגיוסים שנקלטו ב${period} הם ${amount}. ניוד פנימי ולקוחות של תיק הבסיס לא נכללים.`;
+}
+
+export function netRaiseExplanation(input: { raises: string; withdrawals: string | null; net: string }): string {
+  if (input.withdrawals == null) {
+    return `הגיוס בתקופה הוא ${input.raises}. אין משיכות רשומות בתקופה, ולכן הגיוס הנטו מוצג כמו הגיוס.`;
+  }
+  return `גיוסים ${input.raises} פחות משיכות ${input.withdrawals} = גיוס נטו ${input.net}.`;
+}
+
+export function scopeIncomeExplanation(amount: string, period: string): string {
+  return `עמלת ההיקף שנשארה אצלך על עסקאות שנקלטו ב${period} היא ${amount}. עסקה ישנה בלי פירוט חדש נספרת לפי הסכום שנשמר עליה.`;
+}
+
+export function monthlyTrailingExplanation(amount: string, period: string): string {
+  return `הנפרעים החודשיים על עסקאות שנקלטו ב${period} הם ${amount}. כשיש עמלת הפקדות שוטפות בלי נפרעים, החלק החודשי שלה נכלל כאן.`;
+}
+
+export function todayTasksExplanation(count: number): string {
+  return `יש ${count} משימות פתוחות להיום, כולל משימות שעבר מועדן.`;
+}
+
+export const netRaiseWithoutWithdrawalsNote = 'אין משיכות רשומות בחודש, ולכן הגיוס הנטו שווה לגיוסים.';
+
 export function legacyExplanations(): DealExplanations {
   return {
     scope: legacyExplanation,

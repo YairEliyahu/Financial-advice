@@ -193,8 +193,22 @@ function mapDeal(row: DealRow): DealRecord {
   };
 }
 
-export async function listDeals(db: Db): Promise<DealRecord[]> {
-  const rows = await queryRows<DealRow>(db, `${DEAL_SELECT} ORDER BY d.deal_date DESC, d.created_at DESC`);
+export async function listDeals(db: Db, range?: { start: string; end: string }): Promise<DealRecord[]> {
+  const tenant = `d.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`;
+  const params: string[] = [];
+  let window = '';
+  if (range) {
+    params.push(range.start, range.end);
+    window = `AND (
+      (d.deal_date >= $1::date AND d.deal_date < $2::date)
+      OR (d.absorbed_on IS NOT NULL AND d.absorbed_on >= $1::date AND d.absorbed_on < $2::date)
+    )`;
+  }
+  const rows = await queryRows<DealRow>(
+    db,
+    `${DEAL_SELECT} WHERE ${tenant} ${window} ORDER BY d.deal_date DESC, d.created_at DESC`,
+    params,
+  );
   return rows.map(mapDeal);
 }
 

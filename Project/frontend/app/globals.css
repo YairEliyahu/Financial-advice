@@ -183,9 +183,21 @@ a { color: inherit; text-decoration: none; }
   .split-page { grid-template-columns: 22rem minmax(0, 1fr); align-items: start; }
   .cards-2 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-@media (min-width: 1280px) {
-  .kpi-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .kpi-ring { grid-column: auto; }
+@media (min-width: 1024px) {
+  .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.kpi-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+.kpi-head .kpi-label { flex: 1; min-width: 0; }
+a.kpi-value {
+  color: inherit;
+  text-decoration: none;
+  min-height: 2.75rem;
+  align-items: center;
 }
 
 .card, .panel {

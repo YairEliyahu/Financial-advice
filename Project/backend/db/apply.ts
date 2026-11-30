@@ -15,4 +15,10 @@ export async function applyDatabase(pool: pg.Pool): Promise<void> {
     await pool.query(sql);
     console.log(`Applied ${file}`);
   }
+  const grants = await pool.query<{ ok: boolean }>(
+    `SELECT to_regprocedure('grant_shadow_app_privileges()') IS NOT NULL AS ok`,
+  );
+  if (grants.rows[0]?.ok) {
+    await pool.query(`SELECT grant_shadow_app_privileges()`);
+  }
 }

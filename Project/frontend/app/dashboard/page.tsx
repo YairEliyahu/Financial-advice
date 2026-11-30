@@ -1,14 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
-import { Donut, Funnel, Ring, TrendChart } from '../../components/charts';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useId, useMemo, useState } from 'react';
+import { Donut, Funnel, TrendChart } from '../../components/charts';
 import { HelpTip } from '../../components/HelpTip';
 import { Shell } from '../../components/Shell';
 import { api } from '../../lib/api';
 import { formatCount, formatDate, formatIls, formatPercent, previousIsoDate } from '../../lib/format';
-import type { Dashboard, DashboardRange, TargetPeriod } from '../../lib/types';
+import type { Dashboard, DashboardCard, DashboardRange, TargetPeriod } from '../../lib/types';
 
 const RANGES: Array<{ id: DashboardRange; label: string }> = [
   { id: 'month', label: 'חודש נוכחי' },
@@ -37,11 +37,16 @@ const RECON_STATUS = {
 } as const;
 
 export default function DashboardPage() {
-  return <Shell>{() => <DashboardBody />}</Shell>;
+  return (
+    <Suspense fallback={<main className="workspace-inner">טוען…</main>}>
+      <Shell>{() => <DashboardBody />}</Shell>
+    </Suspense>
+  );
 }
 
 function DashboardBody() {
   const router = useRouter();
+  const month = useSearchParams().get('month');
   const [range, setRange] = useState<DashboardRange>('month');
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,13 +55,15 @@ function DashboardBody() {
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'dealDate', dir: 'desc' });
 
   useEffect(() => {
-    api<Dashboard>(`/api/dashboard?range=${range}`)
+    const query = new URLSearchParams({ range });
+    if (month && /^\d{4}-\d{2}$/.test(month)) query.set('month', month);
+    api<Dashboard>(`/api/dashboard?${query.toString()}`)
       .then((payload) => {
         setData(payload);
         setError(null);
       })
       .catch((caught: Error) => setError(caught.message));
-  }, [range]);
+  }, [range, month]);
 
   const deals = useMemo(() => {
     const rows = (data?.recentDeals ?? []).filter((deal) => (makerId ? deal.manufacturerId === makerId : true));
@@ -79,6 +86,7 @@ function DashboardBody() {
 
   const hasGaps = data.discrepancies.length > 0;
   const endLabel = formatDate(previousIsoDate(data.periodEnd));
+  const managed = data.cards.find((card) => card.id === 'aum');
 
   function toggleSort(key: string) {
     setSort((current) => (current.key === key ? { key, dir: current.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'desc' }));
@@ -91,7 +99,7 @@ function DashboardBody() {
           <p className="kicker">Shadow Ledger</p>
           <h1 className="page-title">{data.advisorName || 'יועץ'}</h1>
           <p className="summary">
-            {formatCount(data.clientCount)} לקוחות · {formatCount(data.todayTaskCount)} משימות להיום · שווי תיק פעיל {formatIls(data.aum.total)}
+            {formatCount(data.clientCount)} לקוחות · {formatCount(data.todayTaskCount)} משימות להיום · נכסים בניהול {formatIls(managed?.value ?? 0)}
           </p>
           <p className="period">
             {data.periodLabel} · {formatDate(data.periodStart)} – {endLabel}
@@ -107,37 +115,9 @@ function DashboardBody() {
       </header>
 
       <section className="kpi-grid">
-        <article className="panel kpi rise">
-          <h2 className="kpi-label">שווי תיק פעיל</h2>
-          <p className="kpi-value">{formatIls(data.aum.total)}<HelpTip text={data.explanations.aum} /></p>
-          <p className="kpi-sub">בסיס {formatIls(data.aum.base)}</p>
-          <p className="kpi-sub">שותפות {formatIls(data.aum.partnership)}</p>
-        </article>
-        <article className="panel kpi rise">
-          <h2 className="kpi-label">עמלת היקף לכיס</h2>
-          <p className="kpi-value green">{formatIls(data.rewards.scopeNet)}<HelpTip text={data.explanations.scopeNet} /></p>
-          <p className="kpi-sub">{data.periodLabel}</p>
-        </article>
-        <article className="panel kpi rise">
-          <h2 className="kpi-label">תוספת נפרעים</h2>
-          <p className="kpi-value green">{formatIls(data.rewards.ongoingMonthlyNet)}<HelpTip text={data.explanations.ongoingMonthly} /></p>
-          <p className="kpi-sub">קצב שנתי {formatIls(data.rewards.annualPaceNet)}</p>
-        </article>
-        <article className="panel kpi rise">
-          <h2 className="kpi-label">סה״כ תגמול שותף</h2>
-          <p className="kpi-value accent">{formatIls(data.rewards.totalNet)}<HelpTip text={data.explanations.totalNet} /></p>
-          <p className="kpi-sub">{data.periodLabel}</p>
-        </article>
-        <article className="panel kpi kpi-ring rise">
-          <div className="stack">
-            <h2 className="kpi-label">{data.goal.label}</h2>
-            <p className="kpi-value compact">{formatIls(data.goal.actual)}<HelpTip text={data.explanations.goal} /></p>
-            <p className="kpi-sub">יעד {formatIls(data.goal.target)}</p>
-            {data.goal.hint ? <p className="kpi-sub">{data.goal.hint}</p> : null}
-            {!data.goal.targetDefined ? <p className="kpi-sub">לא הוגדר יעד</p> : null}
-          </div>
-          <Ring percent={data.goal.targetDefined ? data.goal.completionPercent : 0} />
-        </article>
+        {data.cards.map((card) => (
+          <PilotCard key={card.id} card={card} />
+        ))}
       </section>
 
       <section className="center-grid">
@@ -313,6 +293,24 @@ function DashboardBody() {
         )}
       </section>
     </>
+  );
+}
+
+function PilotCard({ card }: { card: DashboardCard }) {
+  const labelId = useId();
+  const valueId = useId();
+  const shown = card.unit === 'count' ? formatCount(card.value) : formatIls(card.value);
+  return (
+    <article className="panel kpi rise">
+      <div className="kpi-head">
+        <h2 id={labelId} className="kpi-label">{card.label}</h2>
+        <HelpTip text={card.explanation} />
+      </div>
+      <Link id={valueId} href={card.href} className="kpi-value" aria-labelledby={`${labelId} ${valueId}`}>
+        {shown}
+      </Link>
+      {card.note ? <p className="kpi-sub">{card.note}</p> : null}
+    </article>
   );
 }
 

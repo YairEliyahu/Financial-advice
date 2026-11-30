@@ -215,6 +215,16 @@ export interface TargetPeriod {
 
 export type DashboardRange = 'month' | 'quarter' | 'year';
 
+export interface DashboardCard {
+  id: 'aum' | 'clients' | 'raisesMonth' | 'raisesYear' | 'netRaise' | 'scopeIncome' | 'monthlyTrailing' | 'tasksToday';
+  label: string;
+  value: number;
+  unit: 'money' | 'count';
+  href: string;
+  explanation: string;
+  note: string | null;
+}
+
 export interface Dashboard {
   month: string;
   monthLabel: string;
@@ -226,6 +236,7 @@ export interface Dashboard {
   advisorName: string;
   clientCount: number;
   todayTaskCount: number;
+  cards: DashboardCard[];
   discrepancies: Array<{
     id: string;
     clientName: string;

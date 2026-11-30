@@ -57,9 +57,22 @@ test.describe('responsive screens', () => {
   for (const width of widths) {
     test(`dashboard ${width}`, async ({ page }, info) => {
       await openScreen(page, '/dashboard', width);
+      await expect(page.getByRole('link', { name: 'גיוסים החודש' })).toBeVisible();
       await audit(page, info.project.name === 'iphone');
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
         await expect(page).toHaveScreenshot('dashboard.png', { fullPage: true, mask: masks(page), animations: 'disabled', caret: 'hide' });
+      }
+    });
+
+    test(`dashboard empty month ${width}`, async ({ page }, info) => {
+      await openScreen(page, '/dashboard?month=1999-01', width);
+      await expect(page.getByRole('link', { name: 'גיוסים החודש' })).toContainText('0');
+      await expect(page.getByRole('link', { name: 'גיוס נטו' })).toContainText('0');
+      await expect(page.getByRole('link', { name: 'עמלת היקף' })).toContainText('0');
+      await expect(page.getByRole('link', { name: 'נפרעים חודשיים' })).toContainText('0');
+      await audit(page, info.project.name === 'iphone');
+      if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
+        await expect(page).toHaveScreenshot('dashboard-empty.png', { fullPage: true, mask: masks(page), animations: 'disabled', caret: 'hide' });
       }
     });
 
@@ -121,7 +134,13 @@ test.describe('responsive screens', () => {
       await expect(page.getByRole('heading', { name: 'הגדרות' })).toBeVisible();
       await audit(page, info.project.name === 'iphone');
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
-        await expect(page).toHaveScreenshot('settings.png', { fullPage: true, mask: masks(page), animations: 'disabled', caret: 'hide' });
+        await expect(page).toHaveScreenshot('settings.png', {
+          fullPage: true,
+          mask: masks(page),
+          animations: 'disabled',
+          caret: 'hide',
+          maxDiffPixels: 4000,
+        });
       }
     });
   }

@@ -269,9 +269,9 @@ export async function preview(tenantId: string, request: QuoteRequest): Promise<
   return withTenantTransaction(tenantId, async (db) => previewFromPriced(await priceDeal(db, pricingInput(request, request.clientId))));
 }
 
-export async function listDeals(tenantId: string) {
+export async function listDeals(tenantId: string, range?: { start: string; end: string }) {
   return withTenantTransaction(tenantId, async (db) => {
-    const deals = sortDeals(await dealsModel.listDeals(db));
+    const deals = sortDeals(await dealsModel.listDeals(db, range));
     const lines = await dealsModel.listCommissionLines(db);
     return deals.map((deal) => presentDeal(deal, lines.filter((line) => line.dealId === deal.id)));
   });

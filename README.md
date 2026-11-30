@@ -53,7 +53,7 @@ flowchart LR
 - **Session.** One seeded user, and no open registration. The password is stored as a hash. The API issues a long-lived `HttpOnly` `Secure` cookie, so the advisor signs in once on the phone and stays signed in.
 - **Services.** Select the agreement version, apply the commission rules, build dashboard figures, and snapshot the result onto the deal.
 - **Models.** Persist clients, deals, manufacturers, agreement versions, and rules with SQL through `pg`.
-- **Database.** Neon Postgres. Every tenant table carries `tenant_id`. Each transaction starts with `set_config('app.tenant_id', ..., true)`, and row-level security is forced, so a query without the tenant context returns nothing.
+- **Database.** Neon Postgres. Every tenant table carries `tenant_id`. Each transaction starts with `set_config('app.tenant_id', ..., true)`, and row-level security is forced. The API connects as `shadow_app`, a login role without `BYPASSRLS`. Migrations connect as the owner role. A query without the tenant context returns nothing.
 - **Tests.** Vitest covers the commission engine. Vitest and Supertest cover the API.
 
 One advisor uses the pilot. The same schema can open a second paying tenant without a structural change.
@@ -70,6 +70,23 @@ Project/backend/          Express API, created when the service is built
 ```
 
 The application is not scaffolded yet. `Project/README.md` describes the module layout that the API will follow: one folder per domain, with a controller, a service, and a model kept apart.
+
+## Database roles
+
+Neon’s owner role has `BYPASSRLS`, so forced row-level security does not apply to that connection. The API must use a separate role.
+
+1. In the Neon SQL editor, connected as the owner, run `npm run migrate` from a machine that has `MIGRATION_DATABASE_URL` set to the owner connection string. The migration `006_runtime_role.sql` creates `shadow_app` with `LOGIN` and `NOBYPASSRLS`, and grants only what requests need. It does not set a password.
+2. Still as the owner, set a password that is not committed anywhere:
+
+```sql
+ALTER ROLE shadow_app WITH LOGIN PASSWORD 'choose-a-long-password';
+```
+
+3. Copy the Neon connection string. For the API, change the user to `shadow_app` and the password to the one you just set. Leave `sslmode=require`.
+4. In Vercel, set `DATABASE_URL` to the `shadow_app` string and `MIGRATION_DATABASE_URL` to the owner string. Redeploy the API. Run migrations with the owner URL (`MIGRATION_DATABASE_URL=... npm run migrate` in `Project/backend`). Do not put the owner URL in `DATABASE_URL`.
+5. Local development can keep a single owner URL in `DATABASE_URL` until the role exists. `npm run migrate` falls back to `DATABASE_URL` when `MIGRATION_DATABASE_URL` is unset, and prints a warning. After the role exists, point `DATABASE_URL` at `shadow_app`.
+
+Playwright keeps using `E2E_DATABASE_URL`, a local database whose name contains `e2e` or `test`. That URL is the owner of the test database, not the Neon owner.
 
 ## End-to-end tests
 

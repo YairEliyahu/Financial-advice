@@ -12,6 +12,7 @@ import { PRODUCT_LABELS } from '../commission/catalog.js';
 import { formatAgorotWords, jsonMoneyToAgorot } from '../commission/money.js';
 import * as agreementsModel from '../agreements/agreements.model.js';
 import * as dealsModel from '../deals/deals.model.js';
+import { loadCards } from './dashboard.cards.js';
 import { hebrewMonthLabel, jerusalemToday, monthBounds, rangeBounds, rangeLabel, yearBounds, type DashboardRange } from './dates.js';
 
 function inRange(date: string | null, start: string, end: string): boolean {
@@ -93,16 +94,13 @@ export async function dashboard(tenantId: string, year: number, month: number, r
   return withTenantTransaction(tenantId, async (db) => {
     const deals = await dealsModel.listDeals(db);
     const targets = await agreementsModel.getTargets(db);
-    const tenantRows = await queryRows<{ name: string }>(db, `SELECT name FROM tenants LIMIT 1`);
-    const clientRows = await queryRows<{ count: string }>(db, `SELECT count(*)::text AS count FROM clients`);
-    const today = jerusalemToday();
-    const taskRows = await queryRows<{ count: string }>(
+    const tenantRows = await queryRows<{ name: string }>(
       db,
-      `SELECT count(*)::text AS count FROM tasks
-       WHERE done_at IS NULL AND due_on <= $1::date
-         AND tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`,
-      [today],
+      `SELECT name FROM tenants
+       WHERE id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       LIMIT 1`,
     );
+    const today = jerusalemToday();
     const monthRange = monthBounds(year, month);
     const yearRange = yearBounds(year);
     const selected = rangeBounds(range, year, month);
@@ -273,7 +271,18 @@ export async function dashboard(tenantId: string, year: number, month: number, r
         reconciliationStatus: deal.reconciliationStatus,
       }));
 
-    const clientCount = Number(clientRows[0]?.count ?? 0);
+    const cards = await loadCards(db, {
+      year,
+      month,
+      monthStart: monthRange.start,
+      monthEnd: monthRange.end,
+      yearStart: yearRange.start,
+      yearEnd: yearRange.end,
+      today,
+      monthLabel: hebrewMonthLabel(year, month),
+    });
+    const clientCount = cards.find((card) => card.id === 'clients')?.value ?? 0;
+    const todayTaskCount = cards.find((card) => card.id === 'tasksToday')?.value ?? 0;
     const monthRewards = rewardsFor(deals, monthRange.start, monthRange.end);
     const rewards = rewardsFor(deals, selected.start, selected.end);
     const shekels = (value: number) => formatAgorotWords(jsonMoneyToAgorot(value));
@@ -289,7 +298,8 @@ export async function dashboard(tenantId: string, year: number, month: number, r
       periodEnd: selected.end,
       advisorName: tenantRows[0]?.name ?? '',
       clientCount,
-      todayTaskCount: Number(taskRows[0]?.count ?? 0),
+      todayTaskCount,
+      cards,
       discrepancies,
       activity,
       aum: { total: aumTotal, base, partnership },

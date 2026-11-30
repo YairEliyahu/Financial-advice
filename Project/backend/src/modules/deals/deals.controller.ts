@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../../app/asyncHandler.js';
 import { listProducts, PRODUCT_TYPES } from '../commission/catalog.js';
+import { monthBounds, yearBounds } from '../dashboard/dates.js';
 import * as dealsService from './deals.service.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -89,7 +90,28 @@ dealsRouter.get(
       res.status(401).json({ error: 'נדרשת התחברות' });
       return;
     }
-    const deals = await dealsService.listDeals(auth.tenantId);
+    const month = typeof req.query.month === 'string' ? req.query.month : '';
+    const year = typeof req.query.year === 'string' ? req.query.year : '';
+    let range: { start: string; end: string } | undefined;
+    if (month !== '') {
+      if (!/^\d{4}-\d{2}$/.test(month)) {
+        res.status(400).json({ error: 'חודש לא תקין' });
+        return;
+      }
+      const monthNumber = Number(month.slice(5, 7));
+      if (monthNumber < 1 || monthNumber > 12) {
+        res.status(400).json({ error: 'חודש לא תקין' });
+        return;
+      }
+      range = monthBounds(Number(month.slice(0, 4)), monthNumber);
+    } else if (year !== '') {
+      if (!/^\d{4}$/.test(year)) {
+        res.status(400).json({ error: 'שנה לא תקינה' });
+        return;
+      }
+      range = yearBounds(Number(year));
+    }
+    const deals = await dealsService.listDeals(auth.tenantId, range);
     res.json({ deals });
   }),
 );
