@@ -34,6 +34,14 @@ describe('API', () => {
       '/api/agreements/current',
       '/api/manufacturers',
       '/api/commission/products',
+      '/api/settings/products',
+      '/api/settings/institutions',
+      '/api/settings/sources',
+      '/api/settings/statuses',
+      '/api/settings/deal-kinds',
+      '/api/settings/versions',
+      '/api/clients/export',
+      '/api/clients/00000000-0000-4000-8000-000000000001',
     ];
     for (const route of routes) {
       const response = await request(app).get(route);
@@ -41,10 +49,22 @@ describe('API', () => {
     }
     const preview = await request(app).post('/api/commission/preview').send({});
     expect(preview.status).toBe(401);
+    const quote = await request(app).post('/api/settings/quote').send({});
+    expect(quote.status).toBe(401);
+    const rateUpdate = await request(app)
+      .put('/api/settings/versions/00000000-0000-4000-8000-000000000099/rates')
+      .send({});
+    expect(rateUpdate.status).toBe(401);
     const clientUpdate = await request(app)
       .patch('/api/clients/00000000-0000-4000-8000-000000000001')
       .send({ fullName: 'לקוח לדוגמה', status: 'ACTIVE' });
     expect(clientUpdate.status).toBe(401);
+    const clientImport = await request(app).post('/api/clients/import');
+    expect(clientImport.status).toBe(401);
+    const clientMerge = await request(app)
+      .post('/api/clients/00000000-0000-4000-8000-000000000001/merge')
+      .send({ absorbClientId: '00000000-0000-4000-8000-000000000002' });
+    expect(clientMerge.status).toBe(401);
     const dealUpdate = await request(app)
       .patch('/api/deals/00000000-0000-4000-8000-000000000002')
       .send({ reconciliationStatus: 'PENDING_REVIEW' });

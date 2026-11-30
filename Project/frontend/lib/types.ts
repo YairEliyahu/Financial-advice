@@ -9,8 +9,37 @@ export interface Client {
   fullName: string;
   idNumberMasked: string;
   birthDate: string | null;
+  age: number | null;
   isBasePortfolio: boolean;
   status: string;
+  statusLabel: string;
+  phone: string | null;
+  email: string | null;
+  joinedOn: string | null;
+  sourceId: string | null;
+  sourceLabel: string | null;
+  statusId: string | null;
+  notes: string | null;
+  lastContactOn: string | null;
+  nextContactOn: string | null;
+  needsReview: boolean;
+  reviewReason: string | null;
+}
+
+export interface ClientDetail extends Client {
+  dealCount: number;
+  importLineCount: number;
+}
+
+export interface ClientImportSummary {
+  totalRows: number;
+  uniqueClients: number;
+  merged: number;
+  skipped: number;
+  needsReview: number;
+  created: number;
+  reused: number;
+  alreadyImported: boolean;
 }
 
 export interface Manufacturer {

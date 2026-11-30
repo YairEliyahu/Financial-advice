@@ -15,7 +15,7 @@
     "skipLibCheck": true,
     "noEmit": true,
     "sourceMap": true,
-    "rootDir": "."
+    "allowImportingTsExtensions": true
   },
-  "include": ["src/**/*.ts", "db/**/*.ts", "api/**/*.ts"]
+  "include": ["src/**/*.ts", "db/**/*.ts", "api/**/*.ts", "../shared/**/*.ts"]
 }

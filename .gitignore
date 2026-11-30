@@ -25,3 +25,6 @@ coverage/
 
 # local mockups, kept on disk and out of the first commits
 ChatGPT Image*.png
+
+# client workbooks stay on disk and out of git
+Project/backend/data/import/*

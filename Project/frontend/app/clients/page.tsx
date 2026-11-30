@@ -1,16 +1,19 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import { labels } from '../../../shared/labels';
 import { Drawer } from '../../components/Drawer';
 import { Shell } from '../../components/Shell';
-import { api, ApiError } from '../../lib/api';
+import { api, apiForm, ApiError, downloadFile } from '../../lib/api';
 import { formatDate } from '../../lib/format';
-import type { Client } from '../../lib/types';
+import type { Client, ClientDetail, ClientImportSummary } from '../../lib/types';
 
-const STATUS_LABELS: Record<string, string> = {
-  ACTIVE: 'פעיל',
-  INACTIVE: 'לא פעיל',
-};
+const text = labels.clientsPage;
+
+interface Named {
+  id: string;
+  nameHe: string;
+}
 
 export default function ClientsPage() {
   return <Shell>{() => <ClientsBody />}</Shell>;
@@ -18,21 +21,359 @@ export default function ClientsPage() {
 
 function ClientsBody() {
   const [clients, setClients] = useState<Client[]>([]);
-  const [fullName, setFullName] = useState('');
-  const [idNumber, setIdNumber] = useState('');
-  const [birthDate, setBirthDate] = useState('');
-  const [isBasePortfolio, setIsBasePortfolio] = useState(false);
+  const [sources, setSources] = useState<Named[]>([]);
+  const [statuses, setStatuses] = useState<Named[]>([]);
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const [needsReview, setNeedsReview] = useState(false);
+  const [sourceId, setSourceId] = useState('');
+  const [statusId, setStatusId] = useState('');
+  const [sort, setSort] = useState<'name' | 'age' | 'joined'>('name');
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<Client | null>(null);
+  const [summary, setSummary] = useState<ClientImportSummary | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState('');
+  const [detail, setDetail] = useState<ClientDetail | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [merging, setMerging] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => setQuery(search.trim()), 250);
+    return () => window.clearTimeout(handle);
+  }, [search]);
 
   async function load() {
-    const payload = await api<{ clients: Client[] }>('/api/clients');
+    const params = new URLSearchParams();
+    if (query) params.set('q', query);
+    if (needsReview) params.set('needsReview', 'true');
+    if (sourceId) params.set('sourceId', sourceId);
+    if (statusId) params.set('statusId', statusId);
+    params.set('sort', sort);
+    const payload = await api<{ clients: Client[] }>(`/api/clients?${params.toString()}`);
     setClients(payload.clients);
+    setSelected((current) => current.filter((id) => payload.clients.some((client) => client.id === id)));
   }
 
   useEffect(() => {
-    load().catch((caught: Error) => setError(caught.message));
+    Promise.all([
+      api<{ sources: Named[] }>('/api/settings/sources'),
+      api<{ statuses: Named[] }>('/api/settings/statuses'),
+    ])
+      .then(([sourcePayload, statusPayload]) => {
+        setSources(sourcePayload.sources);
+        setStatuses(statusPayload.statuses);
+      })
+      .catch((caught: Error) => setError(caught.message));
   }, []);
+
+  useEffect(() => {
+    load().catch((caught: Error) => setError(caught.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, needsReview, sourceId, statusId, sort]);
+
+  function toggleSelected(id: string) {
+    setSelected((current) => {
+      if (current.includes(id)) return current.filter((item) => item !== id);
+      if (current.length >= 2) return [current[1] ?? id, id];
+      return [...current, id];
+    });
+  }
+
+  async function saveName(client: Client) {
+    const next = nameDraft.trim();
+    setEditingId(null);
+    if (!next || next === client.fullName) return;
+    setError(null);
+    try {
+      await api(`/api/clients/${client.id}`, { method: 'PATCH', body: JSON.stringify({ fullName: next }) });
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'עדכון השם נכשל');
+    }
+  }
+
+  async function onImport(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const body = new FormData();
+      body.set('file', file);
+      const payload = await apiForm<{ summary: ClientImportSummary }>('/api/clients/import', body);
+      setSummary(payload.summary);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'הייבוא נכשל');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onExport() {
+    const params = new URLSearchParams();
+    if (query) params.set('q', query);
+    if (needsReview) params.set('needsReview', 'true');
+    if (sourceId) params.set('sourceId', sourceId);
+    if (statusId) params.set('statusId', statusId);
+    params.set('sort', sort);
+    setError(null);
+    try {
+      await downloadFile(`/api/clients/export?${params.toString()}`, 'לקוחות.xlsx');
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'הייצוא נכשל');
+    }
+  }
+
+  async function openDetail(client: Client) {
+    setError(null);
+    try {
+      const payload = await api<{ client: ClientDetail }>(`/api/clients/${client.id}`);
+      setDetail(payload.client);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'טעינת הלקוח נכשלה');
+    }
+  }
+
+  const picked = selected
+    .map((id) => clients.find((client) => client.id === id))
+    .filter((client): client is Client => client != null);
+
+  return (
+    <>
+      <header className="page-head">
+        <div>
+          <p className="kicker">Shadow Ledger</p>
+          <h1 className="page-title">{text.title}</h1>
+          <p className="summary">{clients.length} לקוחות ברשימה</p>
+        </div>
+        <div className="head-actions">
+          <button className="btn btn-secondary" type="button" onClick={() => setCreating(true)}>
+            {text.newClient}
+          </button>
+          <label className="btn btn-secondary file-button">
+            {busy ? 'מייבא…' : text.importFile}
+            <input
+              type="file"
+              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              aria-label={text.importFile}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                void onImport(file);
+              }}
+            />
+          </label>
+          <button className="btn btn-ghost" type="button" onClick={() => void onExport()}>
+            {text.exportFile}
+          </button>
+        </div>
+      </header>
+
+      {error ? <p className="error">{error}</p> : null}
+      {summary ? <ImportSummary summary={summary} /> : null}
+      {clients.some((client) => client.needsReview) && !needsReview ? (
+        <p className="review-banner">יש לקוחות שמסומנים כ{text.needsReview}. השם לא אוחד אוטומטית.</p>
+      ) : null}
+
+      <div className="card client-tools">
+        <div>
+          <label htmlFor="client-search">{text.search}</label>
+          <input id="client-search" value={search} onChange={(event) => setSearch(event.target.value)} />
+        </div>
+        <div>
+          <label htmlFor="client-source">{text.source}</label>
+          <select id="client-source" value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
+            <option value="">{text.allSources}</option>
+            {sources.map((source) => (
+              <option key={source.id} value={source.id}>
+                {source.nameHe}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="client-status">{text.status}</label>
+          <select id="client-status" value={statusId} onChange={(event) => setStatusId(event.target.value)}>
+            <option value="">{text.allStatuses}</option>
+            {statuses.map((status) => (
+              <option key={status.id} value={status.id}>
+                {status.nameHe}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="client-sort">{text.sort}</label>
+          <select id="client-sort" value={sort} onChange={(event) => setSort(event.target.value as 'name' | 'age' | 'joined')}>
+            <option value="name">{text.sortName}</option>
+            <option value="age">{text.sortAge}</option>
+            <option value="joined">{text.sortJoined}</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="table-tools">
+        <button
+          className={needsReview ? 'btn btn-primary' : 'btn btn-ghost'}
+          type="button"
+          aria-pressed={needsReview}
+          onClick={() => setNeedsReview((value) => !value)}
+        >
+          {text.needsReview}
+        </button>
+        <button className="btn btn-secondary" type="button" disabled={picked.length !== 2} onClick={() => setMerging(true)}>
+          {text.merge}
+        </button>
+      </div>
+      {picked.length === 1 ? <p className="muted">{text.selectTwo}</p> : null}
+
+      <div className="table-scroll card">
+        {clients.length === 0 ? <p className="empty">{query || needsReview || sourceId || statusId ? text.emptyFilter : text.empty}</p> : null}
+        {clients.length > 0 ? (
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>בחירה</th>
+                <th>שם</th>
+                <th>{text.age}</th>
+                <th>{text.source}</th>
+                <th>{text.status}</th>
+                <th>{text.needsReview}</th>
+                <th>פעולות</th>
+              </tr>
+            </thead>
+            <tbody>
+              {clients.map((client) => (
+                <tr key={client.id} className={selected.includes(client.id) ? 'selected' : undefined}>
+                  <td data-label="בחירה">
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(client.id)}
+                      aria-label={`בחירת ${client.fullName}`}
+                      onChange={() => toggleSelected(client.id)}
+                    />
+                  </td>
+                  <td data-label="שם">
+                    {editingId === client.id ? (
+                      <input
+                        className="inline-name"
+                        aria-label={text.editName}
+                        value={nameDraft}
+                        autoFocus
+                        onChange={(event) => setNameDraft(event.target.value)}
+                        onBlur={() => void saveName(client)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') event.currentTarget.blur();
+                          if (event.key === 'Escape') setEditingId(null);
+                        }}
+                      />
+                    ) : (
+                      <button
+                        className="name-button"
+                        type="button"
+                        onClick={() => {
+                          setEditingId(client.id);
+                          setNameDraft(client.fullName);
+                        }}
+                      >
+                        {client.fullName}
+                      </button>
+                    )}
+                    {client.reviewReason ? <p className="meta">{client.reviewReason}</p> : null}
+                  </td>
+                  <td data-label={text.age}>{client.age ?? '—'}</td>
+                  <td data-label={text.source}>{client.sourceLabel ?? '—'}</td>
+                  <td data-label={text.status}>
+                    <span className={client.status === 'ACTIVE' ? 'chip ok' : 'chip'}>{client.statusLabel}</span>
+                  </td>
+                  <td data-label={text.needsReview}>
+                    {client.needsReview ? <span className="chip review">{text.needsReview}</span> : <span className="muted">{text.no}</span>}
+                  </td>
+                  <td data-label="פעולות">
+                    <button className="btn btn-ghost" type="button" onClick={() => void openDetail(client)}>
+                      {text.details}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : null}
+      </div>
+
+      {creating ? (
+        <NewClient
+          sources={sources}
+          statuses={statuses}
+          onClose={() => setCreating(false)}
+          onSaved={async () => {
+            setCreating(false);
+            await load();
+          }}
+        />
+      ) : null}
+      {detail ? (
+        <EditClient
+          client={detail}
+          sources={sources}
+          statuses={statuses}
+          onClose={() => setDetail(null)}
+          onSaved={async () => {
+            setDetail(null);
+            await load();
+          }}
+        />
+      ) : null}
+      {merging && picked.length === 2 && picked[0] && picked[1] ? (
+        <MergeDialog
+          first={picked[0]}
+          second={picked[1]}
+          onClose={() => setMerging(false)}
+          onMerged={async () => {
+            setMerging(false);
+            setSelected([]);
+            await load();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function ImportSummary({ summary }: { summary: ClientImportSummary }) {
+  if (summary.alreadyImported) {
+    return <p className="import-banner">הקובץ הזה כבר יובא בעבר. לא נוספו לקוחות חדשים.</p>;
+  }
+  return (
+    <p className="import-banner">
+      נוספו {summary.created} לקוחות, שוחזרו {summary.reused}, אוחדו {summary.merged} שמות זהים, דולגו {summary.skipped} שורות
+      ריקות, ו-{summary.needsReview} לקוחות דורשים בדיקה.
+    </p>
+  );
+}
+
+function NewClient({
+  sources,
+  statuses,
+  onClose,
+  onSaved,
+}: {
+  sources: Named[];
+  statuses: Named[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [fullName, setFullName] = useState('');
+  const [idNumber, setIdNumber] = useState('');
+  const [birthDate, setBirthDate] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [sourceId, setSourceId] = useState('');
+  const [statusId, setStatusId] = useState('');
+  const [isBasePortfolio, setIsBasePortfolio] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -45,93 +386,87 @@ function ClientsBody() {
           idNumber,
           isBasePortfolio,
           ...(birthDate ? { birthDate } : {}),
+          ...(phone ? { phone } : {}),
+          ...(email ? { email } : {}),
+          ...(sourceId ? { sourceId } : {}),
+          ...(statusId ? { statusId } : {}),
         }),
       });
-      setFullName('');
-      setIdNumber('');
-      setBirthDate('');
-      setIsBasePortfolio(false);
-      await load();
+      await onSaved();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'שמירת הלקוח נכשלה');
     }
   }
 
   return (
-    <>
-      <header className="page-head">
-        <div>
-          <p className="kicker">Shadow Ledger</p>
-          <h1 className="page-title">לקוחות</h1>
-        </div>
-      </header>
-      <div className="split-page">
-        <form className="card rise" onSubmit={onSubmit}>
-          <h2>לקוח חדש</h2>
-          <label htmlFor="fullName">שם</label>
-          <input id="fullName" value={fullName} onChange={(event) => setFullName(event.target.value)} required />
-          <label htmlFor="idNumber">תעודת זהות</label>
-          <input id="idNumber" value={idNumber} onChange={(event) => setIdNumber(event.target.value)} required />
-          <label htmlFor="birthDate">תאריך לידה</label>
-          <input id="birthDate" type="date" value={birthDate} onChange={(event) => setBirthDate(event.target.value)} />
-          <label className="check">
-            <input type="checkbox" checked={isBasePortfolio} onChange={(event) => setIsBasePortfolio(event.target.checked)} />
-            תיק בסיס
-          </label>
-          {error ? <p className="error">{error}</p> : null}
-          <button className="btn btn-primary" type="submit">
-            הוספת לקוח
-          </button>
-        </form>
-        <div className="cards-2">
-          {clients.length === 0 ? <p className="empty">עדיין אין לקוחות</p> : null}
-          {clients.map((client) => (
-            <article className="card rise" key={client.id}>
-              <strong>{client.fullName}</strong>
-              <p className="meta">
-                ת״ז {client.idNumberMasked}
-                {client.birthDate ? ` · ${formatDate(client.birthDate)}` : ''}
-              </p>
-              <div className="chips">
-                <span className={client.isBasePortfolio ? 'chip' : 'chip ok'}>
-                  {client.isBasePortfolio ? 'תיק בסיס' : 'גיוס שותפות'}
-                </span>
-                <span className={client.status === 'ACTIVE' ? 'chip ok' : 'chip'}>{STATUS_LABELS[client.status] ?? client.status}</span>
-              </div>
-              <button className="btn btn-ghost" type="button" onClick={() => setEditing(client)}>
-                עריכה
-              </button>
-            </article>
+    <Drawer title={text.newClient} onClose={onClose}>
+      <form onSubmit={onSubmit}>
+        <label htmlFor="fullName">שם</label>
+        <input id="fullName" value={fullName} onChange={(event) => setFullName(event.target.value)} required />
+        <label htmlFor="idNumber">תעודת זהות</label>
+        <input id="idNumber" value={idNumber} onChange={(event) => setIdNumber(event.target.value)} required />
+        <label htmlFor="birthDate">תאריך לידה</label>
+        <input id="birthDate" type="date" value={birthDate} onChange={(event) => setBirthDate(event.target.value)} />
+        <label htmlFor="phone">{text.phone}</label>
+        <input id="phone" value={phone} onChange={(event) => setPhone(event.target.value)} />
+        <label htmlFor="email">{text.email}</label>
+        <input id="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+        <label htmlFor="new-source">{text.source}</label>
+        <select id="new-source" value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
+          <option value="">ללא</option>
+          {sources.map((source) => (
+            <option key={source.id} value={source.id}>
+              {source.nameHe}
+            </option>
           ))}
-        </div>
-      </div>
-      {editing ? (
-        <EditClient
-          client={editing}
-          onClose={() => setEditing(null)}
-          onSaved={async () => {
-            setEditing(null);
-            await load();
-          }}
-        />
-      ) : null}
-    </>
+        </select>
+        <p className="muted">{labels.sourceReportingOnly}</p>
+        <label htmlFor="new-status">{text.status}</label>
+        <select id="new-status" value={statusId} onChange={(event) => setStatusId(event.target.value)}>
+          <option value="">פעיל</option>
+          {statuses.map((status) => (
+            <option key={status.id} value={status.id}>
+              {status.nameHe}
+            </option>
+          ))}
+        </select>
+        <label className="check">
+          <input type="checkbox" checked={isBasePortfolio} onChange={(event) => setIsBasePortfolio(event.target.checked)} />
+          תיק בסיס
+        </label>
+        {error ? <p className="error">{error}</p> : null}
+        <button className="btn btn-primary" type="submit">
+          הוספת לקוח
+        </button>
+      </form>
+    </Drawer>
   );
 }
 
 function EditClient({
   client,
+  sources,
+  statuses,
   onClose,
   onSaved,
 }: {
-  client: Client;
+  client: ClientDetail;
+  sources: Named[];
+  statuses: Named[];
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
   const [fullName, setFullName] = useState(client.fullName);
   const [birthDate, setBirthDate] = useState(client.birthDate ?? '');
+  const [phone, setPhone] = useState(client.phone ?? '');
+  const [email, setEmail] = useState(client.email ?? '');
+  const [joinedOn, setJoinedOn] = useState(client.joinedOn ?? '');
+  const [sourceId, setSourceId] = useState(client.sourceId ?? '');
+  const [statusId, setStatusId] = useState(client.statusId ?? '');
+  const [notes, setNotes] = useState(client.notes ?? '');
+  const [lastContactOn, setLastContactOn] = useState(client.lastContactOn ?? '');
+  const [nextContactOn, setNextContactOn] = useState(client.nextContactOn ?? '');
   const [isBasePortfolio, setIsBasePortfolio] = useState(client.isBasePortfolio);
-  const [status, setStatus] = useState(client.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE');
   const [idNumber, setIdNumber] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -144,8 +479,15 @@ function EditClient({
         body: JSON.stringify({
           fullName,
           birthDate: birthDate || null,
+          phone: phone || null,
+          email: email || null,
+          joinedOn: joinedOn || null,
+          sourceId: sourceId || null,
+          statusId: statusId || null,
+          notes: notes || null,
+          lastContactOn: lastContactOn || null,
+          nextContactOn: nextContactOn || null,
           isBasePortfolio,
-          status,
           ...(idNumber.trim() ? { idNumber: idNumber.trim() } : {}),
         }),
       });
@@ -155,35 +497,141 @@ function EditClient({
     }
   }
 
+  async function markReviewed() {
+    setError(null);
+    try {
+      await api(`/api/clients/${client.id}`, { method: 'PATCH', body: JSON.stringify({ needsReview: false }) });
+      await onSaved();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'עדכון הבדיקה נכשל');
+    }
+  }
+
   return (
-    <Drawer title="עריכת לקוח" onClose={onClose}>
+    <Drawer title="כרטיס לקוח" onClose={onClose}>
       <form onSubmit={save}>
         <label htmlFor="edit-name">שם</label>
         <input id="edit-name" value={fullName} onChange={(event) => setFullName(event.target.value)} required />
+        <p className="meta">
+          גיל {client.age ?? '—'} · תעודת זהות {client.idNumberMasked}
+        </p>
+        {client.needsReview ? (
+          <p className="review-banner">
+            {text.needsReview}
+            {client.reviewReason ? `: ${client.reviewReason}` : ''}
+          </p>
+        ) : null}
         <label htmlFor="edit-birth">תאריך לידה</label>
         <input id="edit-birth" type="date" value={birthDate} onChange={(event) => setBirthDate(event.target.value)} />
-        <label htmlFor="edit-status">סטטוס</label>
-        <select id="edit-status" value={status} onChange={(event) => setStatus(event.target.value)}>
-          <option value="ACTIVE">פעיל</option>
-          <option value="INACTIVE">לא פעיל</option>
+        <label htmlFor="edit-phone">{text.phone}</label>
+        <input id="edit-phone" value={phone} onChange={(event) => setPhone(event.target.value)} />
+        <label htmlFor="edit-email">{text.email}</label>
+        <input id="edit-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+        <label htmlFor="edit-joined">{text.joinedOn}</label>
+        <input id="edit-joined" type="date" value={joinedOn} onChange={(event) => setJoinedOn(event.target.value)} />
+        <label htmlFor="edit-source">{text.source}</label>
+        <select id="edit-source" value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
+          <option value="">ללא</option>
+          {sources.map((source) => (
+            <option key={source.id} value={source.id}>
+              {source.nameHe}
+            </option>
+          ))}
         </select>
+        <p className="muted">{labels.sourceReportingOnly}</p>
+        <label htmlFor="edit-status">{text.status}</label>
+        <select id="edit-status" value={statusId} onChange={(event) => setStatusId(event.target.value)}>
+          <option value="">{client.statusLabel}</option>
+          {statuses.map((status) => (
+            <option key={status.id} value={status.id}>
+              {status.nameHe}
+            </option>
+          ))}
+        </select>
+        <label htmlFor="edit-last">{text.lastContact}</label>
+        <input id="edit-last" type="date" value={lastContactOn} onChange={(event) => setLastContactOn(event.target.value)} />
+        <label htmlFor="edit-next">{text.nextContact}</label>
+        <input id="edit-next" type="date" value={nextContactOn} onChange={(event) => setNextContactOn(event.target.value)} />
+        <label htmlFor="edit-notes">{text.notes}</label>
+        <textarea id="edit-notes" value={notes} onChange={(event) => setNotes(event.target.value)} />
         <label className="check">
           <input type="checkbox" checked={isBasePortfolio} onChange={(event) => setIsBasePortfolio(event.target.checked)} />
           תיק בסיס
         </label>
         <label htmlFor="edit-id">תעודת זהות חדשה</label>
-        <input
-          id="edit-id"
-          value={idNumber}
-          placeholder="השאר ריק כדי לא לשנות"
-          onChange={(event) => setIdNumber(event.target.value)}
-        />
-        <p className="muted">המספר השמור מוצג כ-{client.idNumberMasked}. הוא מוחלף רק אם מוזנת תעודה חדשה.</p>
+        <input id="edit-id" value={idNumber} placeholder="השאר ריק כדי לא לשנות" onChange={(event) => setIdNumber(event.target.value)} />
+        <p className="muted">
+          {text.dealsKept}: {client.dealCount}. {text.importRowsKept}: {client.importLineCount}.
+          {client.birthDate ? ` תאריך לידה שמור: ${formatDate(client.birthDate)}.` : ''}
+        </p>
         {error ? <p className="error">{error}</p> : null}
-        <button className="btn btn-primary" type="submit">
-          שמירה
-        </button>
+        <div className="actions">
+          {client.needsReview ? (
+            <button className="btn btn-ghost" type="button" onClick={() => void markReviewed()}>
+              {text.markReviewed}
+            </button>
+          ) : null}
+          <button className="btn btn-primary" type="submit">
+            {labels.save}
+          </button>
+        </div>
       </form>
+    </Drawer>
+  );
+}
+
+function MergeDialog({
+  first,
+  second,
+  onClose,
+  onMerged,
+}: {
+  first: Client;
+  second: Client;
+  onClose: () => void;
+  onMerged: () => Promise<void>;
+}) {
+  const [survivorId, setSurvivorId] = useState(first.id);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const survivor = survivorId === first.id ? first : second;
+  const absorb = survivorId === first.id ? second : first;
+
+  async function confirm() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/api/clients/${survivor.id}/merge`, {
+        method: 'POST',
+        body: JSON.stringify({ absorbClientId: absorb.id }),
+      });
+      await onMerged();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'המיזוג נכשל');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Drawer title={text.mergeConfirm} onClose={onClose}>
+      <p>
+        למזג את {absorb.fullName} אל {survivor.fullName}? הרשומה של {absorb.fullName} תישאר שמורה ולא תימחק. העסקאות ושורות
+        הייבוא יעברו אל {survivor.fullName}.
+      </p>
+      <label htmlFor="survivor">הלקוח שנשאר ברשימה</label>
+      <select id="survivor" value={survivorId} onChange={(event) => setSurvivorId(event.target.value)}>
+        <option value={first.id}>{first.fullName}</option>
+        <option value={second.id}>{second.fullName}</option>
+      </select>
+      {error ? <p className="error">{error}</p> : null}
+      <div className="actions">
+        <button className="btn btn-ghost" type="button" onClick={onClose}>
+          ביטול
+        </button>
+        <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void confirm()}>
+          {busy ? 'ממזג…' : text.merge}
+        </button>
+      </div>
     </Drawer>
   );
 }

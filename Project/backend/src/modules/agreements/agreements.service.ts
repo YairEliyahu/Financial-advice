@@ -4,6 +4,7 @@ import { describeCommissionRule, ruleLabels } from '../commission/commission.ser
 import type { CommissionRuleRecord } from '../commission/rule.types.js';
 import * as agreementsModel from './agreements.model.js';
 import * as manufacturersModel from '../manufacturers/manufacturers.model.js';
+import { copySettingsVersion } from '../settings/settings.model.js';
 import { jerusalemToday } from '../dashboard/dates.js';
 
 export interface AgreementRuleView {
@@ -100,6 +101,7 @@ export async function openNewVersion(
     await agreementsModel.closeVersion(db, current.id, dayBefore(input.validFrom));
     const created = await agreementsModel.insertVersion(db, tenantId, { ...input, validTo: null });
     await agreementsModel.copyRules(db, tenantId, current.id, created.id);
+    await copySettingsVersion(db, current.id, created.id);
     const rules = await agreementsModel.listRules(db, created.id);
     return {
       version: created,

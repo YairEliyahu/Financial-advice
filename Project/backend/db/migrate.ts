@@ -1,15 +1,10 @@
 import 'dotenv/config';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { closePool, getPool } from '../src/db/pool.js';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
+import { applyDatabase } from './apply.js';
 
 async function main(): Promise<void> {
-  const sql = await readFile(path.join(here, 'schema.sql'), 'utf8');
   const pool = getPool();
-  await pool.query(sql);
+  await applyDatabase(pool);
   console.log('Schema applied.');
   await closePool();
 }

@@ -1,141 +1,456 @@
 import { asNullableDateString } from '../../db/numbers.js';
 import { queryRows, type Db } from '../../db/transaction.js';
+import type { ReviewKind } from './names.js';
 
 export interface ClientRecord {
   id: string;
   fullName: string;
-  idNumberIv: string;
-  idNumberCiphertext: string;
-  idNumberAuthTag: string;
+  normalizedName: string;
+  idNumberIv: string | null;
+  idNumberCiphertext: string | null;
+  idNumberAuthTag: string | null;
   birthDate: string | null;
   isBasePortfolio: boolean;
   status: string;
+  phone: string | null;
+  email: string | null;
+  joinedOn: string | null;
+  sourceId: string | null;
+  sourceName: string | null;
+  statusId: string | null;
+  statusName: string | null;
+  notes: string | null;
+  lastContactOn: string | null;
+  nextContactOn: string | null;
+  needsReview: boolean;
+  reviewReason: string | null;
+  mergedIntoClientId: string | null;
+  dealCount: number;
+  importLineCount: number;
 }
 
 interface ClientRow {
   id: string;
   full_name: string;
-  id_number_iv: string;
-  id_number_ciphertext: string;
-  id_number_auth_tag: string;
+  normalized_name: string;
+  id_number_iv: string | null;
+  id_number_ciphertext: string | null;
+  id_number_auth_tag: string | null;
   birth_date: string | null;
   is_base_portfolio: boolean;
   status: string;
+  phone: string | null;
+  email: string | null;
+  joined_on: string | null;
+  source_id: string | null;
+  source_name: string | null;
+  status_id: string | null;
+  status_name: string | null;
+  notes: string | null;
+  last_contact_on: string | null;
+  next_contact_on: string | null;
+  needs_review: boolean;
+  review_reason: string | null;
+  merged_into_client_id: string | null;
+  deal_count?: number | string | null;
+  import_line_count?: number | string | null;
+}
+
+const CLIENT_SELECT = `
+  c.id, c.full_name, c.normalized_name, c.id_number_iv, c.id_number_ciphertext, c.id_number_auth_tag,
+  c.birth_date, c.is_base_portfolio, c.status, c.phone, c.email, c.joined_on,
+  c.source_id, src.name_he AS source_name, c.status_id, st.name_he AS status_name,
+  c.notes, c.last_contact_on, c.next_contact_on, c.needs_review, c.review_reason, c.merged_into_client_id
+`;
+
+const CLIENT_FROM = `
+  FROM clients c
+  LEFT JOIN client_sources src ON src.id = c.source_id
+  LEFT JOIN client_statuses st ON st.id = c.status_id
+`;
+
+function countValue(value: number | string | null | undefined): number {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string' && value.length > 0) return Number(value);
+  return 0;
 }
 
 function mapClient(row: ClientRow): ClientRecord {
   return {
     id: row.id,
     fullName: row.full_name,
+    normalizedName: row.normalized_name,
     idNumberIv: row.id_number_iv,
     idNumberCiphertext: row.id_number_ciphertext,
     idNumberAuthTag: row.id_number_auth_tag,
     birthDate: asNullableDateString(row.birth_date),
     isBasePortfolio: row.is_base_portfolio,
     status: row.status,
+    phone: row.phone,
+    email: row.email,
+    joinedOn: asNullableDateString(row.joined_on),
+    sourceId: row.source_id,
+    sourceName: row.source_name,
+    statusId: row.status_id,
+    statusName: row.status_name,
+    notes: row.notes,
+    lastContactOn: asNullableDateString(row.last_contact_on),
+    nextContactOn: asNullableDateString(row.next_contact_on),
+    needsReview: row.needs_review,
+    reviewReason: row.review_reason,
+    mergedIntoClientId: row.merged_into_client_id,
+    dealCount: countValue(row.deal_count),
+    importLineCount: countValue(row.import_line_count),
   };
 }
 
-export async function listClients(db: Db): Promise<ClientRecord[]> {
+export interface ClientListFilter {
+  q?: string;
+  sourceId?: string;
+  statusId?: string;
+  needsReview?: boolean;
+  sort?: 'name' | 'age' | 'joined';
+}
+
+export async function listClients(db: Db, filter: ClientListFilter = {}): Promise<ClientRecord[]> {
+  const params: unknown[] = [];
+  const where = ['c.merged_into_client_id IS NULL'];
+  if (filter.q) {
+    params.push(`%${filter.q.replace(/[\\%_]/g, (char) => `\\${char}`)}%`);
+    where.push(`c.full_name ILIKE $${params.length} ESCAPE '\\'`);
+  }
+  if (filter.sourceId) {
+    params.push(filter.sourceId);
+    where.push(`c.source_id = $${params.length}`);
+  }
+  if (filter.statusId) {
+    params.push(filter.statusId);
+    where.push(`c.status_id = $${params.length}`);
+  }
+  if (filter.needsReview != null) {
+    params.push(filter.needsReview);
+    where.push(`c.needs_review = $${params.length}`);
+  }
+  const sort = filter.sort ?? 'name';
+  params.push(sort);
+  const sortParam = `$${params.length}`;
   const rows = await queryRows<ClientRow>(
     db,
-    `SELECT id, full_name, id_number_iv, id_number_ciphertext, id_number_auth_tag,
-            birth_date, is_base_portfolio, status
-     FROM clients
-     ORDER BY full_name`,
+    `SELECT ${CLIENT_SELECT}
+     ${CLIENT_FROM}
+     WHERE ${where.join(' AND ')}
+     ORDER BY
+       CASE WHEN ${sortParam} = 'age' THEN c.birth_date END ASC NULLS LAST,
+       CASE WHEN ${sortParam} = 'joined' THEN c.joined_on END DESC NULLS LAST,
+       c.full_name ASC`,
+    params,
   );
   return rows.map(mapClient);
 }
 
-export async function insertClient(
-  db: Db,
-  tenantId: string,
-  input: {
-    fullName: string;
-    idNumberIv: string;
-    idNumberCiphertext: string;
-    idNumberAuthTag: string;
-    birthDate: string | null;
-    isBasePortfolio: boolean;
-  },
-): Promise<ClientRecord> {
+export async function findClient(db: Db, clientId: string): Promise<ClientRecord | null> {
   const rows = await queryRows<ClientRow>(
     db,
+    `SELECT ${CLIENT_SELECT},
+            (SELECT count(*)::int FROM deals d WHERE d.client_id = c.id) AS deal_count,
+            (SELECT count(*)::int FROM client_import_lines l WHERE l.client_id = c.id) AS import_line_count
+     ${CLIENT_FROM}
+     WHERE c.id = $1`,
+    [clientId],
+  );
+  const row = rows[0];
+  return row ? mapClient(row) : null;
+}
+
+export interface ClientWrite {
+  fullName: string;
+  normalizedName: string;
+  idNumberIv: string | null;
+  idNumberCiphertext: string | null;
+  idNumberAuthTag: string | null;
+  birthDate: string | null;
+  isBasePortfolio: boolean;
+  status: string;
+  phone: string | null;
+  email: string | null;
+  joinedOn: string | null;
+  sourceId: string | null;
+  statusId: string | null;
+  notes: string | null;
+  lastContactOn: string | null;
+  nextContactOn: string | null;
+  needsReview: boolean;
+  reviewReason: string | null;
+}
+
+export async function insertClient(db: Db, tenantId: string, input: ClientWrite): Promise<ClientRecord> {
+  const rows = await queryRows<{ id: string }>(
+    db,
     `INSERT INTO clients (
-       tenant_id, full_name, id_number_iv, id_number_ciphertext, id_number_auth_tag,
-       birth_date, is_base_portfolio, status
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'ACTIVE')
-     RETURNING id, full_name, id_number_iv, id_number_ciphertext, id_number_auth_tag,
-               birth_date, is_base_portfolio, status`,
+       tenant_id, full_name, normalized_name, id_number_iv, id_number_ciphertext, id_number_auth_tag,
+       birth_date, is_base_portfolio, status, phone, email, joined_on, source_id, status_id,
+       notes, last_contact_on, next_contact_on, needs_review, review_reason
+     ) VALUES (
+       $1, $2, $3, $4, $5, $6,
+       $7, $8, $9, $10, $11, $12, $13, $14,
+       $15, $16, $17, $18, $19
+     )
+     RETURNING id`,
     [
       tenantId,
       input.fullName,
-      input.idNumberIv,
-      input.idNumberCiphertext,
-      input.idNumberAuthTag,
-      input.birthDate,
-      input.isBasePortfolio,
-    ],
-  );
-  const row = rows[0];
-  if (!row) {
-    throw new Error('CLIENT_INSERT_FAILED');
-  }
-  return mapClient(row);
-}
-
-export async function updateClient(
-  db: Db,
-  clientId: string,
-  input: {
-    fullName: string;
-    idNumberIv: string;
-    idNumberCiphertext: string;
-    idNumberAuthTag: string;
-    birthDate: string | null;
-    isBasePortfolio: boolean;
-    status: string;
-  },
-): Promise<ClientRecord> {
-  const rows = await queryRows<ClientRow>(
-    db,
-    `UPDATE clients SET
-       full_name = $2,
-       id_number_iv = $3,
-       id_number_ciphertext = $4,
-       id_number_auth_tag = $5,
-       birth_date = $6,
-       is_base_portfolio = $7,
-       status = $8
-     WHERE id = $1
-     RETURNING id, full_name, id_number_iv, id_number_ciphertext, id_number_auth_tag,
-               birth_date, is_base_portfolio, status`,
-    [
-      clientId,
-      input.fullName,
+      input.normalizedName,
       input.idNumberIv,
       input.idNumberCiphertext,
       input.idNumberAuthTag,
       input.birthDate,
       input.isBasePortfolio,
       input.status,
+      input.phone,
+      input.email,
+      input.joinedOn,
+      input.sourceId,
+      input.statusId,
+      input.notes,
+      input.lastContactOn,
+      input.nextContactOn,
+      input.needsReview,
+      input.reviewReason,
     ],
   );
-  const row = rows[0];
-  if (!row) {
-    throw new Error('CLIENT_UPDATE_FAILED');
+  const id = rows[0]?.id;
+  if (!id) {
+    throw new Error('CLIENT_INSERT_FAILED');
   }
-  return mapClient(row);
+  const client = await findClient(db, id);
+  if (!client) {
+    throw new Error('CLIENT_INSERT_FAILED');
+  }
+  return client;
 }
 
-export async function findClient(db: Db, clientId: string): Promise<ClientRecord | null> {
-  const rows = await queryRows<ClientRow>(
+export async function updateClient(db: Db, clientId: string, input: ClientWrite): Promise<ClientRecord> {
+  const rows = await queryRows<{ id: string }>(
     db,
-    `SELECT id, full_name, id_number_iv, id_number_ciphertext, id_number_auth_tag,
-            birth_date, is_base_portfolio, status
-     FROM clients WHERE id = $1`,
-    [clientId],
+    `UPDATE clients SET
+       full_name = $2,
+       normalized_name = $3,
+       id_number_iv = $4,
+       id_number_ciphertext = $5,
+       id_number_auth_tag = $6,
+       birth_date = $7,
+       is_base_portfolio = $8,
+       status = $9,
+       phone = $10,
+       email = $11,
+       joined_on = $12,
+       source_id = $13,
+       status_id = $14,
+       notes = $15,
+       last_contact_on = $16,
+       next_contact_on = $17,
+       needs_review = $18,
+       review_reason = $19
+     WHERE id = $1
+     RETURNING id`,
+    [
+      clientId,
+      input.fullName,
+      input.normalizedName,
+      input.idNumberIv,
+      input.idNumberCiphertext,
+      input.idNumberAuthTag,
+      input.birthDate,
+      input.isBasePortfolio,
+      input.status,
+      input.phone,
+      input.email,
+      input.joinedOn,
+      input.sourceId,
+      input.statusId,
+      input.notes,
+      input.lastContactOn,
+      input.nextContactOn,
+      input.needsReview,
+      input.reviewReason,
+    ],
+  );
+  if (!rows[0]) {
+    throw new Error('CLIENT_UPDATE_FAILED');
+  }
+  const client = await findClient(db, clientId);
+  if (!client) {
+    throw new Error('CLIENT_UPDATE_FAILED');
+  }
+  return client;
+}
+
+export async function listActiveNames(
+  db: Db,
+): Promise<Array<{ id: string; normalizedName: string; needsReview: boolean; reviewReason: string | null }>> {
+  const rows = await queryRows<{
+    id: string;
+    normalized_name: string;
+    needs_review: boolean;
+    review_reason: string | null;
+  }>(
+    db,
+    `SELECT id, normalized_name, needs_review, review_reason
+     FROM clients
+     WHERE merged_into_client_id IS NULL`,
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    normalizedName: row.normalized_name,
+    needsReview: row.needs_review,
+    reviewReason: row.review_reason,
+  }));
+}
+
+export async function listBatchHashes(db: Db): Promise<string[]> {
+  const rows = await queryRows<{ content_hash: string }>(db, `SELECT content_hash FROM client_import_batches`);
+  return rows.map((row) => row.content_hash);
+}
+
+export interface ReviewPatternRow {
+  key: string;
+  kind: ReviewKind;
+  value: string | null;
+  reasonHe: string;
+  active: boolean;
+}
+
+export async function listReviewPatterns(db: Db): Promise<ReviewPatternRow[]> {
+  const rows = await queryRows<{
+    pattern_key: string;
+    kind: ReviewKind;
+    value: string | null;
+    label_he: string;
+    active: boolean;
+  }>(
+    db,
+    `SELECT pattern_key, kind, value, label_he, active
+     FROM review_name_patterns
+     WHERE active = true
+     ORDER BY pattern_key`,
+  );
+  return rows.map((row) => ({
+    key: row.pattern_key,
+    kind: row.kind,
+    value: row.value,
+    reasonHe: row.label_he,
+    active: row.active,
+  }));
+}
+
+export async function findStatusByLegacy(
+  db: Db,
+  legacyKey: string,
+): Promise<{ id: string; nameHe: string } | null> {
+  const rows = await queryRows<{ id: string; name_he: string }>(
+    db,
+    `SELECT id, name_he FROM client_statuses WHERE legacy_key = $1`,
+    [legacyKey],
   );
   const row = rows[0];
-  return row ? mapClient(row) : null;
+  return row ? { id: row.id, nameHe: row.name_he } : null;
+}
+
+export async function findStatusById(
+  db: Db,
+  statusId: string,
+): Promise<{ id: string; nameHe: string; legacyKey: string | null } | null> {
+  const rows = await queryRows<{ id: string; name_he: string; legacy_key: string | null }>(
+    db,
+    `SELECT id, name_he, legacy_key FROM client_statuses WHERE id = $1`,
+    [statusId],
+  );
+  const row = rows[0];
+  return row ? { id: row.id, nameHe: row.name_he, legacyKey: row.legacy_key } : null;
+}
+
+export async function insertBatch(
+  db: Db,
+  tenantId: string,
+  input: {
+    contentHash: string;
+    fileName: string;
+    totalRows: number;
+    uniqueClients: number;
+    merged: number;
+    skipped: number;
+    needsReview: number;
+    created: number;
+    reused: number;
+  },
+): Promise<string> {
+  const rows = await queryRows<{ id: string }>(
+    db,
+    `INSERT INTO client_import_batches (
+       tenant_id, content_hash, file_name, total_rows, unique_clients, merged_count,
+       skipped_count, needs_review_count, created_count, reused_count
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+     RETURNING id`,
+    [
+      tenantId,
+      input.contentHash,
+      input.fileName,
+      input.totalRows,
+      input.uniqueClients,
+      input.merged,
+      input.skipped,
+      input.needsReview,
+      input.created,
+      input.reused,
+    ],
+  );
+  const id = rows[0]?.id;
+  if (!id) {
+    throw new Error('BATCH_INSERT_FAILED');
+  }
+  return id;
+}
+
+export async function insertImportLine(
+  db: Db,
+  tenantId: string,
+  input: { batchId: string; lineNumber: number; rawName: string; normalizedName: string; clientId: string },
+): Promise<void> {
+  await db.query(
+    `INSERT INTO client_import_lines (tenant_id, batch_id, line_number, raw_name, normalized_name, client_id)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [tenantId, input.batchId, input.lineNumber, input.rawName, input.normalizedName, input.clientId],
+  );
+}
+
+export async function setReview(
+  db: Db,
+  clientId: string,
+  review: { needsReview: boolean; reviewReason: string | null },
+): Promise<void> {
+  await db.query(`UPDATE clients SET needs_review = $2, review_reason = $3 WHERE id = $1`, [
+    clientId,
+    review.needsReview,
+    review.reviewReason,
+  ]);
+}
+
+export async function findByNormalizedName(db: Db, normalizedName: string): Promise<ClientRecord | null> {
+  const rows = await queryRows<{ id: string }>(
+    db,
+    `SELECT id FROM clients WHERE normalized_name = $1 AND merged_into_client_id IS NULL`,
+    [normalizedName],
+  );
+  const id = rows[0]?.id;
+  return id ? findClient(db, id) : null;
+}
+
+export async function mergeClientsSql(db: Db, survivorId: string, absorbId: string): Promise<void> {
+  await db.query(`UPDATE client_import_lines SET client_id = $1 WHERE client_id = $2`, [survivorId, absorbId]);
+  await db.query(`UPDATE deals SET client_id = $1 WHERE client_id = $2`, [survivorId, absorbId]);
+  await db.query(`UPDATE clients SET merged_into_client_id = $1 WHERE merged_into_client_id = $2`, [
+    survivorId,
+    absorbId,
+  ]);
+  await db.query(`UPDATE clients SET merged_into_client_id = $1 WHERE id = $2`, [survivorId, absorbId]);
 }

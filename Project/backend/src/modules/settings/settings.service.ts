@@ -1,0 +1,367 @@
+import { labels, type CommissionKind, type DecisionKey } from '../../../../shared/labels.ts';
+import { DomainError } from '../../domain/errors.js';
+import { withTenantTransaction } from '../../db/transaction.js';
+import { quoteSettings, type SettingsRateRule } from '../commission/settings.resolver.js';
+import { formatRatePercent } from '../commission/money.js';
+import * as agreementsModel from '../agreements/agreements.model.js';
+import * as settingsModel from './settings.model.js';
+
+const KINDS = new Set<CommissionKind>(['scope', 'ongoing_deposits', 'trailing', 'success_fee']);
+const DECISIONS = new Set<DecisionKey>([
+  'scope_precedence',
+  'success_fee_base',
+  'annual_payment_month',
+  'phoenix_entity',
+  'migdal_entity',
+]);
+
+function dayBefore(isoDate: string): string {
+  const [yearText, monthText, dayText] = isoDate.split('-');
+  const date = new Date(Date.UTC(Number(yearText), Number(monthText) - 1, Number(dayText)));
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
+}
+
+function manufacturerTypeFor(typeName: string | null): 'INVESTMENT_HOUSE' | 'INSURANCE' | null {
+  if (typeName === 'בתי השקעות') {
+    return 'INVESTMENT_HOUSE';
+  }
+  if (typeName === 'חברות ביטוח') {
+    return 'INSURANCE';
+  }
+  return null;
+}
+
+async function presentVersion(db: Parameters<typeof settingsModel.findVersion>[0], versionId: string) {
+  const version = await settingsModel.findVersion(db, versionId);
+  if (!version) {
+    throw new DomainError('SETTINGS_NOT_FOUND');
+  }
+  const [rates, splits, clawback, decisions] = await Promise.all([
+    settingsModel.listRates(db, versionId),
+    settingsModel.listSplits(db, versionId),
+    settingsModel.listClawback(db, versionId),
+    settingsModel.listDecisions(db, versionId),
+  ]);
+  return {
+    version,
+    rates: rates.map((rate) => ({
+      ...rate,
+      kindLabel: KINDS.has(rate.kind as CommissionKind) ? labels.kind[rate.kind as CommissionKind] : rate.kind,
+    })),
+    split: splits.find((item) => item.productId == null) ?? null,
+    clawback,
+    decisions: decisions.map((decision) => ({
+      ...decision,
+      label: DECISIONS.has(decision.key as DecisionKey) ? labels.decision[decision.key as DecisionKey] : decision.key,
+      statusLabel: decision.status === 'decided' ? labels.decisionStatus.decided : labels.decisionStatus.open,
+    })),
+  };
+}
+
+async function requireEditable(db: Parameters<typeof settingsModel.findVersion>[0], versionId: string) {
+  const version = await settingsModel.findVersion(db, versionId);
+  if (!version) {
+    throw new DomainError('SETTINGS_NOT_FOUND');
+  }
+  if (version.validTo != null || (await settingsModel.versionHasDeals(db, versionId))) {
+    throw new DomainError('VERSION_LOCKED');
+  }
+  return version;
+}
+
+export async function listProducts(tenantId: string) {
+  return withTenantTransaction(tenantId, async (db) => ({
+    products: await settingsModel.listProducts(db),
+    variants: await settingsModel.listVariants(db),
+  }));
+}
+
+export async function createProduct(tenantId: string, nameHe: string) {
+  return withTenantTransaction(tenantId, (db) => settingsModel.insertProduct(db, tenantId, nameHe));
+}
+
+export async function updateProduct(tenantId: string, id: string, input: { nameHe?: string; active?: boolean }) {
+  const row = await withTenantTransaction(tenantId, (db) => settingsModel.updateProduct(db, id, input));
+  if (!row) {
+    throw new DomainError('SETTINGS_NOT_FOUND');
+  }
+  return row;
+}
+
+export async function listInstitutions(tenantId: string) {
+  return withTenantTransaction(tenantId, async (db) => ({
+    institutions: await settingsModel.listInstitutions(db),
+    institutionTypes: await settingsModel.listInstitutionTypes(db),
+  }));
+}
+
+export async function createInstitution(tenantId: string, input: { nameHe: string; institutionTypeId: string | null }) {
+  return withTenantTransaction(tenantId, async (db) => {
+    const types = await settingsModel.listInstitutionTypes(db);
+    const typeName = types.find((item) => item.id === input.institutionTypeId)?.nameHe ?? null;
+    if (input.institutionTypeId && !typeName) {
+      throw new DomainError('SETTINGS_NOT_FOUND');
+    }
+    const id = await settingsModel.insertInstitution(db, tenantId, {
+      nameHe: input.nameHe,
+      institutionTypeId: input.institutionTypeId,
+      manufacturerType: manufacturerTypeFor(typeName),
+    });
+    const institutions = await settingsModel.listInstitutions(db);
+    const created = institutions.find((item) => item.id === id);
+    if (!created) {
+      throw new DomainError('SETTINGS_NOT_FOUND');
+    }
+    return created;
+  });
+}
+
+export async function updateInstitution(
+  tenantId: string,
+  id: string,
+  input: { nameHe?: string; institutionTypeId?: string | null },
+) {
+  return withTenantTransaction(tenantId, async (db) => {
+    const types = await settingsModel.listInstitutionTypes(db);
+    const typeProvided = input.institutionTypeId !== undefined;
+    const typeName =
+      input.institutionTypeId == null ? null : (types.find((item) => item.id === input.institutionTypeId)?.nameHe ?? null);
+    if (input.institutionTypeId && !typeName) {
+      throw new DomainError('SETTINGS_NOT_FOUND');
+    }
+    const updated = await settingsModel.updateInstitution(db, id, {
+      nameHe: input.nameHe ?? null,
+      institutionTypeId: input.institutionTypeId ?? null,
+      manufacturerType: typeProvided ? manufacturerTypeFor(typeName) : null,
+      typeProvided,
+    });
+    if (!updated) {
+      throw new DomainError('SETTINGS_NOT_FOUND');
+    }
+    const institutions = await settingsModel.listInstitutions(db);
+    const row = institutions.find((item) => item.id === id);
+    if (!row) {
+      throw new DomainError('SETTINGS_NOT_FOUND');
+    }
+    return row;
+  });
+}
+
+export async function listSources(tenantId: string) {
+  return withTenantTransaction(tenantId, (db) => settingsModel.listSources(db));
+}
+
+export async function createSource(tenantId: string, nameHe: string) {
+  return withTenantTransaction(tenantId, (db) => settingsModel.insertSource(db, tenantId, nameHe));
+}
+
+export async function updateSource(tenantId: string, id: string, nameHe: string) {
+  const row = await withTenantTransaction(tenantId, (db) => settingsModel.updateSource(db, id, nameHe));
+  if (!row) {
+    throw new DomainError('SETTINGS_NOT_FOUND');
+  }
+  return row;
+}
+
+export async function listStatuses(tenantId: string) {
+  return withTenantTransaction(tenantId, (db) => settingsModel.listStatuses(db));
+}
+
+export async function createStatus(tenantId: string, nameHe: string) {
+  return withTenantTransaction(tenantId, (db) => settingsModel.insertStatus(db, tenantId, nameHe));
+}
+
+export async function updateStatus(tenantId: string, id: string, nameHe: string) {
+  const row = await withTenantTransaction(tenantId, (db) => settingsModel.updateStatus(db, id, nameHe));
+  if (!row) {
+    throw new DomainError('SETTINGS_NOT_FOUND');
+  }
+  return row;
+}
+
+export async function listDealKinds(tenantId: string) {
+  return withTenantTransaction(tenantId, (db) => settingsModel.listDealKinds(db));
+}
+
+export async function createDealKind(tenantId: string, input: { nameHe: string; countsAsRaise: boolean }) {
+  return withTenantTransaction(tenantId, (db) => settingsModel.insertDealKind(db, tenantId, input));
+}
+
+export async function updateDealKind(
+  tenantId: string,
+  id: string,
+  input: { nameHe?: string; countsAsRaise?: boolean },
+) {
+  const row = await withTenantTransaction(tenantId, (db) => settingsModel.updateDealKind(db, id, input));
+  if (!row) {
+    throw new DomainError('SETTINGS_NOT_FOUND');
+  }
+  return row;
+}
+
+export async function listVersions(tenantId: string) {
+  return withTenantTransaction(tenantId, (db) => settingsModel.listVersions(db));
+}
+
+export async function getVersion(tenantId: string, versionId: string) {
+  return withTenantTransaction(tenantId, (db) => presentVersion(db, versionId));
+}
+
+export async function openVersion(tenantId: string, validFrom: string) {
+  return withTenantTransaction(tenantId, async (db) => {
+    const current = await agreementsModel.findOpenVersion(db);
+    if (!current) {
+      throw new DomainError('NO_AGREEMENT');
+    }
+    if (validFrom <= current.validFrom) {
+      throw new DomainError('VERSION_CONFLICT');
+    }
+    await agreementsModel.closeVersion(db, current.id, dayBefore(validFrom));
+    const created = await agreementsModel.insertVersion(db, tenantId, {
+      validFrom,
+      validTo: null,
+      vatRate: current.vatRate,
+      hqOverheadRate: current.hqOverheadRate,
+      partnerSplitRate: current.partnerSplitRate,
+      meetingQuota: current.meetingQuota,
+      meetingCost: current.meetingCost,
+      vehicleCredit: current.vehicleCredit,
+    });
+    await agreementsModel.copyRules(db, tenantId, current.id, created.id);
+    await settingsModel.copySettingsVersion(db, current.id, created.id);
+    return presentVersion(db, created.id);
+  });
+}
+
+export async function replaceRate(tenantId: string, versionId: string, ruleId: string, rateValue: string) {
+  return withTenantTransaction(tenantId, async (db) => {
+    await requireEditable(db, versionId);
+    const updated = await settingsModel.updateRateValue(db, ruleId, versionId, rateValue);
+    if (!updated) {
+      throw new DomainError('SETTINGS_NOT_FOUND');
+    }
+    return presentVersion(db, versionId);
+  });
+}
+
+export async function replaceSplit(tenantId: string, versionId: string, rate: string) {
+  return withTenantTransaction(tenantId, async (db) => {
+    await requireEditable(db, versionId);
+    const updated = await settingsModel.updateSplitRate(db, versionId, rate);
+    if (!updated) {
+      throw new DomainError('SETTINGS_NOT_FOUND');
+    }
+    return presentVersion(db, versionId);
+  });
+}
+
+export async function replaceClawback(tenantId: string, versionId: string, input: { withinMonths: number; percent: string }) {
+  return withTenantTransaction(tenantId, async (db) => {
+    await requireEditable(db, versionId);
+    const updated = await settingsModel.updateClawback(db, versionId, input);
+    if (!updated) {
+      throw new DomainError('SETTINGS_NOT_FOUND');
+    }
+    return presentVersion(db, versionId);
+  });
+}
+
+export async function replaceDecision(
+  tenantId: string,
+  versionId: string,
+  input: { key: string; status: 'open' | 'decided'; value: string | null },
+) {
+  return withTenantTransaction(tenantId, async (db) => {
+    await requireEditable(db, versionId);
+    const updated = await settingsModel.updateDecision(db, versionId, input);
+    if (!updated) {
+      throw new DomainError('SETTINGS_NOT_FOUND');
+    }
+    return presentVersion(db, versionId);
+  });
+}
+
+export async function quote(
+  tenantId: string,
+  input: {
+    productId: string;
+    variantId: string | null;
+    institutionId: string;
+    kind: CommissionKind;
+    dealDate: string;
+    baseAgorot: string;
+  },
+) {
+  return withTenantTransaction(tenantId, async (db) => {
+    const institutions = await settingsModel.listInstitutions(db);
+    const institution = institutions.find((item) => item.id === input.institutionId);
+    if (!institution) {
+      throw new DomainError('MANUFACTURER_NOT_FOUND');
+    }
+    const context = await settingsModel.loadQuoteContext(db);
+    const rules: SettingsRateRule[] = context.rates.map((rate) => ({
+      id: rate.id,
+      versionId: rate.versionId,
+      productId: rate.productId,
+      variantId: rate.variantId,
+      institutionTypeId: rate.institutionTypeId,
+      institutionId: rate.institutionId,
+      kind: rate.kind as CommissionKind,
+      rateType: rate.rateType as SettingsRateRule['rateType'],
+      rateValue: rate.rateValue,
+      capShekels: rate.capShekels,
+      calculationBase: rate.calculationBase as SettingsRateRule['calculationBase'],
+      paymentFrequency: rate.paymentFrequency as SettingsRateRule['paymentFrequency'],
+      isException: rate.isException,
+      requiresManualAmount: rate.requiresManualAmount,
+      pendingConfirmation: rate.pendingConfirmation,
+    }));
+    const result = quoteSettings({
+      productId: input.productId,
+      variantId: input.variantId,
+      institutionId: input.institutionId,
+      institutionTypeId: institution.institutionTypeId,
+      kind: input.kind,
+      dealDate: input.dealDate,
+      baseAgorot: BigInt(input.baseAgorot),
+      versions: context.versions.map((version) => ({
+        id: version.id,
+        validFrom: version.validFrom,
+        validTo: version.validTo,
+        vatRate: version.vatRate,
+        hqOverheadRate: version.hqOverheadRate,
+      })),
+      rules,
+      splits: context.splits.map((split) => ({
+        versionId: split.versionId,
+        productId: split.productId,
+        rate: split.rate,
+      })),
+      decisions: context.decisions.flatMap((decision) =>
+        DECISIONS.has(decision.key as DecisionKey)
+          ? [
+              {
+                versionId: decision.versionId,
+                key: decision.key as DecisionKey,
+                status: decision.status === 'decided' ? ('decided' as const) : ('open' as const),
+                value: decision.value,
+              },
+            ]
+          : [],
+      ),
+    });
+    if (result.versionId == null) {
+      throw new DomainError('NO_AGREEMENT');
+    }
+    return {
+      ...result,
+      splitLabel: labels.splitAllProducts,
+      trailingLabel: labels.trailingVatOnly,
+      precedenceLabel: labels.precedenceDecided,
+      sourceLabel: labels.sourceReportingOnly,
+      risksLabel: labels.risksNoRules,
+      splitPercent: formatRatePercent('0.50'),
+    };
+  });
+}

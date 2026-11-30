@@ -17,6 +17,15 @@ const messages: Record<string, { status: number; error: string }> = {
   NOT_ABSORBED: { status: 409, error: 'סטטוס הלימה וסכום קליטה זמינים רק אחרי קליטה' },
   NOTE_REQUIRED: { status: 422, error: 'לפער צריך לכתוב הערה' },
   VERSION_CONFLICT: { status: 409, error: 'תאריך הגרסה החדשה חייב להיות אחרי תחילת הגרסה הפתוחה' },
+  VERSION_LOCKED: { status: 409, error: 'אי אפשר לערוך גרסה שכבר צמודה לעסקה. פתחו גרסה חדשה.' },
+  SETTINGS_NOT_FOUND: { status: 404, error: 'הפריט לא נמצא' },
+  DUPLICATE_CLIENT_NAME: { status: 409, error: 'כבר קיים לקוח עם אותו שם. אפשר למזג בין הלקוחות במקום ליצור כפילות.' },
+  MERGE_SAME_CLIENT: { status: 400, error: 'אי אפשר למזג לקוח עם עצמו' },
+  ALREADY_MERGED: { status: 409, error: 'אחד הלקוחות כבר מוזג ללקוח אחר' },
+  IMPORT_EMPTY: { status: 400, error: 'הקובץ לא מכיל גיליון' },
+  IMPORT_NO_NAME_COLUMN: { status: 400, error: 'בקובץ חסרה עמודה בשם «שם לקוח»' },
+  IMPORT_FILE_TYPE: { status: 400, error: 'אפשר לייבא רק קובץ אקסל מסוג xlsx' },
+  NAME_TOO_SHORT: { status: 400, error: 'השם קצר מדי' },
 };
 
 export function errorMiddleware(error: unknown, _req: Request, res: Response, _next: NextFunction): void {

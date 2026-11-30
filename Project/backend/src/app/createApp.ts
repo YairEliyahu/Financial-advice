@@ -7,6 +7,7 @@ import { clientsRouter } from '../modules/clients/clients.controller.js';
 import { commissionRouter, dealsRouter } from '../modules/deals/deals.controller.js';
 import { dashboardRouter } from '../modules/dashboard/dashboard.controller.js';
 import { manufacturersRouter } from '../modules/manufacturers/manufacturers.controller.js';
+import { settingsRouter } from '../modules/settings/settings.controller.js';
 
 export function createApp() {
   const app = express();
@@ -30,6 +31,7 @@ export function createApp() {
   app.use('/api/dashboard', requireAuth, dashboardRouter);
   app.use('/api/agreements', requireAuth, agreementsRouter);
   app.use('/api/manufacturers', requireAuth, manufacturersRouter);
+  app.use('/api/settings', requireAuth, settingsRouter);
 
   app.use(errorMiddleware);
   return app;

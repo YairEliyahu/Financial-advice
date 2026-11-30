@@ -3,14 +3,16 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
+import { labels } from '../../shared/labels';
 import { api } from '../lib/api';
 import type { SessionUser } from '../lib/types';
 
 const links = [
-  { href: '/dashboard', label: 'דאשבורד' },
-  { href: '/deals', label: 'עסקאות' },
-  { href: '/clients', label: 'לקוחות' },
-  { href: '/agreement', label: 'הסכם' },
+  { href: '/dashboard', label: labels.nav.dashboard },
+  { href: '/deals', label: labels.nav.deals },
+  { href: '/clients', label: labels.nav.clients },
+  { href: '/agreement', label: labels.nav.agreement },
+  { href: '/settings', label: labels.nav.settings },
 ];
 
 export function Shell({ children }: { children: (session: SessionUser) => ReactNode }) {
@@ -105,6 +107,14 @@ function NavIcon({ name }: { name: string }) {
       <svg {...common}>
         <circle cx="12" cy="8" r="3" />
         <path d="M5 19c1.5-3 3.8-4.5 7-4.5S17.5 16 19 19" />
+      </svg>
+    );
+  }
+  if (name === '/settings') {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="3" />
+        <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" />
       </svg>
     );
   }

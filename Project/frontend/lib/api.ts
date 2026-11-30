@@ -29,3 +29,39 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return body as T;
 }
+
+export async function apiForm<T>(path: string, body: FormData): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    method: 'POST',
+    body,
+    credentials: 'include',
+  });
+  const payload = (await response.json().catch(() => ({}))) as { error?: string };
+  if (response.status === 401 && typeof window !== 'undefined' && window.location.pathname !== '/') {
+    window.location.href = '/';
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, payload.error ?? 'הבקשה נכשלה');
+  }
+  return payload as T;
+}
+
+export async function downloadFile(path: string, filename: string): Promise<void> {
+  const response = await fetch(`${API_URL}${path}`, { credentials: 'include' });
+  if (response.status === 401 && typeof window !== 'undefined' && window.location.pathname !== '/') {
+    window.location.href = '/';
+  }
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new ApiError(response.status, payload.error ?? 'הבקשה נכשלה');
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}

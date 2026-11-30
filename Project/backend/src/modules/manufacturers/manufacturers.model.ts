@@ -27,7 +27,10 @@ function mapManufacturer(row: ManufacturerRow): ManufacturerRecord {
 export async function listManufacturers(db: Db): Promise<ManufacturerRecord[]> {
   const rows = await queryRows<ManufacturerRow>(
     db,
-    `SELECT id, name_he, manufacturer_type FROM manufacturers ORDER BY name_he`,
+    `SELECT id, name_he, manufacturer_type
+     FROM manufacturers
+     WHERE manufacturer_type IS NOT NULL
+     ORDER BY name_he`,
   );
   return rows.map(mapManufacturer);
 }
@@ -35,7 +38,9 @@ export async function listManufacturers(db: Db): Promise<ManufacturerRecord[]> {
 export async function findManufacturer(db: Db, id: string): Promise<ManufacturerRecord | null> {
   const rows = await queryRows<ManufacturerRow>(
     db,
-    `SELECT id, name_he, manufacturer_type FROM manufacturers WHERE id = $1`,
+    `SELECT id, name_he, manufacturer_type
+     FROM manufacturers
+     WHERE id = $1 AND manufacturer_type IS NOT NULL`,
     [id],
   );
   const row = rows[0];

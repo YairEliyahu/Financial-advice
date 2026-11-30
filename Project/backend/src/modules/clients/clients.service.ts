@@ -1,96 +1,334 @@
+import { createHash } from 'node:crypto';
+import { labels } from '../../../../shared/labels.ts';
 import { DomainError } from '../../domain/errors.js';
 import { withTenantTransaction } from '../../db/transaction.js';
+import { ageInJerusalem } from './age.js';
 import * as clientsModel from './clients.model.js';
+import { planImport, planRename } from './importPlan.js';
 import { decryptIdNumber, encryptIdNumber, maskIdNumber } from './idNumber.js';
+import { applyClientMerge } from './merge.js';
+import { defaultReviewPatterns, levenshtein, normalizeClientName, reviewName, type ReviewPattern } from './names.js';
+import { buildClientsWorkbook, readClientNameColumn, type ClientExportRow } from './workbook.js';
 
 export interface ClientView {
   id: string;
   fullName: string;
   idNumberMasked: string;
   birthDate: string | null;
+  age: number | null;
   isBasePortfolio: boolean;
   status: string;
+  statusLabel: string;
+  phone: string | null;
+  email: string | null;
+  joinedOn: string | null;
+  sourceId: string | null;
+  sourceLabel: string | null;
+  statusId: string | null;
+  notes: string | null;
+  lastContactOn: string | null;
+  nextContactOn: string | null;
+  needsReview: boolean;
+  reviewReason: string | null;
 }
 
-function present(client: clientsModel.ClientRecord): ClientView {
-  let masked = '••••';
-  try {
-    masked = maskIdNumber(
-      decryptIdNumber({
-        iv: client.idNumberIv,
-        ciphertext: client.idNumberCiphertext,
-        authTag: client.idNumberAuthTag,
-      }),
-    );
-  } catch (error) {
-    console.error('Failed to decrypt an id number', error);
+export interface ClientDetail extends ClientView {
+  dealCount: number;
+  importLineCount: number;
+}
+
+export interface ClientListQuery {
+  q?: string;
+  sourceId?: string;
+  statusId?: string;
+  needsReview?: boolean;
+  sort?: 'name' | 'age' | 'joined';
+}
+
+export interface ImportSummary {
+  totalRows: number;
+  uniqueClients: number;
+  merged: number;
+  skipped: number;
+  needsReview: number;
+  created: number;
+  reused: number;
+  alreadyImported: boolean;
+}
+
+function statusLabel(client: clientsModel.ClientRecord): string {
+  if (client.statusName) return client.statusName;
+  return client.status === 'INACTIVE' ? labels.inactive : labels.active;
+}
+
+function present(client: clientsModel.ClientRecord, now = new Date()): ClientView {
+  let masked: string = labels.clientsPage.noId;
+  if (client.idNumberIv && client.idNumberCiphertext && client.idNumberAuthTag) {
+    try {
+      masked = maskIdNumber(
+        decryptIdNumber({
+          iv: client.idNumberIv,
+          ciphertext: client.idNumberCiphertext,
+          authTag: client.idNumberAuthTag,
+        }),
+      );
+    } catch (error) {
+      console.error('Failed to decrypt an id number', error);
+      masked = '••••';
+    }
   }
   return {
     id: client.id,
     fullName: client.fullName,
     idNumberMasked: masked,
     birthDate: client.birthDate,
+    age: client.birthDate ? ageInJerusalem(client.birthDate, now) : null,
     isBasePortfolio: client.isBasePortfolio,
     status: client.status,
+    statusLabel: statusLabel(client),
+    phone: client.phone,
+    email: client.email,
+    joinedOn: client.joinedOn,
+    sourceId: client.sourceId,
+    sourceLabel: client.sourceName,
+    statusId: client.statusId,
+    notes: client.notes,
+    lastContactOn: client.lastContactOn,
+    nextContactOn: client.nextContactOn,
+    needsReview: client.needsReview,
+    reviewReason: client.reviewReason,
   };
 }
 
-export async function listClients(tenantId: string): Promise<ClientView[]> {
-  const clients = await withTenantTransaction(tenantId, (db) => clientsModel.listClients(db));
-  return clients.map(present);
+function presentDetail(client: clientsModel.ClientRecord, now = new Date()): ClientDetail {
+  return { ...present(client, now), dealCount: client.dealCount, importLineCount: client.importLineCount };
 }
 
-export async function createClient(
-  tenantId: string,
-  input: { fullName: string; idNumber: string; birthDate?: string; isBasePortfolio: boolean },
-): Promise<ClientView> {
-  const encrypted = encryptIdNumber(input.idNumber.trim());
-  const client = await withTenantTransaction(tenantId, (db) =>
-    clientsModel.insertClient(db, tenantId, {
-      fullName: input.fullName.trim(),
-      idNumberIv: encrypted.iv,
-      idNumberCiphertext: encrypted.ciphertext,
-      idNumberAuthTag: encrypted.authTag,
-      birthDate: input.birthDate ?? null,
-      isBasePortfolio: input.isBasePortfolio,
-    }),
-  );
+function toExportRow(client: ClientView): ClientExportRow {
+  return {
+    fullName: client.fullName,
+    age: client.age,
+    birthDate: client.birthDate,
+    phone: client.phone,
+    email: client.email,
+    joinedOn: client.joinedOn,
+    sourceLabel: client.sourceLabel,
+    statusLabel: client.statusLabel,
+    notes: client.notes,
+    needsReview: client.needsReview,
+    reviewReason: client.reviewReason,
+    lastContactOn: client.lastContactOn,
+    nextContactOn: client.nextContactOn,
+  };
+}
+
+function writeFrom(
+  existing: clientsModel.ClientRecord | null,
+  input: Partial<clientsModel.ClientWrite> & { fullName: string; normalizedName: string },
+): clientsModel.ClientWrite {
+  return {
+    fullName: input.fullName,
+    normalizedName: input.normalizedName,
+    idNumberIv: input.idNumberIv !== undefined ? input.idNumberIv : (existing?.idNumberIv ?? null),
+    idNumberCiphertext:
+      input.idNumberCiphertext !== undefined ? input.idNumberCiphertext : (existing?.idNumberCiphertext ?? null),
+    idNumberAuthTag: input.idNumberAuthTag !== undefined ? input.idNumberAuthTag : (existing?.idNumberAuthTag ?? null),
+    birthDate: input.birthDate !== undefined ? input.birthDate : (existing?.birthDate ?? null),
+    isBasePortfolio: input.isBasePortfolio ?? existing?.isBasePortfolio ?? false,
+    status: input.status ?? existing?.status ?? 'ACTIVE',
+    phone: input.phone !== undefined ? input.phone : (existing?.phone ?? null),
+    email: input.email !== undefined ? input.email : (existing?.email ?? null),
+    joinedOn: input.joinedOn !== undefined ? input.joinedOn : (existing?.joinedOn ?? null),
+    sourceId: input.sourceId !== undefined ? input.sourceId : (existing?.sourceId ?? null),
+    statusId: input.statusId !== undefined ? input.statusId : (existing?.statusId ?? null),
+    notes: input.notes !== undefined ? input.notes : (existing?.notes ?? null),
+    lastContactOn: input.lastContactOn !== undefined ? input.lastContactOn : (existing?.lastContactOn ?? null),
+    nextContactOn: input.nextContactOn !== undefined ? input.nextContactOn : (existing?.nextContactOn ?? null),
+    needsReview: input.needsReview ?? existing?.needsReview ?? false,
+    reviewReason: input.reviewReason !== undefined ? input.reviewReason : (existing?.reviewReason ?? null),
+  };
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object' && error != null && 'code' in error && error.code === '23505';
+}
+
+async function patternsFor(db: Parameters<typeof clientsModel.listReviewPatterns>[0]): Promise<ReviewPattern[]> {
+  const stored = await clientsModel.listReviewPatterns(db);
+  return stored.length > 0 ? stored : defaultReviewPatterns;
+}
+
+export async function listClients(tenantId: string, filter: ClientListQuery = {}): Promise<ClientView[]> {
+  const clients = await withTenantTransaction(tenantId, (db) => clientsModel.listClients(db, filter));
+  return clients.map((client) => present(client));
+}
+
+export async function getClient(tenantId: string, clientId: string): Promise<ClientDetail> {
+  const client = await withTenantTransaction(tenantId, (db) => clientsModel.findClient(db, clientId));
+  if (!client || client.mergedIntoClientId) {
+    throw new DomainError('CLIENT_NOT_FOUND');
+  }
+  return presentDetail(client);
+}
+
+export interface ClientInput {
+  fullName: string;
+  idNumber?: string;
+  birthDate?: string | null;
+  isBasePortfolio?: boolean;
+  status?: 'ACTIVE' | 'INACTIVE';
+  phone?: string | null;
+  email?: string | null;
+  joinedOn?: string | null;
+  sourceId?: string | null;
+  statusId?: string | null;
+  notes?: string | null;
+  lastContactOn?: string | null;
+  nextContactOn?: string | null;
+  needsReview?: boolean;
+}
+
+export async function createClient(tenantId: string, input: ClientInput): Promise<ClientView> {
+  const normalizedName = normalizeClientName(input.fullName);
+  if (normalizedName.length < 2) {
+    throw new DomainError('NAME_TOO_SHORT');
+  }
+  const encrypted = input.idNumber && input.idNumber.trim() !== '' ? encryptIdNumber(input.idNumber.trim()) : null;
+  const client = await withTenantTransaction(tenantId, async (db) => {
+    const patterns = await patternsFor(db);
+    const existing = await clientsModel.listActiveNames(db);
+    if (existing.some((row) => row.normalizedName === normalizedName)) {
+      throw new DomainError('DUPLICATE_CLIENT_NAME');
+    }
+    const peers = existing.map((row) => row.normalizedName);
+    const review = reviewName(normalizedName, peers, patterns);
+    for (const row of existing) {
+      if (levenshtein(row.normalizedName, normalizedName) !== 1) continue;
+      const partner = reviewName(
+        row.normalizedName,
+        [...peers.filter((name) => name !== row.normalizedName), normalizedName],
+        patterns,
+      );
+      await clientsModel.setReview(db, row.id, partner);
+    }
+    let status = input.status ?? 'ACTIVE';
+    let statusId = input.statusId ?? null;
+    if (statusId) {
+      const match = await clientsModel.findStatusById(db, statusId);
+      if (!match) throw new DomainError('SETTINGS_NOT_FOUND');
+      if (match.legacyKey === 'ACTIVE' || match.legacyKey === 'INACTIVE') status = match.legacyKey;
+    } else {
+      const match = await clientsModel.findStatusByLegacy(db, status);
+      statusId = match?.id ?? null;
+    }
+    return clientsModel.insertClient(
+      db,
+      tenantId,
+      writeFrom(null, {
+        fullName: normalizedName,
+        normalizedName,
+        idNumberIv: encrypted?.iv ?? null,
+        idNumberCiphertext: encrypted?.ciphertext ?? null,
+        idNumberAuthTag: encrypted?.authTag ?? null,
+        birthDate: input.birthDate ?? null,
+        isBasePortfolio: input.isBasePortfolio ?? false,
+        status,
+        phone: input.phone ?? null,
+        email: input.email ?? null,
+        joinedOn: input.joinedOn ?? null,
+        sourceId: input.sourceId ?? null,
+        statusId,
+        notes: input.notes ?? null,
+        lastContactOn: input.lastContactOn ?? null,
+        nextContactOn: input.nextContactOn ?? null,
+        needsReview: input.needsReview ?? review.needsReview,
+        reviewReason: review.reviewReason,
+      }),
+    );
+  });
   return present(client);
 }
 
 export async function updateClient(
   tenantId: string,
   clientId: string,
-  input: {
-    fullName?: string;
-    idNumber?: string;
-    birthDate?: string | null;
-    isBasePortfolio?: boolean;
-    status?: 'ACTIVE' | 'INACTIVE';
-  },
+  input: Partial<ClientInput>,
 ): Promise<ClientView> {
   return withTenantTransaction(tenantId, async (db) => {
     const existing = await clientsModel.findClient(db, clientId);
-    if (!existing) {
+    if (!existing || existing.mergedIntoClientId) {
       throw new DomainError('CLIENT_NOT_FOUND');
     }
-    const nextId =
-      input.idNumber != null && input.idNumber.trim() !== ''
-        ? encryptIdNumber(input.idNumber.trim())
-        : {
-            iv: existing.idNumberIv,
-            ciphertext: existing.idNumberCiphertext,
-            authTag: existing.idNumberAuthTag,
-          };
-    const client = await clientsModel.updateClient(db, clientId, {
-      fullName: input.fullName?.trim() ?? existing.fullName,
-      idNumberIv: nextId.iv,
-      idNumberCiphertext: nextId.ciphertext,
-      idNumberAuthTag: nextId.authTag,
-      birthDate: input.birthDate !== undefined ? input.birthDate : existing.birthDate,
-      isBasePortfolio: input.isBasePortfolio ?? existing.isBasePortfolio,
-      status: input.status ?? existing.status,
-    });
+    const patterns = await patternsFor(db);
+    const active = await clientsModel.listActiveNames(db);
+    let fullName = existing.fullName;
+    let normalizedName = existing.normalizedName;
+    let needsReview = existing.needsReview;
+    let reviewReason = existing.reviewReason;
+    if (input.fullName != null) {
+      const updates = planRename({
+        clientId,
+        nextRawName: input.fullName,
+        clients: active,
+        patterns,
+      });
+      for (const update of updates) {
+        if (update.id === clientId) {
+          fullName = update.fullName ?? fullName;
+          normalizedName = update.normalizedName;
+          needsReview = update.needsReview;
+          reviewReason = update.reviewReason;
+        } else {
+          await clientsModel.setReview(db, update.id, {
+            needsReview: update.needsReview,
+            reviewReason: update.reviewReason,
+          });
+        }
+      }
+    }
+    if (input.needsReview === false) {
+      needsReview = false;
+      reviewReason = null;
+    }
+    let status = input.status ?? existing.status;
+    let statusId = input.statusId !== undefined ? input.statusId : existing.statusId;
+    if (input.statusId) {
+      const match = await clientsModel.findStatusById(db, input.statusId);
+      if (!match) throw new DomainError('SETTINGS_NOT_FOUND');
+      if (match.legacyKey === 'ACTIVE' || match.legacyKey === 'INACTIVE') status = match.legacyKey;
+    } else if (input.status && input.statusId === undefined) {
+      const match = await clientsModel.findStatusByLegacy(db, input.status);
+      statusId = match?.id ?? existing.statusId;
+    }
+    const encrypted = input.idNumber && input.idNumber.trim() !== '' ? encryptIdNumber(input.idNumber.trim()) : null;
+    const client = await clientsModel.updateClient(
+      db,
+      clientId,
+      writeFrom(existing, {
+        fullName,
+        normalizedName,
+        ...(encrypted
+          ? {
+              idNumberIv: encrypted.iv,
+              idNumberCiphertext: encrypted.ciphertext,
+              idNumberAuthTag: encrypted.authTag,
+            }
+          : {}),
+        ...(input.birthDate !== undefined ? { birthDate: input.birthDate } : {}),
+        ...(input.isBasePortfolio != null ? { isBasePortfolio: input.isBasePortfolio } : {}),
+        status,
+        ...(input.phone !== undefined ? { phone: input.phone } : {}),
+        ...(input.email !== undefined ? { email: input.email } : {}),
+        ...(input.joinedOn !== undefined ? { joinedOn: input.joinedOn } : {}),
+        ...(input.sourceId !== undefined ? { sourceId: input.sourceId } : {}),
+        statusId,
+        ...(input.notes !== undefined ? { notes: input.notes } : {}),
+        ...(input.lastContactOn !== undefined ? { lastContactOn: input.lastContactOn } : {}),
+        ...(input.nextContactOn !== undefined ? { nextContactOn: input.nextContactOn } : {}),
+        needsReview,
+        reviewReason,
+      }),
+    );
     return present(client);
   });
 }
@@ -101,4 +339,141 @@ export async function requireClient(tenantId: string, clientId: string): Promise
     throw new DomainError('CLIENT_NOT_FOUND');
   }
   return client;
+}
+
+function summaryOf(plan: ReturnType<typeof planImport>): ImportSummary {
+  return {
+    totalRows: plan.totalRows,
+    uniqueClients: plan.uniqueClients,
+    merged: plan.merged,
+    skipped: plan.skipped,
+    needsReview: plan.needsReview,
+    created: plan.created,
+    reused: plan.reused,
+    alreadyImported: plan.alreadyImported,
+  };
+}
+
+export async function importClientWorkbook(
+  tenantId: string,
+  buffer: Buffer,
+  fileName: string,
+): Promise<ImportSummary> {
+  const contentHash = createHash('sha256').update(buffer).digest('hex');
+  const rows = await readClientNameColumn(buffer);
+  return withTenantTransaction(tenantId, async (db) => {
+    const patterns = await patternsFor(db);
+    const existing = await clientsModel.listActiveNames(db);
+    const knownHashes = await clientsModel.listBatchHashes(db);
+    const plan = planImport({ rows, patterns, existing, contentHash, knownHashes });
+    if (plan.alreadyImported) {
+      return summaryOf(plan);
+    }
+    const activeStatus = await clientsModel.findStatusByLegacy(db, 'ACTIVE');
+    const batchId = await clientsModel.insertBatch(db, tenantId, {
+      contentHash,
+      fileName,
+      totalRows: plan.totalRows,
+      uniqueClients: plan.uniqueClients,
+      merged: plan.merged,
+      skipped: plan.skipped,
+      needsReview: plan.needsReview,
+      created: plan.created,
+      reused: plan.reused,
+    });
+    const ids = new Map<string, string>();
+    for (const planned of plan.clients) {
+      let clientId = planned.existingId;
+      if (!clientId) {
+        try {
+          const created = await clientsModel.insertClient(
+            db,
+            tenantId,
+            writeFrom(null, {
+              fullName: planned.displayName,
+              normalizedName: planned.normalizedName,
+              idNumberIv: null,
+              idNumberCiphertext: null,
+              idNumberAuthTag: null,
+              birthDate: null,
+              isBasePortfolio: false,
+              status: 'ACTIVE',
+              phone: null,
+              email: null,
+              joinedOn: null,
+              sourceId: null,
+              statusId: activeStatus?.id ?? null,
+              notes: null,
+              lastContactOn: null,
+              nextContactOn: null,
+              needsReview: planned.needsReview,
+              reviewReason: planned.reviewReason,
+            }),
+          );
+          clientId = created.id;
+        } catch (error) {
+          if (!isUniqueViolation(error)) throw error;
+          const found = await clientsModel.findByNormalizedName(db, planned.normalizedName);
+          if (!found) throw error;
+          clientId = found.id;
+        }
+      } else if (planned.needsReview) {
+        await clientsModel.setReview(db, clientId, {
+          needsReview: true,
+          reviewReason: planned.reviewReason,
+        });
+      }
+      ids.set(planned.normalizedName, clientId);
+    }
+    for (const update of plan.existingReviewUpdates) {
+      await clientsModel.setReview(db, update.id, update);
+    }
+    for (const line of plan.lines) {
+      const clientId = ids.get(line.normalizedName);
+      if (!clientId) continue;
+      await clientsModel.insertImportLine(db, tenantId, {
+        batchId,
+        lineNumber: line.lineNumber,
+        rawName: line.rawName,
+        normalizedName: line.normalizedName,
+        clientId,
+      });
+    }
+    return summaryOf(plan);
+  });
+}
+
+export async function mergeClients(tenantId: string, survivorId: string, absorbId: string): Promise<ClientDetail> {
+  return withTenantTransaction(tenantId, async (db) => {
+    const survivor = await clientsModel.findClient(db, survivorId);
+    const absorb = await clientsModel.findClient(db, absorbId);
+    applyClientMerge(
+      {
+        clients: [survivor, absorb]
+          .filter((client): client is clientsModel.ClientRecord => client != null)
+          .map((client) => ({
+            id: client.id,
+            tenantId,
+            fullName: client.fullName,
+            mergedIntoClientId: client.mergedIntoClientId,
+          })),
+        lines: [],
+        deals: [],
+      },
+      tenantId,
+      survivorId,
+      absorbId,
+    );
+    await clientsModel.mergeClientsSql(db, survivorId, absorbId);
+    const updated = await clientsModel.findClient(db, survivorId);
+    if (!updated) {
+      throw new DomainError('CLIENT_NOT_FOUND');
+    }
+    return presentDetail(updated);
+  });
+}
+
+export async function exportClients(tenantId: string, filter: ClientListQuery = {}): Promise<Buffer> {
+  const clients = await listClients(tenantId, filter);
+  return buildClientsWorkbook(clients.map(toExportRow));
 }
