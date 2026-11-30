@@ -31,6 +31,35 @@ export function formatDate(value: string | null | undefined): string {
   return `${pick('day')}/${pick('month')}/${pick('year')}`;
 }
 
+export function jerusalemToday(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jerusalem',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+export function toIsoDate(value: string): string | null {
+  const trimmed = value.trim();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  const israeli = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(trimmed);
+  if (!iso && !israeli) {
+    return null;
+  }
+  const year = Number(iso?.[1] ?? israeli?.[3]);
+  const month = Number(iso?.[2] ?? israeli?.[2]);
+  const day = Number(iso?.[3] ?? israeli?.[1]);
+  if (month < 1 || month > 12 || day < 1 || year < 1900 || year > 2200) {
+    return null;
+  }
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) {
+    return null;
+  }
+  return probe.toISOString().slice(0, 10);
+}
+
 export function previousIsoDate(value: string): string {
   const cursor = new Date(`${value.slice(0, 10)}T00:00:00Z`);
   cursor.setUTCDate(cursor.getUTCDate() - 1);

@@ -5,20 +5,30 @@ import { listProducts, PRODUCT_TYPES } from '../commission/catalog.js';
 import * as dealsService from './deals.service.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const money = z.number().finite().nonnegative();
+const money = z.union([z.number().finite().nonnegative(), z.string().regex(/^\d+(\.\d{1,2})?$/)]);
+const agorot = z.union([z.number().int().nonnegative(), z.string().regex(/^\d+$/)]);
 
-const previewSchema = z.object({
+const previewObject = z.object({
   manufacturerId: z.string().uuid(),
-  productType: z.enum(PRODUCT_TYPES),
+  productType: z.enum(PRODUCT_TYPES).optional(),
+  productId: z.string().uuid().optional(),
+  variantId: z.string().uuid().nullable().optional(),
+  dealKindId: z.string().uuid().optional(),
+  assetId: z.string().uuid().nullable().optional(),
   dealDate: dateSchema,
   expectedAmount: money,
   calculationBaseAmount: money.optional(),
   manualAmount: money.optional(),
+  clientId: z.string().uuid().optional(),
 });
 
-const createSchema = previewSchema.extend({
-  clientId: z.string().uuid(),
+const previewSchema = previewObject.refine((value) => value.productId != null || value.productType != null, {
+  message: 'product',
 });
+
+const createSchema = previewObject
+  .extend({ clientId: z.string().uuid() })
+  .refine((value) => value.productId != null || value.productType != null, { message: 'product' });
 
 const absorbSchema = z.object({
   actualAmount: money,
@@ -36,6 +46,10 @@ const patchSchema = z
     clientId: z.string().uuid().optional(),
     manufacturerId: z.string().uuid().optional(),
     productType: z.enum(PRODUCT_TYPES).optional(),
+    productId: z.string().uuid().optional(),
+    variantId: z.string().uuid().nullable().optional(),
+    dealKindId: z.string().uuid().optional(),
+    assetId: z.string().uuid().nullable().optional(),
     dealDate: dateSchema.optional(),
     expectedAmount: money.optional(),
     calculationBaseAmount: money.nullable().optional(),
@@ -46,9 +60,17 @@ const patchSchema = z
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'empty' });
 
+const receiptSchema = z.object({ receivedAgorot: agorot });
+const clientLeftSchema = z.object({ leftOn: dateSchema });
+
 function quoteFrom(data: z.infer<typeof previewSchema>): dealsService.QuoteRequest {
   return {
-    productType: data.productType,
+    ...(data.productType != null ? { productType: data.productType } : {}),
+    ...(data.productId != null ? { productId: data.productId } : {}),
+    ...(data.variantId !== undefined ? { variantId: data.variantId } : {}),
+    ...(data.dealKindId != null ? { dealKindId: data.dealKindId } : {}),
+    ...(data.assetId !== undefined ? { assetId: data.assetId } : {}),
+    ...(data.clientId != null ? { clientId: data.clientId } : {}),
     manufacturerId: data.manufacturerId,
     dealDate: data.dealDate,
     aumAmount: data.expectedAmount,
@@ -112,6 +134,10 @@ dealsRouter.patch(
       ...(data.clientId != null ? { clientId: data.clientId } : {}),
       ...(data.manufacturerId != null ? { manufacturerId: data.manufacturerId } : {}),
       ...(data.productType != null ? { productType: data.productType } : {}),
+      ...(data.productId != null ? { productId: data.productId } : {}),
+      ...(data.variantId !== undefined ? { variantId: data.variantId } : {}),
+      ...(data.dealKindId != null ? { dealKindId: data.dealKindId } : {}),
+      ...(data.assetId !== undefined ? { assetId: data.assetId } : {}),
       ...(data.dealDate != null ? { dealDate: data.dealDate } : {}),
       ...(data.expectedAmount != null ? { expectedAmount: data.expectedAmount } : {}),
       ...(data.calculationBaseAmount !== undefined ? { calculationBaseAmount: data.calculationBaseAmount } : {}),
@@ -146,6 +172,45 @@ dealsRouter.post(
       ...(parsed.data.manualAmount != null ? { manualAmount: parsed.data.manualAmount } : {}),
     });
     res.json({ deal });
+  }),
+);
+
+dealsRouter.patch(
+  '/:id/receipt',
+  asyncHandler(async (req, res) => {
+    const auth = req.auth;
+    if (!auth) {
+      res.status(401).json({ error: 'נדרשת התחברות' });
+      return;
+    }
+    const id = z.string().uuid().safeParse(req.params.id);
+    const parsed = receiptSchema.safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: 'סכום ההתקבלות לא תקין' });
+      return;
+    }
+    const received = typeof parsed.data.receivedAgorot === 'number' ? String(parsed.data.receivedAgorot) : parsed.data.receivedAgorot;
+    const deal = await dealsService.recordReceipt(auth.tenantId, id.data, received);
+    res.json({ deal });
+  }),
+);
+
+dealsRouter.post(
+  '/:id/client-left',
+  asyncHandler(async (req, res) => {
+    const auth = req.auth;
+    if (!auth) {
+      res.status(401).json({ error: 'נדרשת התחברות' });
+      return;
+    }
+    const id = z.string().uuid().safeParse(req.params.id);
+    const parsed = clientLeftSchema.safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: 'תאריך העזיבה לא תקין' });
+      return;
+    }
+    const result = await dealsService.clientLeft(auth.tenantId, id.data, parsed.data.leftOn);
+    res.json(result);
   }),
 );
 

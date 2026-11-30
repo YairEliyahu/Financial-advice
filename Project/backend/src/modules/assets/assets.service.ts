@@ -1,8 +1,9 @@
+import { externalTotalExplanation, managedTotalExplanation } from '../../../../shared/explanations.ts';
 import { labels } from '../../../../shared/labels.ts';
 import { DomainError } from '../../domain/errors.js';
 import { withTenantTransaction } from '../../db/transaction.js';
 import { jerusalemToday } from '../dashboard/dates.js';
-import { formatAgorot } from '../commission/money.js';
+import { formatAgorot, formatAgorotWords } from '../commission/money.js';
 import * as assetsModel from './assets.model.js';
 import {
   appendReading,
@@ -58,8 +59,10 @@ export interface AssetListView {
   totals: {
     managedAgorot: number;
     managedLabel: string;
+    managedExplanation: string;
     externalAgorot: number;
     externalLabel: string;
+    externalExplanation: string;
   };
 }
 
@@ -229,6 +232,8 @@ export async function listClientAssets(tenantId: string, clientId: string, asOf?
         managedLabel: moneyLabel(totals.managedAgorot) ?? '₪0.00',
         externalAgorot: totals.externalAgorot,
         externalLabel: moneyLabel(totals.externalAgorot) ?? '₪0.00',
+        managedExplanation: managedTotalExplanation(formatAgorotWords(BigInt(totals.managedAgorot))),
+        externalExplanation: externalTotalExplanation(formatAgorotWords(BigInt(totals.externalAgorot))),
       },
     };
   });

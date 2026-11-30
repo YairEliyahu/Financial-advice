@@ -1,6 +1,15 @@
+import {
+  aumExplanation,
+  averageScopeExplanation,
+  goalExplanation,
+  ongoingSumExplanation,
+  scopeNetSumExplanation,
+  totalRewardExplanation,
+} from '../../../../shared/explanations.ts';
 import { queryRows, withTenantTransaction } from '../../db/transaction.js';
 import { roundMoney } from '../commission/commission.rules.js';
 import { PRODUCT_LABELS } from '../commission/catalog.js';
+import { formatAgorotWords, jsonMoneyToAgorot } from '../commission/money.js';
 import * as agreementsModel from '../agreements/agreements.model.js';
 import * as dealsModel from '../deals/deals.model.js';
 import { hebrewMonthLabel, monthBounds, rangeBounds, rangeLabel, yearBounds, type DashboardRange } from './dates.js';
@@ -260,6 +269,9 @@ export async function dashboard(tenantId: string, year: number, month: number, r
 
     const clientCount = Number(clientRows[0]?.count ?? 0);
     const monthRewards = rewardsFor(deals, monthRange.start, monthRange.end);
+    const rewards = rewardsFor(deals, selected.start, selected.end);
+    const shekels = (value: number) => formatAgorotWords(jsonMoneyToAgorot(value));
+    const goalStats = range === 'month' ? monthRecruitment : range === 'year' ? yearRecruitment : rangeRecruitment;
 
     return {
       month: `${year}-${String(month).padStart(2, '0')}`,
@@ -275,7 +287,7 @@ export async function dashboard(tenantId: string, year: number, month: number, r
       activity,
       aum: { total: aumTotal, base, partnership },
       monthRewards,
-      rewards: rewardsFor(deals, selected.start, selected.end),
+      rewards,
       targets: {
         month: { target: targets.monthlyRecruitmentTarget, ...monthRecruitment, ...completion(monthRecruitment.actual, targets.monthlyRecruitmentTarget) },
         year: { target: targets.annualRecruitmentTarget, ...yearRecruitment, ...completion(yearRecruitment.actual, targets.annualRecruitmentTarget) },
@@ -291,6 +303,26 @@ export async function dashboard(tenantId: string, year: number, month: number, r
       trend,
       manufacturers,
       recentDeals,
+      explanations: {
+        aum: aumExplanation({ total: shekels(aumTotal), base: shekels(base), partnership: shekels(partnership) }),
+        scopeNet: scopeNetSumExplanation(shekels(rewards.scopeNet), rangeLabel(range, year, month)),
+        ongoingMonthly: ongoingSumExplanation({
+          monthly: shekels(rewards.ongoingMonthlyNet),
+          annual: shekels(rewards.annualPaceNet),
+          period: rangeLabel(range, year, month),
+        }),
+        totalNet: totalRewardExplanation({
+          scope: shekels(rewards.scopeNet),
+          monthly: shekels(rewards.ongoingMonthlyNet),
+          total: shekels(rewards.totalNet),
+        }),
+        goal: goalExplanation({
+          actual: shekels(goalStats.actual),
+          target: shekels(rangeTarget),
+          defined: rangeTarget > 0,
+        }),
+        averageGross: averageScopeExplanation(shekels(monthRecruitment.averageGrossScope), monthRecruitment.dealCount),
+      },
     };
   });
 }

@@ -1,0 +1,109 @@
+import { defineConfig, devices } from '@playwright/test';
+import path from 'node:path';
+
+const here = process.cwd();
+const e2eDatabaseUrl = process.env.E2E_DATABASE_URL?.trim();
+if (!e2eDatabaseUrl) {
+  throw new Error('Set E2E_DATABASE_URL to a dedicated test database before running Playwright. It must not be the dev database.');
+}
+
+const frontendOrigin = 'http://127.0.0.1:3100';
+const apiOrigin = 'http://127.0.0.1:4100';
+const storageState = path.join(here, 'e2e/.auth/state.json');
+const testEncryptionKey = 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=';
+
+function childEnv(port: string, extra: Record<string, string>): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined || key === 'DATABASE_URL' || key === 'PORT') continue;
+    env[key] = value;
+  }
+  return {
+    ...env,
+    ...extra,
+    PORT: port,
+    DATABASE_URL: e2eDatabaseUrl!,
+    ID_ENCRYPTION_KEY: testEncryptionKey,
+  };
+}
+
+const desktopUse = {
+  ...devices['Desktop Chrome'],
+  viewport: { width: 1440, height: 900 },
+  locale: 'he-IL',
+  timezoneId: 'Asia/Jerusalem',
+  storageState,
+  baseURL: frontendOrigin,
+};
+
+const iphoneUse = {
+  ...devices['iPhone 13'],
+  locale: 'he-IL',
+  timezoneId: 'Asia/Jerusalem',
+  storageState,
+  baseURL: frontendOrigin,
+};
+
+export default defineConfig({
+  testDir: './e2e',
+  testMatch: /.*\.spec\.ts/,
+  globalSetup: './e2e/global-setup.ts',
+  fullyParallel: false,
+  workers: 1,
+  forbidOnly: !!process.env.CI,
+  retries: 0,
+  timeout: 90_000,
+  expect: { timeout: 15_000 },
+  outputDir: 'test-results',
+  reporter: [
+    ['list'],
+    ['html', { open: 'never', outputFolder: 'playwright-report' }],
+  ],
+  use: {
+    baseURL: frontendOrigin,
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+    video: 'off',
+    locale: 'he-IL',
+    timezoneId: 'Asia/Jerusalem',
+    reducedMotion: 'reduce',
+  },
+  projects: [
+    {
+      name: 'desktop',
+      use: desktopUse,
+    },
+    {
+      name: 'iphone',
+      dependencies: ['desktop'],
+      use: iphoneUse,
+    },
+  ],
+  webServer: [
+    {
+      command: 'npm run start',
+      cwd: path.join(here, '../backend'),
+      url: `${apiOrigin}/health`,
+      timeout: 180_000,
+      reuseExistingServer: false,
+      env: childEnv('4100', {
+        HOST: '127.0.0.1',
+        FRONTEND_ORIGIN: frontendOrigin,
+        COOKIE_SECURE: 'false',
+        COOKIE_SAMESITE: 'lax',
+      }),
+    },
+    {
+      command: 'npx next dev --hostname 127.0.0.1 --port 3100',
+      cwd: here,
+      url: frontendOrigin,
+      timeout: 180_000,
+      reuseExistingServer: false,
+      env: childEnv('3100', {
+        NEXT_PUBLIC_API_URL: apiOrigin,
+        BACKEND_API_URL: apiOrigin,
+        PLAYWRIGHT: '1',
+      }),
+    },
+  ],
+});

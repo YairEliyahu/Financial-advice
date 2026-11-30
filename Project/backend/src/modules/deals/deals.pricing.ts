@@ -1,0 +1,223 @@
+import { DomainError } from '../../domain/errors.js';
+import { queryRows, type Db } from '../../db/transaction.js';
+import { isProductType, type CalculationBase, type ProductType } from '../commission/catalog.js';
+import { agorotToNumeric, jsonMoneyToAgorot, shekelsToAgorot } from '../commission/money.js';
+import type { CommissionKind, DecisionKey } from '../../../../shared/labels.ts';
+import type { SettingsRateRule } from '../commission/settings.resolver.js';
+import * as settingsModel from '../settings/settings.model.js';
+import { buildDealQuote, snapshotFrom, type CalculationSnapshot, type DealQuote } from './deals.quote.js';
+
+const DEFAULT_LEGACY: Record<string, ProductType> = {
+  'גמל והשתלמות': 'STUDY_FUND',
+  'גמל להשקעה': 'INVESTMENT_PROVIDENT_ONGOING',
+  'חיסכון': 'SAVINGS',
+  'סיכונים': 'RISK',
+  'פנסיה': 'PENSION_TRANSFER',
+  'ניהול תיקים': 'PORTFOLIO_MANAGEMENT',
+};
+
+const VARIANT_LEGACY: Record<string, Record<string, ProductType>> = {
+  פנסיה: { 'ניוד צבירה': 'PENSION_TRANSFER', 'הפקדות שוטפות': 'PENSION_ONGOING' },
+  חיסכון: { 'הפקדות שוטפות': 'SAVINGS_ONGOING' },
+  'גמל להשקעה': { 'הפקדות שוטפות': 'INVESTMENT_PROVIDENT_ONGOING' },
+  'ניהול תיקים': { 'קרן גידור בנאמנות': 'HEDGE_TRUST' },
+};
+
+export interface PricingInput {
+  productId?: string;
+  productType?: string;
+  variantId?: string | null;
+  dealKindId?: string;
+  assetId?: string | null;
+  manufacturerId: string;
+  clientId?: string;
+  dealDate: string;
+  aumAmount: string | number;
+  calculationBaseAmount?: string | number | null;
+  manualAmount?: string | number | null;
+}
+
+export interface PricedDeal {
+  quote: DealQuote;
+  snapshot: CalculationSnapshot;
+  productId: string;
+  variantId: string | null;
+  dealKindId: string;
+  assetId: string | null;
+  productType: ProductType;
+  aumText: string;
+  baseText: string | null;
+  manualText: string | null;
+  calculationBase: CalculationBase;
+}
+
+function toAgorot(value: string | number): bigint {
+  return typeof value === 'number' ? jsonMoneyToAgorot(value) : shekelsToAgorot(value);
+}
+
+function optionalAgorot(value: string | number | null | undefined): bigint | null {
+  if (value == null || value === '') return null;
+  return toAgorot(value);
+}
+
+function legacyProductType(productName: string, variantName: string | null): ProductType {
+  const fromVariant = variantName ? VARIANT_LEGACY[productName]?.[variantName] : undefined;
+  const code = fromVariant ?? DEFAULT_LEGACY[productName];
+  if (!code || !isProductType(code)) {
+    throw new DomainError('PRODUCT_NOT_FOUND');
+  }
+  return code;
+}
+
+function legacyBase(value: DealQuote['calculationBase']): CalculationBase {
+  if (value === 'annual_deposits') return 'ANNUAL_DEPOSITS';
+  if (value === 'premium') return 'PREMIUM';
+  return 'AUM';
+}
+
+export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal> {
+  const [products, variants, institutions, kinds, context, legacyCodes] = await Promise.all([
+    settingsModel.listProducts(db),
+    settingsModel.listVariants(db),
+    settingsModel.listInstitutions(db),
+    settingsModel.listDealKinds(db),
+    settingsModel.loadQuoteContext(db),
+    queryRows<{ product_id: string; legacy_code: string }>(
+      db,
+      `SELECT product_id, legacy_code FROM product_legacy_codes`,
+    ),
+  ]);
+
+  let product = input.productId ? products.find((item) => item.id === input.productId) : undefined;
+  let variant = input.variantId ? variants.find((item) => item.id === input.variantId) : null;
+  if (!product && input.productType) {
+    const code = legacyCodes.find((item) => item.legacy_code === input.productType);
+    product = products.find((item) => item.id === code?.product_id);
+    if (!variant && code) {
+      const variantName = Object.values(VARIANT_LEGACY)
+        .flatMap((entry) => Object.entries(entry))
+        .find(([, legacy]) => legacy === input.productType)?.[0];
+      if (variantName) {
+        variant = variants.find((item) => item.productId === product?.id && item.nameHe === variantName) ?? null;
+      }
+    }
+  }
+  if (!product || !product.active) {
+    throw new DomainError(product ? 'PRODUCT_INACTIVE' : 'PRODUCT_NOT_FOUND');
+  }
+  if (variant && variant.productId !== product.id) {
+    throw new DomainError('VARIANT_MISMATCH');
+  }
+  const institution = institutions.find((item) => item.id === input.manufacturerId);
+  if (!institution) {
+    throw new DomainError('MANUFACTURER_NOT_FOUND');
+  }
+  const kind =
+    (input.dealKindId ? kinds.find((item) => item.id === input.dealKindId) : undefined) ??
+    kinds.find((item) => item.nameHe === 'כסף חדש') ??
+    kinds[0];
+  if (!kind) {
+    throw new DomainError('SETTINGS_NOT_FOUND');
+  }
+  if (input.assetId && input.clientId) {
+    const assets = await queryRows<{ id: string }>(
+      db,
+      `SELECT id FROM client_assets WHERE id = $1 AND client_id = $2`,
+      [input.assetId, input.clientId],
+    );
+    if (!assets[0]) throw new DomainError('ASSET_NOT_FOUND');
+  }
+
+  const rules: SettingsRateRule[] = context.rates.map((rate) => ({
+    id: rate.id,
+    versionId: rate.versionId,
+    productId: rate.productId,
+    variantId: rate.variantId,
+    institutionTypeId: rate.institutionTypeId,
+    institutionId: rate.institutionId,
+    kind: rate.kind as CommissionKind,
+    rateType: rate.rateType as SettingsRateRule['rateType'],
+    rateValue: rate.rateValue,
+    capShekels: rate.capShekels,
+    calculationBase: rate.calculationBase as SettingsRateRule['calculationBase'],
+    paymentFrequency: rate.paymentFrequency as SettingsRateRule['paymentFrequency'],
+    isException: rate.isException,
+    requiresManualAmount: rate.requiresManualAmount,
+    pendingConfirmation: rate.pendingConfirmation,
+  }));
+  const decisions = context.decisions.flatMap((decision) => {
+    const key = decision.key as DecisionKey;
+    if (
+      key !== 'scope_precedence' &&
+      key !== 'success_fee_base' &&
+      key !== 'annual_payment_month' &&
+      key !== 'phoenix_entity' &&
+      key !== 'migdal_entity' &&
+      key !== 'clawback_base'
+    ) {
+      return [];
+    }
+    return [
+      {
+        versionId: decision.versionId,
+        key,
+        status: decision.status === 'decided' ? ('decided' as const) : ('open' as const),
+        value: decision.value,
+      },
+    ];
+  });
+
+  const aum = toAgorot(input.aumAmount);
+  const quote = buildDealQuote({
+    productId: product.id,
+    productName: product.nameHe,
+    variantId: variant?.id ?? null,
+    institutionId: institution.id,
+    institutionTypeId: institution.institutionTypeId,
+    dealDate: input.dealDate,
+    aumAgorot: aum,
+    separateBaseAgorot: optionalAgorot(input.calculationBaseAmount),
+    manualGrossAgorot: optionalAgorot(input.manualAmount),
+    countsAsRaise: kind.countsAsRaise,
+    dealKindId: kind.id,
+    versions: context.versions.map((version) => ({
+      id: version.id,
+      validFrom: version.validFrom,
+      validTo: version.validTo,
+      vatRate: version.vatRate,
+      hqOverheadRate: version.hqOverheadRate,
+    })),
+    rules,
+    splits: context.splits.map((split) => ({
+      versionId: split.versionId,
+      productId: split.productId,
+      rate: split.rate,
+    })),
+    decisions,
+  });
+  if (quote.versionId == null) {
+    throw new DomainError('NO_AGREEMENT');
+  }
+  const chosen = context.versions.find((version) => version.id === quote.versionId);
+  const specificSplit = context.splits.find((split) => split.versionId === quote.versionId && split.productId === product.id);
+  const generalSplit = context.splits.find((split) => split.versionId === quote.versionId && split.productId == null);
+  return {
+    quote,
+    snapshot: snapshotFrom(quote, product.id, variant?.id ?? null, chosen?.validFrom ?? null, chosen
+      ? {
+          vatRate: chosen.vatRate,
+          hqOverheadRate: chosen.hqOverheadRate,
+          partnerSplitRate: specificSplit?.rate ?? generalSplit?.rate ?? '0.50',
+        }
+      : null),
+    productId: product.id,
+    variantId: variant?.id ?? null,
+    dealKindId: kind.id,
+    assetId: input.assetId ?? null,
+    productType: legacyProductType(product.nameHe, variant?.nameHe ?? null),
+    aumText: agorotToNumeric(aum),
+    baseText: input.calculationBaseAmount == null || input.calculationBaseAmount === '' ? null : agorotToNumeric(toAgorot(input.calculationBaseAmount)),
+    manualText: input.manualAmount == null || input.manualAmount === '' ? null : agorotToNumeric(toAgorot(input.manualAmount)),
+    calculationBase: legacyBase(quote.calculationBase),
+  };
+}

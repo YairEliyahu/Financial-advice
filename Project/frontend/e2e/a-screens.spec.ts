@@ -1,0 +1,119 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { runDatabaseScript } from './db';
+import { collectLayoutIssues, formatLayoutIssues, type LayoutIssue } from './layout';
+import { findRawKeys } from './textGuard';
+
+const widths = [360, 390, 768, 1024, 1440] as const;
+
+test.beforeAll(async () => {
+  await runDatabaseScript('db/e2eReset.ts');
+});
+
+async function openScreen(page: Page, route: string, width: number): Promise<void> {
+  await page.setViewportSize({ width, height: width < 500 ? 844 : 900 });
+  await page.goto(route);
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.locator('h1').first()).toBeVisible();
+}
+
+async function audit(page: Page, tapTargets: boolean): Promise<void> {
+  await page.evaluate(() => {
+    for (const animation of document.getAnimations()) animation.finish();
+  });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const top = await collectLayoutIssues(page, { tapTargets });
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const bottom = await collectLayoutIssues(page, { tapTargets });
+  const issues: LayoutIssue[] = [...top, ...bottom];
+  const raw = await findRawKeys(page);
+  const axe = await new AxeBuilder({ page }).exclude('nextjs-portal').analyze();
+  const violations = axe.violations.filter((item) => item.impact === 'serious' || item.impact === 'critical');
+  const lines = [
+    ...issues.map((issue) => `${issue.kind}: ${issue.selector} — ${issue.detail}`),
+    ...raw.map((key) => `raw-key: body — ${key}`),
+    ...violations.map((item) => {
+      const nodes = item.nodes
+        .slice(0, 3)
+        .map((node) => node.target.join(' '))
+        .join('; ');
+      return `axe-${item.impact}: ${item.id} — ${item.help} (${nodes})`;
+    }),
+  ];
+  expect(lines, formatLayoutIssues(issues)).toEqual([]);
+}
+
+function masks(page: Page) {
+  return [
+    page.locator('.period'),
+    page.locator('input[type="date"]'),
+    page.locator('.date-control'),
+    page.locator('.kpi-value'),
+    page.locator('.kpi-sub'),
+  ];
+}
+
+test.describe('responsive screens', () => {
+  for (const width of widths) {
+    test(`dashboard ${width}`, async ({ page }, info) => {
+      await openScreen(page, '/dashboard', width);
+      await audit(page, info.project.name === 'iphone');
+      if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
+        await expect(page).toHaveScreenshot('dashboard.png', { fullPage: true, mask: masks(page), animations: 'disabled', caret: 'hide' });
+      }
+    });
+
+    test(`clients list ${width}`, async ({ page }, info) => {
+      await openScreen(page, '/clients', width);
+      await expect(page.getByText('לקוח בדיקה 1')).toBeVisible();
+      await audit(page, info.project.name === 'iphone');
+      if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
+        await expect(page).toHaveScreenshot('clients.png', { fullPage: true, mask: masks(page), animations: 'disabled', caret: 'hide' });
+      }
+    });
+
+    test(`client card ${width}`, async ({ page }, info) => {
+      await openScreen(page, '/clients', width);
+      const row = page.locator('tr', { hasText: 'לקוח בדיקה 2' });
+      await row.getByRole('button', { name: 'פרטים' }).click();
+      await expect(page.getByRole('dialog', { name: 'כרטיס לקוח' })).toBeVisible();
+      await audit(page, info.project.name === 'iphone');
+      if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
+        await expect(page.locator('.drawer')).toHaveScreenshot('client-card.png', {
+          mask: masks(page),
+          animations: 'disabled',
+          caret: 'hide',
+        });
+      }
+    });
+
+    test(`deals list ${width}`, async ({ page }, info) => {
+      await openScreen(page, '/deals', width);
+      const legacy = page.locator('article.card', { hasText: '1,234.56' });
+      await expect(legacy).toBeVisible();
+      await audit(page, info.project.name === 'iphone');
+      if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
+        await expect(legacy).toHaveScreenshot('deals-list.png', { mask: masks(page), animations: 'disabled', caret: 'hide' });
+      }
+    });
+
+    test(`deal form ${width}`, async ({ page }, info) => {
+      await openScreen(page, '/deals', width);
+      const form = page.locator('form.card');
+      await expect(form.getByRole('heading', { name: 'עסקה חדשה' })).toBeVisible();
+      await audit(page, info.project.name === 'iphone');
+      if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
+        await expect(form).toHaveScreenshot('deal-form.png', { mask: masks(page), animations: 'disabled', caret: 'hide' });
+      }
+    });
+
+    test(`settings ${width}`, async ({ page }, info) => {
+      await openScreen(page, '/settings', width);
+      await expect(page.getByRole('heading', { name: 'הגדרות' })).toBeVisible();
+      await audit(page, info.project.name === 'iphone');
+      if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
+        await expect(page).toHaveScreenshot('settings.png', { fullPage: true, mask: masks(page), animations: 'disabled', caret: 'hide' });
+      }
+    });
+  }
+});

@@ -36,12 +36,14 @@ const messages: Record<string, { status: number; error: string }> = {
   BALANCE_DATE_TAKEN: { status: 409, error: 'כבר קיימת יתרה לתאריך הזה. היסטוריה לא נדרסת.' },
   AMOUNT_REQUIRED: { status: 422, error: 'צריך להזין יתרה. במוצר סיכונים אפשר בלי סכום.' },
   ASSET_CLOSED: { status: 409, error: 'נכס סגור לא מקבל עדכון יתרה' },
+  QUOTE_BLOCKED: { status: 422, error: 'אי אפשר לשמור את העסקה לפני שהחישוב נסגר' },
 };
 
 export function errorMiddleware(error: unknown, _req: Request, res: Response, _next: NextFunction): void {
   if (error instanceof DomainError) {
     const mapped = messages[error.code] ?? { status: 400, error: 'הבקשה לא תקינה' };
-    res.status(mapped.status).json({ error: mapped.error });
+    const errorText = error.message !== error.code ? error.message : mapped.error;
+    res.status(mapped.status).json({ error: errorText });
     return;
   }
   if (error instanceof ProductNotValidForManufacturerError) {

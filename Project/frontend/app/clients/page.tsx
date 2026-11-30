@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { labels } from '../../../shared/labels';
 import { ClientAssets } from '../../components/ClientAssets';
+import { DateField } from '../../components/DateField';
 import { Drawer } from '../../components/Drawer';
 import { Shell } from '../../components/Shell';
 import { api, apiForm, ApiError, downloadFile } from '../../lib/api';
@@ -407,7 +408,7 @@ function NewClient({
         <label htmlFor="idNumber">תעודת זהות</label>
         <input id="idNumber" value={idNumber} onChange={(event) => setIdNumber(event.target.value)} required />
         <label htmlFor="birthDate">תאריך לידה</label>
-        <input id="birthDate" type="date" value={birthDate} onChange={(event) => setBirthDate(event.target.value)} />
+        <DateField id="birthDate" value={birthDate} onChange={setBirthDate} />
         <label htmlFor="phone">{text.phone}</label>
         <input id="phone" value={phone} onChange={(event) => setPhone(event.target.value)} />
         <label htmlFor="email">{text.email}</label>
@@ -524,13 +525,13 @@ function EditClient({
           </p>
         ) : null}
         <label htmlFor="edit-birth">תאריך לידה</label>
-        <input id="edit-birth" type="date" value={birthDate} onChange={(event) => setBirthDate(event.target.value)} />
+        <DateField id="edit-birth" value={birthDate} onChange={setBirthDate} />
         <label htmlFor="edit-phone">{text.phone}</label>
         <input id="edit-phone" value={phone} onChange={(event) => setPhone(event.target.value)} />
         <label htmlFor="edit-email">{text.email}</label>
         <input id="edit-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
         <label htmlFor="edit-joined">{text.joinedOn}</label>
-        <input id="edit-joined" type="date" value={joinedOn} onChange={(event) => setJoinedOn(event.target.value)} />
+        <DateField id="edit-joined" value={joinedOn} onChange={setJoinedOn} />
         <label htmlFor="edit-source">{text.source}</label>
         <select id="edit-source" value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
           <option value="">ללא</option>
@@ -551,9 +552,9 @@ function EditClient({
           ))}
         </select>
         <label htmlFor="edit-last">{text.lastContact}</label>
-        <input id="edit-last" type="date" value={lastContactOn} onChange={(event) => setLastContactOn(event.target.value)} />
+        <DateField id="edit-last" value={lastContactOn} onChange={setLastContactOn} />
         <label htmlFor="edit-next">{text.nextContact}</label>
-        <input id="edit-next" type="date" value={nextContactOn} onChange={(event) => setNextContactOn(event.target.value)} />
+        <DateField id="edit-next" value={nextContactOn} onChange={setNextContactOn} />
         <label htmlFor="edit-notes">{text.notes}</label>
         <textarea id="edit-notes" value={notes} onChange={(event) => setNotes(event.target.value)} />
         <label className="check">

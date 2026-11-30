@@ -1,0 +1,132 @@
+export const legacyExplanation = 'עסקה ישנה – החישוב נשמר לפני מנגנון ההסבר';
+
+export const notConfigured = 'עדיין לא הוגדר בהגדרות';
+
+export interface DealExplanations {
+  scope: string | null;
+  trailingAnnual: string | null;
+  trailingMonthly: string | null;
+  agencyShare: string | null;
+  myShare: string | null;
+  received: string | null;
+  remaining: string | null;
+  ongoingAnnual: string | null;
+}
+
+export function hebrewDate(iso: string): string {
+  const [year, month, day] = iso.slice(0, 10).split('-');
+  return `${day}/${month}/${year}`;
+}
+
+export function scopeExplanation(input: {
+  gross: string;
+  hq: string;
+  afterHq: string;
+  split: string;
+  afterSplit: string;
+  vat: string;
+  net: string;
+  versionDate: string;
+}): string {
+  return `לקחנו את העמלה ברוטו ${input.gross}, הורדנו ${input.hq} הוצאות מטה ← ${input.afterHq}, לקחנו את החלק שלך (${input.split}) ← ${input.afterSplit}, והורדנו מע״מ ${input.vat} ← ${input.net} נטו. לפי ההסכם שבתוקף מ-${input.versionDate}.`;
+}
+
+export function trailingAnnualExplanation(input: { gross: string; vat: string; net: string; versionDate: string }): string {
+  return `מהסכום ${input.gross} הורדנו רק מע״מ ${input.vat} ← ${input.net} נטו. בנפרעים אין הוצאות מטה וחלק שותף. לפי ההסכם שבתוקף מ-${input.versionDate}.`;
+}
+
+export function trailingMonthlyExplanation(input: { annual: string; monthly: string }): string {
+  return `הסכום השנתי ${input.annual} חלקי 12 ← ${input.monthly}.`;
+}
+
+export function agencyShareExplanation(input: {
+  hq: string;
+  afterHq: string;
+  agencyPercent: string;
+  agency: string;
+  versionDate: string;
+}): string {
+  return `אחרי ${input.hq} הוצאות מטה נשארו ${input.afterHq}. חלק הסוכנות (${input.agencyPercent}) הוא ${input.agency}. לפי ההסכם שבתוקף מ-${input.versionDate}.`;
+}
+
+export function myShareExplanation(input: { net: string; hq: string; split: string; vat: string; versionDate: string }): string {
+  return `החלק שלך הוא ${input.net} נטו, אחרי ${input.hq} הוצאות מטה, חלק שותף ${input.split} ומע״מ ${input.vat}. לפי ההסכם שבתוקף מ-${input.versionDate}.`;
+}
+
+export function receivedExplanation(received: string): string {
+  return `הסכום שכבר התקבל הוא ${received}.`;
+}
+
+export function remainingExplanation(input: { due: string; received: string; remaining: string }): string {
+  return `העמלה שמגיעה לך ${input.due} פחות מה שכבר התקבל ${input.received} = ${input.remaining}.`;
+}
+
+export function ongoingExplanation(input: { amount: string; monthConfigured: boolean; versionDate: string }): string {
+  const base = `העמלה השנתית על ההפקדות היא ${input.amount}. לפי ההסכם שבתוקף מ-${input.versionDate}.`;
+  if (input.monthConfigured) return base;
+  return `${base} חודש התשלום השנתי ${notConfigured}.`;
+}
+
+export function clawbackExplanation(input: {
+  amount: string;
+  net: string;
+  percent: string;
+  withinMonths: number;
+  baseLabel: string;
+  baseOpen: boolean;
+  versionDate: string;
+}): string {
+  const action = `הלקוח עזב לפני תום ${input.withinMonths} חודשים, ולכן מחזירים ${input.percent} מעמלת ההיקף: ${input.amount} (נטו ${input.net}). לפי ההסכם שבתוקף מ-${input.versionDate}.`;
+  if (!input.baseOpen) return `${action} בסיס ההחזר הוא ${input.baseLabel}.`;
+  return `${action} בסיס ההחזר ${notConfigured}. עד שיוגדר, החישוב הוא לפי ${input.baseLabel}.`;
+}
+
+export function successFeeOpenExplanation(): string {
+  return `בסיס דמי ההצלחה ${notConfigured}.`;
+}
+
+export function managedTotalExplanation(amount: string): string {
+  return `סך היתרות העדכניות של הנכסים שבניהולך הוא ${amount}.`;
+}
+
+export function externalTotalExplanation(amount: string): string {
+  return `סך היתרות העדכניות של הנכסים שאינם בניהולך הוא ${amount}.`;
+}
+
+export function aumExplanation(input: { total: string; base: string; partnership: string }): string {
+  return `שווי התיק הפעיל הוא ${input.total}. מתוכו תיק בסיס ${input.base} ושותפות ${input.partnership}.`;
+}
+
+export function scopeNetSumExplanation(amount: string, period: string): string {
+  return `סכום עמלת ההיקף שנשארה אצלך על העסקאות שנקלטו בטווח ${period} הוא ${amount}.`;
+}
+
+export function ongoingSumExplanation(input: { monthly: string; annual: string; period: string }): string {
+  return `תוספת הנפרעים החודשית על העסקאות שנקלטו בטווח ${input.period} היא ${input.monthly}. הקצב השנתי הוא ${input.annual}.`;
+}
+
+export function totalRewardExplanation(input: { scope: string; monthly: string; total: string }): string {
+  return `עמלת היקף לכיס ${input.scope} ועוד תוספת נפרעים ${input.monthly} = ${input.total}.`;
+}
+
+export function goalExplanation(input: { actual: string; target: string; defined: boolean }): string {
+  if (!input.defined) return `הגיוס שנקלט בטווח הוא ${input.actual}. יעד גיוס ${notConfigured}.`;
+  return `הגיוס שנקלט בטווח הוא ${input.actual} מתוך יעד ${input.target}.`;
+}
+
+export function averageScopeExplanation(average: string, count: number): string {
+  return `ממוצע עמלת ההיקף ברוטו על ${count} עסקאות שנקלטו הוא ${average}.`;
+}
+
+export function legacyExplanations(): DealExplanations {
+  return {
+    scope: legacyExplanation,
+    trailingAnnual: legacyExplanation,
+    trailingMonthly: legacyExplanation,
+    agencyShare: legacyExplanation,
+    myShare: legacyExplanation,
+    received: legacyExplanation,
+    remaining: legacyExplanation,
+    ongoingAnnual: legacyExplanation,
+  };
+}

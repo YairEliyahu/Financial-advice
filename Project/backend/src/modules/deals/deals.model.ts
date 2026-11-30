@@ -44,6 +44,22 @@ export interface DealRecord {
   dealStatus: DealStatus;
   reconciliationStatus: ReconciliationStatus;
   note: string | null;
+  productId: string | null;
+  variantId: string | null;
+  dealKindId: string | null;
+  dealKindName: string | null;
+  countsAsRaise: boolean | null;
+  assetId: string | null;
+  productName: string | null;
+  variantName: string | null;
+  receivedAgorot: string;
+  expectedGrossScopeText: string | null;
+  expectedNetScopeText: string | null;
+  expectedGrossMonthlyText: string | null;
+  recognizedGrossScopeText: string | null;
+  recognizedNetScopeText: string | null;
+  recognizedGrossMonthlyText: string | null;
+  calculationSnapshot: unknown;
 }
 
 interface DealRow {
@@ -80,6 +96,16 @@ interface DealRow {
   deal_status: DealStatus;
   reconciliation_status: ReconciliationStatus;
   note: string | null;
+  product_id: string | null;
+  variant_id: string | null;
+  deal_kind_id: string | null;
+  deal_kind_name: string | null;
+  counts_as_raise: boolean | null;
+  asset_id: string | null;
+  product_name: string | null;
+  variant_name: string | null;
+  received_agorot: string | null;
+  calculation_snapshot: unknown;
 }
 
 const DEAL_SELECT = `
@@ -94,10 +120,17 @@ const DEAL_SELECT = `
          d.recognized_gross_monthly_ongoing, d.recognized_net_monthly_ongoing,
          d.recognized_annual_pace_gross, d.recognized_annual_pace_net,
          d.enters_aum, d.show_separate_base, d.requires_manual_amount, d.calculation_base,
-         d.agreement_version_id, d.deal_status, d.reconciliation_status, d.note
+         d.agreement_version_id, d.deal_status, d.reconciliation_status, d.note,
+         d.product_id, d.variant_id, d.deal_kind_id, d.asset_id, d.received_agorot,
+         d.calculation_snapshot,
+         dk.name_he AS deal_kind_name, dk.counts_as_raise,
+         p.name_he AS product_name, v.name_he AS variant_name
   FROM deals d
   JOIN clients c ON c.id = d.client_id
   JOIN manufacturers m ON m.id = d.manufacturer_id
+  LEFT JOIN deal_kinds dk ON dk.id = d.deal_kind_id
+  LEFT JOIN products p ON p.id = d.product_id
+  LEFT JOIN product_variants v ON v.id = d.variant_id
 `;
 
 function mapDeal(row: DealRow): DealRecord {
@@ -141,6 +174,22 @@ function mapDeal(row: DealRow): DealRecord {
     dealStatus: row.deal_status,
     reconciliationStatus: row.reconciliation_status,
     note: row.note,
+    productId: row.product_id,
+    variantId: row.variant_id,
+    dealKindId: row.deal_kind_id,
+    dealKindName: row.deal_kind_name,
+    countsAsRaise: row.counts_as_raise,
+    assetId: row.asset_id,
+    productName: row.product_name,
+    variantName: row.variant_name,
+    receivedAgorot: row.received_agorot ?? '0',
+    expectedGrossScopeText: row.expected_gross_scope,
+    expectedNetScopeText: row.expected_net_scope,
+    expectedGrossMonthlyText: row.expected_gross_monthly_ongoing,
+    recognizedGrossScopeText: row.recognized_gross_scope,
+    recognizedNetScopeText: row.recognized_net_scope,
+    recognizedGrossMonthlyText: row.recognized_gross_monthly_ongoing,
+    calculationSnapshot: row.calculation_snapshot,
   };
 }
 
@@ -161,15 +210,15 @@ export interface NewDealInput {
   manufacturerId: string;
   productType: ProductType;
   dealDate: string;
-  expectedAmount: number;
-  calculationBaseAmount: number | null;
-  manualAmount: number | null;
-  expectedGrossScope: number;
-  expectedNetScope: number;
-  expectedGrossMonthlyOngoing: number;
-  expectedNetMonthlyOngoing: number;
-  expectedAnnualPaceGross: number;
-  expectedAnnualPaceNet: number;
+  expectedAmount: string;
+  calculationBaseAmount: string | null;
+  manualAmount: string | null;
+  expectedGrossScope: string;
+  expectedNetScope: string;
+  expectedGrossMonthlyOngoing: string;
+  expectedNetMonthlyOngoing: string;
+  expectedAnnualPaceGross: string;
+  expectedAnnualPaceNet: string;
   entersAum: boolean;
   showSeparateBase: boolean;
   requiresManualAmount: boolean;
@@ -236,15 +285,15 @@ export async function markAbsorbed(
   input: {
     dealId: string;
     absorbedOn: string;
-    actualAmount: number;
-    calculationBaseAmount: number | null;
-    manualAmount: number | null;
-    recognizedGrossScope: number;
-    recognizedNetScope: number;
-    recognizedGrossMonthlyOngoing: number;
-    recognizedNetMonthlyOngoing: number;
-    recognizedAnnualPaceGross: number;
-    recognizedAnnualPaceNet: number;
+    actualAmount: string;
+    calculationBaseAmount: string | null;
+    manualAmount: string | null;
+    recognizedGrossScope: string;
+    recognizedNetScope: string;
+    recognizedGrossMonthlyOngoing: string;
+    recognizedNetMonthlyOngoing: string;
+    recognizedAnnualPaceGross: string;
+    recognizedAnnualPaceNet: string;
     entersAum: boolean;
     showSeparateBase: boolean;
     requiresManualAmount: boolean;
@@ -310,15 +359,15 @@ export async function updateSubmittedDeal(
     manufacturerId: string;
     productType: ProductType;
     dealDate: string;
-    expectedAmount: number;
-    calculationBaseAmount: number | null;
-    manualAmount: number | null;
-    expectedGrossScope: number;
-    expectedNetScope: number;
-    expectedGrossMonthlyOngoing: number;
-    expectedNetMonthlyOngoing: number;
-    expectedAnnualPaceGross: number;
-    expectedAnnualPaceNet: number;
+    expectedAmount: string;
+    calculationBaseAmount: string | null;
+    manualAmount: string | null;
+    expectedGrossScope: string;
+    expectedNetScope: string;
+    expectedGrossMonthlyOngoing: string;
+    expectedNetMonthlyOngoing: string;
+    expectedAnnualPaceGross: string;
+    expectedAnnualPaceNet: string;
     entersAum: boolean;
     showSeparateBase: boolean;
     requiresManualAmount: boolean;
@@ -404,15 +453,15 @@ export async function correctAbsorbedSnapshot(
   db: Db,
   input: {
     dealId: string;
-    actualAmount: number;
-    calculationBaseAmount: number | null;
-    manualAmount: number | null;
-    recognizedGrossScope: number;
-    recognizedNetScope: number;
-    recognizedGrossMonthlyOngoing: number;
-    recognizedNetMonthlyOngoing: number;
-    recognizedAnnualPaceGross: number;
-    recognizedAnnualPaceNet: number;
+    actualAmount: string;
+    calculationBaseAmount: string | null;
+    manualAmount: string | null;
+    recognizedGrossScope: string;
+    recognizedNetScope: string;
+    recognizedGrossMonthlyOngoing: string;
+    recognizedNetMonthlyOngoing: string;
+    recognizedAnnualPaceGross: string;
+    recognizedAnnualPaceNet: string;
     entersAum: boolean;
     showSeparateBase: boolean;
     requiresManualAmount: boolean;
@@ -464,6 +513,149 @@ export async function correctAbsorbedSnapshot(
     throw new Error('DEAL_UPDATE_FAILED');
   }
   return deal;
+}
+
+export interface Phase4Columns {
+  productId: string | null;
+  variantId: string | null;
+  dealKindId: string | null;
+  assetId: string | null;
+  calculationSnapshot: unknown;
+}
+
+export async function savePhase4(db: Db, dealId: string, input: Phase4Columns): Promise<void> {
+  await db.query(
+    `UPDATE deals SET
+       product_id = $2,
+       variant_id = $3,
+       deal_kind_id = $4,
+       asset_id = $5,
+       calculation_snapshot = $6::jsonb,
+       updated_at = now()
+     WHERE id = $1`,
+    [
+      dealId,
+      input.productId,
+      input.variantId,
+      input.dealKindId,
+      input.assetId,
+      JSON.stringify(input.calculationSnapshot),
+    ],
+  );
+}
+
+export async function setReceivedAgorot(db: Db, dealId: string, receivedAgorot: string): Promise<void> {
+  await db.query(`UPDATE deals SET received_agorot = $2, updated_at = now() WHERE id = $1`, [dealId, receivedAgorot]);
+}
+
+export async function markClientLeft(db: Db, dealId: string): Promise<void> {
+  await db.query(`UPDATE deals SET deal_status = 'CHURNED', updated_at = now() WHERE id = $1`, [dealId]);
+}
+
+export interface CommissionLineRecord {
+  id: string;
+  dealId: string;
+  kind: 'scope' | 'trailing' | 'clawback';
+  amountAgorot: string;
+  netAgorot: string;
+  sourceLineId: string | null;
+  leftOn: string | null;
+  clawbackSnapshot: unknown;
+}
+
+export async function listCommissionLines(db: Db, dealId?: string): Promise<CommissionLineRecord[]> {
+  const rows = await queryRows<{
+    id: string;
+    deal_id: string;
+    kind: 'scope' | 'trailing' | 'clawback';
+    amount_agorot: string;
+    net_agorot: string;
+    source_line_id: string | null;
+    left_on: string | null;
+    clawback_snapshot: unknown;
+  }>(
+    db,
+    `SELECT id, deal_id, kind, amount_agorot::text, net_agorot::text, source_line_id, left_on, clawback_snapshot
+     FROM commission_lines
+     ${dealId ? 'WHERE deal_id = $1' : ''}
+     ORDER BY created_at, id`,
+    dealId ? [dealId] : [],
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    dealId: row.deal_id,
+    kind: row.kind,
+    amountAgorot: row.amount_agorot,
+    netAgorot: row.net_agorot,
+    sourceLineId: row.source_line_id,
+    leftOn: row.left_on == null ? null : String(row.left_on).slice(0, 10),
+    clawbackSnapshot: row.clawback_snapshot,
+  }));
+}
+
+export async function upsertEarnedLine(
+  db: Db,
+  input: { tenantId: string; dealId: string; kind: 'scope' | 'trailing'; amountAgorot: bigint; netAgorot: bigint },
+): Promise<string> {
+  const existing = await queryRows<{ id: string }>(
+    db,
+    `SELECT id FROM commission_lines WHERE deal_id = $1 AND kind = $2`,
+    [input.dealId, input.kind],
+  );
+  if (existing[0]) {
+    await db.query(`UPDATE commission_lines SET amount_agorot = $2, net_agorot = $3 WHERE id = $1`, [
+      existing[0].id,
+      input.amountAgorot.toString(),
+      input.netAgorot.toString(),
+    ]);
+    return existing[0].id;
+  }
+  const inserted = await queryRows<{ id: string }>(
+    db,
+    `INSERT INTO commission_lines (tenant_id, deal_id, kind, amount_agorot, net_agorot)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING id`,
+    [input.tenantId, input.dealId, input.kind, input.amountAgorot.toString(), input.netAgorot.toString()],
+  );
+  const row = inserted[0];
+  if (!row) throw new Error('LINE_INSERT_FAILED');
+  return row.id;
+}
+
+export async function insertClawbackLine(
+  db: Db,
+  input: {
+    tenantId: string;
+    dealId: string;
+    amountAgorot: bigint;
+    netAgorot: bigint;
+    sourceLineId: string;
+    leftOn: string;
+    clawbackSnapshot: unknown;
+  },
+): Promise<CommissionLineRecord> {
+  const inserted = await queryRows<{ id: string }>(
+    db,
+    `INSERT INTO commission_lines (
+       tenant_id, deal_id, kind, amount_agorot, net_agorot, source_line_id, left_on, clawback_snapshot
+     ) VALUES ($1, $2, 'clawback', $3, $4, $5, $6::date, $7::jsonb)
+     RETURNING id`,
+    [
+      input.tenantId,
+      input.dealId,
+      input.amountAgorot.toString(),
+      input.netAgorot.toString(),
+      input.sourceLineId,
+      input.leftOn,
+      JSON.stringify(input.clawbackSnapshot),
+    ],
+  );
+  const id = inserted[0]?.id;
+  if (!id) throw new Error('LINE_INSERT_FAILED');
+  const lines = await listCommissionLines(db, input.dealId);
+  const line = lines.find((item) => item.id === id);
+  if (!line) throw new Error('LINE_INSERT_FAILED');
+  return line;
 }
 
 export async function updateReconciliation(

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { labels, type CommissionKind } from '../../../shared/labels';
+import { DateField } from '../../components/DateField';
 import { Shell } from '../../components/Shell';
 import { api, ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
@@ -62,6 +63,7 @@ interface DecisionRow {
   status: string;
   statusLabel: string;
   value: string | null;
+  valueLabel?: string | null;
 }
 
 interface VersionDetail {
@@ -199,7 +201,19 @@ function SettingsBody() {
           <ul>
             {openDecisions.map((decision) => (
               <li key={decision.key}>
-                {decision.label}: {decision.statusLabel}
+                {decision.label}: {decision.valueLabel ?? decision.statusLabel}
+                {decision.key === 'clawback_base' && detail ? (
+                  <ClawbackBaseEditor
+                    value={decision.value === 'agent_net' ? 'agent_net' : 'gross_incl_vat'}
+                    onSave={async (value) => {
+                      const next = await api<VersionDetail>(`/api/settings/versions/${detail.version.id}/decisions`, {
+                        method: 'PUT',
+                        body: JSON.stringify({ key: 'clawback_base', status: 'open', value }),
+                      });
+                      setDetail(next);
+                    }}
+                  />
+                ) : null}
               </li>
             ))}
           </ul>
@@ -213,7 +227,7 @@ function SettingsBody() {
         <p>{labels.precedenceDecided}</p>
         {decided.map((decision) => (
           <p key={decision.key}>
-            {decision.label}: {decision.value}
+            {decision.label}: {decision.valueLabel ?? decision.value}
           </p>
         ))}
         <p>
@@ -304,7 +318,7 @@ function SettingsBody() {
               <option key={item} value={item}>{labels.kind[item]}</option>
             ))}
           </select>
-          <input type="date" value={dealDate} onChange={(event) => setDealDate(event.target.value)} aria-label="תאריך" />
+          <DateField value={dealDate} onChange={setDealDate} ariaLabel="תאריך" />
           <input value={shekels} onChange={(event) => setShekels(event.target.value)} inputMode="numeric" aria-label="סכום בשקלים" />
           <button className="btn btn-primary" type="submit">{labels.howCalculated}</button>
         </form>
@@ -331,6 +345,27 @@ function SettingsBody() {
         </ul>
       </article>
     </section>
+  );
+}
+
+function ClawbackBaseEditor({ value, onSave }: { value: 'gross_incl_vat' | 'agent_net'; onSave: (value: 'gross_incl_vat' | 'agent_net') => Promise<void> }) {
+  const [current, setCurrent] = useState(value);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave(current).catch((caught: Error) => setError(caught.message));
+      }}
+    >
+      <label htmlFor="clawback-base">{labels.decision.clawback_base}</label>
+      <select id="clawback-base" value={current} onChange={(event) => setCurrent(event.target.value as 'gross_incl_vat' | 'agent_net')}>
+        <option value="gross_incl_vat">{labels.clawbackBase.gross_incl_vat}</option>
+        <option value="agent_net">{labels.clawbackBase.agent_net}</option>
+      </select>
+      <button className="btn btn-ghost" type="submit">{labels.save}</button>
+      {error ? <p className="error">{error}</p> : null}
+    </form>
   );
 }
 

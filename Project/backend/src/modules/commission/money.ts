@@ -42,12 +42,69 @@ export function formatAgorot(agorot: bigint): string {
   return `${negative ? '-' : ''}${shekels}.${fraction}`;
 }
 
+function percentWords(hundredths: bigint): string {
+  const negative = hundredths < 0n;
+  const abs = negative ? -hundredths : hundredths;
+  const whole = abs / 100n;
+  const fraction = abs % 100n;
+  const sign = negative ? '-' : '';
+  if (fraction === 0n) return `${sign}${whole.toString()}%`;
+  if (fraction % 10n === 0n) return `${sign}${whole.toString()}.${(fraction / 10n).toString()}%`;
+  return `${sign}${whole.toString()}.${fraction.toString().padStart(2, '0')}%`;
+}
+
 export function formatRatePercent(value: string): string {
   const { num, den } = parseDecimal(value);
   const scaled = roundDiv(num * 10000n, den);
   const whole = scaled / 100n;
   const fraction = (scaled % 100n).toString().padStart(2, '0');
   return `${whole.toString()}.${fraction}%`;
+}
+
+export function formatRatePlain(value: string): string {
+  const { num, den } = parseDecimal(value);
+  return percentWords(roundDiv(num * 10000n, den));
+}
+
+export function formatComplementPlain(value: string): string {
+  const { num, den } = parseDecimal(value);
+  return percentWords(roundDiv((den - num) * 10000n, den));
+}
+
+export function formatAgorotWords(agorot: bigint): string {
+  const formatted = formatAgorot(agorot);
+  const trimmed = formatted.endsWith('.00') ? formatted.slice(0, -3) : formatted;
+  return `${trimmed} ₪`;
+}
+
+export function agorotToNumeric(agorot: bigint): string {
+  const negative = agorot < 0n;
+  const abs = negative ? -agorot : agorot;
+  const fraction = (abs % 100n).toString().padStart(2, '0');
+  return `${negative ? '-' : ''}${(abs / 100n).toString()}.${fraction}`;
+}
+
+export function jsonMoneyToAgorot(value: number): bigint {
+  if (!Number.isFinite(value)) {
+    throw new Error('BAD_DECIMAL');
+  }
+  return shekelsToAgorot(value.toFixed(2));
+}
+
+export function scaleAgorot(amount: bigint, rate: Decimal): bigint {
+  return roundDiv(amount * rate.num, rate.den);
+}
+
+export function afterHqAgorot(grossAgorot: bigint, hq: Decimal): bigint {
+  return roundDiv(grossAgorot * (hq.den - hq.num), hq.den);
+}
+
+export function afterSplitAgorot(grossAgorot: bigint, hq: Decimal, split: Decimal): bigint {
+  return roundDiv(grossAgorot * (hq.den - hq.num) * split.num, hq.den * split.den);
+}
+
+export function agencyShareAgorot(grossAgorot: bigint, hq: Decimal, split: Decimal): bigint {
+  return roundDiv(grossAgorot * (hq.den - hq.num) * (split.den - split.num), hq.den * split.den);
 }
 
 export function scopeNetAgorot(grossAgorot: bigint, hq: Decimal, split: Decimal, vat: Decimal): bigint {

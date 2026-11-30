@@ -13,7 +13,16 @@ const DECISIONS = new Set<DecisionKey>([
   'annual_payment_month',
   'phoenix_entity',
   'migdal_entity',
+  'clawback_base',
 ]);
+
+function decisionValueLabel(key: string, value: string | null): string | null {
+  if (key === 'clawback_base') {
+    return value === 'agent_net' ? labels.clawbackBase.agent_net : labels.clawbackBase.gross_incl_vat;
+  }
+  if (key === 'scope_precedence' && value === 'company_wins') return labels.precedenceDecided;
+  return value;
+}
 
 function dayBefore(isoDate: string): string {
   const [yearText, monthText, dayText] = isoDate.split('-');
@@ -54,6 +63,7 @@ async function presentVersion(db: Parameters<typeof settingsModel.findVersion>[0
     decisions: decisions.map((decision) => ({
       ...decision,
       label: DECISIONS.has(decision.key as DecisionKey) ? labels.decision[decision.key as DecisionKey] : decision.key,
+      valueLabel: decisionValueLabel(decision.key, decision.value),
       statusLabel: decision.status === 'decided' ? labels.decisionStatus.decided : labels.decisionStatus.open,
     })),
   };

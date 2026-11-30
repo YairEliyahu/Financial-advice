@@ -268,9 +268,19 @@ settingsRouter.put(
     const id = idSchema.safeParse(req.params.id);
     const parsed = z
       .object({
-        key: z.enum(['scope_precedence', 'success_fee_base', 'annual_payment_month', 'phoenix_entity', 'migdal_entity']),
+        key: z.enum([
+          'scope_precedence',
+          'success_fee_base',
+          'annual_payment_month',
+          'phoenix_entity',
+          'migdal_entity',
+          'clawback_base',
+        ]),
         status: z.enum(['open', 'decided']),
         value: z.string().trim().min(1).max(80).nullable(),
+      })
+      .refine((value) => value.key !== 'clawback_base' || value.value === 'gross_incl_vat' || value.value === 'agent_net', {
+        message: 'clawback base',
       })
       .safeParse(req.body);
     if (!id.success || !parsed.success) {

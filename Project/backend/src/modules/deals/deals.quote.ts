@@ -1,0 +1,700 @@
+import {
+  agencyShareExplanation,
+  clawbackExplanation,
+  hebrewDate,
+  legacyExplanation,
+  myShareExplanation,
+  ongoingExplanation,
+  receivedExplanation,
+  remainingExplanation,
+  scopeExplanation,
+  successFeeOpenExplanation,
+  trailingAnnualExplanation,
+  trailingMonthlyExplanation,
+  type DealExplanations,
+} from '../../../../shared/explanations.ts';
+import { labels, type DecisionKey } from '../../../../shared/labels.ts';
+import {
+  afterHqAgorot,
+  afterSplitAgorot,
+  agencyShareAgorot,
+  agorotToNumeric,
+  formatAgorot,
+  formatAgorotWords,
+  formatComplementPlain,
+  formatRatePlain,
+  parseDecimal,
+  scaleAgorot,
+  scopeNetAgorot,
+  shekelsToAgorot,
+  trailingNetAgorot,
+  roundDiv,
+} from '../commission/money.js';
+import {
+  clawbackForDate,
+  quoteSettings,
+  type QuoteLine,
+  type SettingsClawbackRule,
+  type SettingsDecision,
+  type SettingsQuote,
+  type SettingsRateRule,
+  type SettingsSplitRule,
+  type SettingsVersion,
+} from '../commission/settings.resolver.js';
+
+export type ClawbackBase = 'gross_incl_vat' | 'agent_net';
+
+export interface DealQuoteRequest {
+  productId: string;
+  productName: string;
+  variantId: string | null;
+  institutionId: string;
+  institutionTypeId: string | null;
+  dealDate: string;
+  aumAgorot: bigint;
+  separateBaseAgorot: bigint | null;
+  manualGrossAgorot: bigint | null;
+  countsAsRaise: boolean;
+  dealKindId: string;
+  versions: SettingsVersion[];
+  rules: SettingsRateRule[];
+  splits: SettingsSplitRule[];
+  decisions: SettingsDecision[];
+}
+
+export interface DealFigures {
+  scopeGrossAgorot: string | null;
+  scopeNetAgorot: string | null;
+  afterHqAgorot: string | null;
+  afterSplitAgorot: string | null;
+  agencyShareAgorot: string | null;
+  trailingAnnualGrossAgorot: string | null;
+  trailingAnnualNetAgorot: string | null;
+  trailingMonthlyGrossAgorot: string | null;
+  trailingMonthlyNetAgorot: string | null;
+  ongoingAnnualGrossAgorot: string | null;
+  ongoingExpectedPayment: string | null;
+}
+
+export interface DealQuote {
+  ready: boolean;
+  blocked: boolean;
+  manualRequired: boolean;
+  showSeparateBase: boolean;
+  message: string | null;
+  versionId: string | null;
+  countsAsRaise: boolean;
+  dealKindId: string;
+  entersAum: boolean;
+  calculationBase: 'aum' | 'annual_deposits' | 'premium' | null;
+  calculationBaseLabel: string | null;
+  ruleIds: {
+    scope: string | null;
+    trailing: string | null;
+    ongoing: string | null;
+    successFee: string | null;
+  };
+  decisions: Array<{ key: DecisionKey; status: 'open' | 'decided'; value: string | null }>;
+  lines: QuoteLine[];
+  figures: DealFigures;
+  explanations: DealExplanations;
+  legacy: {
+    grossScope: string;
+    netScope: string;
+    grossMonthly: string;
+    netMonthly: string;
+    annualGross: string;
+    annualNet: string;
+  };
+}
+
+const SEPARATE = new Set(['annual_deposits', 'premium']);
+
+function matchedRule(
+  rules: SettingsRateRule[],
+  versionId: string,
+  productId: string,
+  variantId: string | null,
+  institutionId: string,
+  institutionTypeId: string | null,
+  kind: SettingsRateRule['kind'],
+): SettingsRateRule | null {
+  const inVersion = rules.filter(
+    (rule) =>
+      rule.versionId === versionId &&
+      rule.productId === productId &&
+      rule.kind === kind &&
+      rule.variantId === variantId,
+  );
+  const company = inVersion.find((rule) => rule.institutionId === institutionId);
+  if (company) return company;
+  const typed = inVersion.find(
+    (rule) => rule.institutionId == null && rule.institutionTypeId != null && rule.institutionTypeId === institutionTypeId,
+  );
+  if (typed) return typed;
+  return inVersion.find((rule) => rule.institutionId == null && rule.institutionTypeId == null) ?? null;
+}
+
+function needsSeparate(rule: SettingsRateRule | null): boolean {
+  return rule != null && rule.calculationBase != null && SEPARATE.has(rule.calculationBase);
+}
+
+function descriptive(lines: QuoteLine[]): QuoteLine[] {
+  return lines.filter((line) => {
+    const text = line.text;
+    return (
+      !text.startsWith(labels.grossInclVat) &&
+      !text.startsWith(labels.afterHq) &&
+      !text.startsWith(labels.afterSplit) &&
+      !text.startsWith(labels.vatExtracted) &&
+      !text.startsWith(labels.agentNet) &&
+      !text.startsWith(labels.annualTrailing) &&
+      !text.startsWith(labels.monthlyTrailing)
+    );
+  });
+}
+
+function moneyLine(label: string, agorot: bigint): QuoteLine {
+  return { text: `${label}: ${formatAgorot(agorot)} ₪` };
+}
+
+export function scopeWaterfallLines(gross: bigint, hqRate: string, splitRate: string, vatRate: string): QuoteLine[] {
+  const hq = parseDecimal(hqRate);
+  const split = parseDecimal(splitRate);
+  const vat = parseDecimal(vatRate);
+  const net = scopeNetAgorot(gross, hq, split, vat);
+  return [
+    moneyLine(labels.grossInclVat, gross),
+    moneyLine(labels.afterHq, afterHqAgorot(gross, hq)),
+    moneyLine(labels.afterSplit, afterSplitAgorot(gross, hq, split)),
+    { text: `${labels.vatExtracted} = ${labels.agentNet}: ${formatAgorot(net)} ₪` },
+  ];
+}
+
+export function trailingWaterfallLines(annualGross: bigint, vatRate: string): QuoteLine[] {
+  const vat = parseDecimal(vatRate);
+  const monthly = roundDiv(annualGross, 12n);
+  return [
+    moneyLine(labels.annualTrailing, annualGross),
+    moneyLine(labels.monthlyTrailing, monthly),
+    moneyLine(labels.vatExtracted, trailingNetAgorot(annualGross, vat)),
+    moneyLine(labels.agentNet, trailingNetAgorot(annualGross, vat)),
+  ];
+}
+
+function formatIso(iso: string): string {
+  const [year, month, day] = iso.slice(0, 10).split('-');
+  return `${day}/${month}/${year}`;
+}
+
+export function annualPaymentDate(dealDate: string, month: number): string {
+  const year = Number(dealDate.slice(0, 4));
+  const dealMonth = Number(dealDate.slice(5, 7));
+  const payYear = dealMonth <= month ? year : year + 1;
+  return `${payYear}-${String(month).padStart(2, '0')}-01`;
+}
+
+function paymentMonth(decisions: SettingsDecision[], versionId: string): number | null {
+  const decision = decisions.find(
+    (item) => item.versionId === versionId && item.key === 'annual_payment_month' && item.status === 'decided',
+  );
+  if (!decision?.value || !/^\d{1,2}$/.test(decision.value)) return null;
+  const month = Number(decision.value);
+  if (month < 1 || month > 12) return null;
+  return month;
+}
+
+function splitRateFor(versionId: string, productId: string, splits: SettingsSplitRule[]): string {
+  const specific = splits.find((item) => item.versionId === versionId && item.productId === productId);
+  return specific?.rate ?? splits.find((item) => item.versionId === versionId && item.productId == null)?.rate ?? '0.50';
+}
+
+function emptyFigures(): DealFigures {
+  return {
+    scopeGrossAgorot: null,
+    scopeNetAgorot: null,
+    afterHqAgorot: null,
+    afterSplitAgorot: null,
+    agencyShareAgorot: null,
+    trailingAnnualGrossAgorot: null,
+    trailingAnnualNetAgorot: null,
+    trailingMonthlyGrossAgorot: null,
+    trailingMonthlyNetAgorot: null,
+    ongoingAnnualGrossAgorot: null,
+    ongoingExpectedPayment: null,
+  };
+}
+
+function emptyExplanations(): DealExplanations {
+  return {
+    scope: null,
+    trailingAnnual: null,
+    trailingMonthly: null,
+    agencyShare: null,
+    myShare: null,
+    received: null,
+    remaining: null,
+    ongoingAnnual: null,
+  };
+}
+
+function words(value: string | null): string | null {
+  return value == null ? null : formatAgorotWords(BigInt(value));
+}
+
+function explanationsFor(input: {
+  figures: DealFigures;
+  version: SettingsVersion;
+  splitRate: string;
+  successFeeOpen: boolean;
+  monthConfigured: boolean;
+}): DealExplanations {
+  const versionDate = hebrewDate(input.version.validFrom);
+  const hq = formatRatePlain(input.version.hqOverheadRate);
+  const vat = formatRatePlain(input.version.vatRate);
+  const split = formatRatePlain(input.splitRate);
+  const gross = words(input.figures.scopeGrossAgorot);
+  const afterHq = words(input.figures.afterHqAgorot);
+  const afterSplit = words(input.figures.afterSplitAgorot);
+  const net = words(input.figures.scopeNetAgorot);
+  const agency = words(input.figures.agencyShareAgorot);
+  const scope =
+    gross && afterHq && afterSplit && net
+      ? scopeExplanation({ gross, hq, afterHq, split, afterSplit, vat, net, versionDate })
+      : null;
+  const trailingGross = words(input.figures.trailingAnnualGrossAgorot);
+  const trailingNet = words(input.figures.trailingAnnualNetAgorot);
+  const trailingMonthly = words(input.figures.trailingMonthlyGrossAgorot);
+  const ongoing = words(input.figures.ongoingAnnualGrossAgorot);
+  const due = gross ?? formatAgorotWords(0n);
+  const received = formatAgorotWords(0n);
+  return {
+    scope: scope && input.successFeeOpen ? `${scope} ${successFeeOpenExplanation()}` : scope,
+    trailingAnnual: trailingGross && trailingNet ? trailingAnnualExplanation({ gross: trailingGross, vat, net: trailingNet, versionDate }) : null,
+    trailingMonthly: trailingGross && trailingMonthly ? trailingMonthlyExplanation({ annual: trailingGross, monthly: trailingMonthly }) : null,
+    agencyShare: afterHq && agency ? agencyShareExplanation({ hq, afterHq, agencyPercent: formatComplementPlain(input.splitRate), agency, versionDate }) : null,
+    myShare: scope ?? (net ? myShareExplanation({ net, hq, split, vat, versionDate }) : null),
+    received: receivedExplanation(received),
+    remaining: remainingExplanation({ due, received, remaining: due }),
+    ongoingAnnual: ongoing ? ongoingExplanation({ amount: ongoing, monthConfigured: input.monthConfigured, versionDate }) : null,
+  };
+}
+
+function zeroLegacy() {
+  return {
+    grossScope: '0.00',
+    netScope: '0.00',
+    grossMonthly: '0.00',
+    netMonthly: '0.00',
+    annualGross: '0.00',
+    annualNet: '0.00',
+  };
+}
+
+export function buildDealQuote(input: DealQuoteRequest): DealQuote {
+  const version = input.versions
+    .filter((item) => item.validFrom <= input.dealDate && (item.validTo == null || item.validTo >= input.dealDate))
+    .sort((left, right) => (left.validFrom < right.validFrom ? 1 : -1))[0];
+  const baseResult = (partial: Partial<DealQuote>): DealQuote => {
+    const merged: DealQuote = {
+      ready: false,
+      blocked: false,
+      manualRequired: false,
+      showSeparateBase: false,
+      message: labels.noRule,
+      versionId: version?.id ?? null,
+      countsAsRaise: input.countsAsRaise,
+      dealKindId: input.dealKindId,
+      entersAum: input.productName !== 'סיכונים',
+      calculationBase: null,
+      calculationBaseLabel: null,
+      ruleIds: { scope: null, trailing: null, ongoing: null, successFee: null },
+      decisions: input.decisions
+        .filter((item) => item.versionId === version?.id)
+        .map((item) => ({ key: item.key, status: item.status, value: item.value })),
+      lines: [],
+      figures: emptyFigures(),
+      explanations: emptyExplanations(),
+      legacy: zeroLegacy(),
+      ...partial,
+    };
+    merged.explanations = version
+      ? explanationsFor({
+          figures: merged.figures,
+          version,
+          splitRate: splitRateFor(version.id, input.productId, input.splits),
+          successFeeOpen:
+            merged.ruleIds.successFee != null &&
+            merged.decisions.some((item) => item.key === 'success_fee_base' && item.status === 'open'),
+          monthConfigured: paymentMonth(input.decisions, version.id) != null,
+        })
+      : emptyExplanations();
+    return merged;
+  };
+  if (!version) {
+    return baseResult({ blocked: true, message: labels.noRule });
+  }
+
+  const kinds = ['scope', 'trailing', 'ongoing_deposits', 'success_fee'] as const;
+  const matched = Object.fromEntries(
+    kinds.map((kind) => [
+      kind,
+      matchedRule(
+        input.rules,
+        version.id,
+        input.productId,
+        input.variantId,
+        input.institutionId,
+        input.institutionTypeId,
+        kind,
+      ),
+    ]),
+  ) as Record<(typeof kinds)[number], SettingsRateRule | null>;
+
+  const separateRule = kinds.map((kind) => matched[kind]).find((rule) => needsSeparate(rule)) ?? null;
+  const showSeparateBase = separateRule != null;
+  const calculationBaseLabel =
+    separateRule?.calculationBase === 'premium' ? 'פרמיה' : separateRule ? 'הפקדות שנתיות' : null;
+  if (showSeparateBase && input.separateBaseAgorot == null) {
+    return baseResult({
+      showSeparateBase: true,
+      manualRequired: matched.scope?.requiresManualAmount === true || input.productName === 'סיכונים',
+      calculationBase: separateRule?.calculationBase ?? null,
+      calculationBaseLabel,
+      message: 'צריך להזין את בסיס החישוב',
+      lines: [{ text: 'צריך להזין את בסיס החישוב' }],
+    });
+  }
+
+  const quoteKind = (kind: (typeof kinds)[number], baseAgorot: bigint): SettingsQuote =>
+    quoteSettings({
+      productId: input.productId,
+      variantId: input.variantId,
+      institutionId: input.institutionId,
+      institutionTypeId: input.institutionTypeId,
+      kind,
+      dealDate: input.dealDate,
+      baseAgorot,
+      versions: input.versions,
+      rules: input.rules,
+      splits: input.splits,
+      decisions: input.decisions,
+    });
+
+  const lines: QuoteLine[] = [];
+  const figures = emptyFigures();
+  const risks = input.productName === 'סיכונים';
+  let scopeGross: bigint | null = null;
+  let scopeNet: bigint | null = null;
+
+  const scopeBase = needsSeparate(matched.scope) ? input.separateBaseAgorot : input.aumAgorot;
+  const scopeQuote = quoteKind('scope', scopeBase ?? 0n);
+  const manualRequired = scopeQuote.manualRequired || (risks && scopeQuote.noRule);
+  if (manualRequired && input.manualGrossAgorot == null) {
+    return baseResult({
+      blocked: true,
+      manualRequired: true,
+      showSeparateBase,
+      calculationBase: separateRule?.calculationBase ?? matched.scope?.calculationBase ?? null,
+      calculationBaseLabel,
+      message: labels.manualRequired,
+      lines: [...descriptive(scopeQuote.lines), { text: labels.manualRequired }],
+      ruleIds: { scope: scopeQuote.ruleId, trailing: null, ongoing: null, successFee: null },
+    });
+  }
+
+  if (input.manualGrossAgorot != null && (manualRequired || (risks && scopeQuote.noRule))) {
+    scopeGross = input.manualGrossAgorot;
+    const split = splitRateFor(version.id, input.productId, input.splits);
+    const hq = parseDecimal(version.hqOverheadRate);
+    const splitDecimal = parseDecimal(split);
+    scopeNet = scopeNetAgorot(scopeGross, hq, splitDecimal, parseDecimal(version.vatRate));
+    figures.scopeGrossAgorot = scopeGross.toString();
+    figures.scopeNetAgorot = scopeNet.toString();
+    figures.afterHqAgorot = afterHqAgorot(scopeGross, hq).toString();
+    figures.afterSplitAgorot = afterSplitAgorot(scopeGross, hq, splitDecimal).toString();
+    figures.agencyShareAgorot = agencyShareAgorot(scopeGross, hq, splitDecimal).toString();
+    lines.push({ text: labels.manualRequired }, ...scopeWaterfallLines(scopeGross, version.hqOverheadRate, split, version.vatRate));
+  } else if (scopeQuote.grossAgorot != null && scopeQuote.netAgorot != null) {
+    scopeGross = BigInt(scopeQuote.grossAgorot);
+    const split = splitRateFor(version.id, input.productId, input.splits);
+    const hq = parseDecimal(version.hqOverheadRate);
+    const splitDecimal = parseDecimal(split);
+    scopeNet = scopeNetAgorot(scopeGross, hq, splitDecimal, parseDecimal(version.vatRate));
+    figures.scopeGrossAgorot = scopeGross.toString();
+    figures.scopeNetAgorot = scopeNet.toString();
+    figures.afterHqAgorot = afterHqAgorot(scopeGross, hq).toString();
+    figures.afterSplitAgorot = afterSplitAgorot(scopeGross, hq, splitDecimal).toString();
+    figures.agencyShareAgorot = agencyShareAgorot(scopeGross, hq, splitDecimal).toString();
+    lines.push(...descriptive(scopeQuote.lines), ...scopeWaterfallLines(scopeGross, version.hqOverheadRate, split, version.vatRate));
+  }
+
+  const trailingBase = needsSeparate(matched.trailing) ? input.separateBaseAgorot : input.aumAgorot;
+  const trailingQuote = matched.trailing ? quoteKind('trailing', trailingBase ?? 0n) : null;
+  if (trailingQuote && !trailingQuote.blocked && trailingQuote.grossAgorot != null) {
+    const annual = BigInt(trailingQuote.grossAgorot);
+    const monthly = roundDiv(annual, 12n);
+    const vat = parseDecimal(version.vatRate);
+    figures.trailingAnnualGrossAgorot = annual.toString();
+    figures.trailingAnnualNetAgorot = trailingNetAgorot(annual, vat).toString();
+    figures.trailingMonthlyGrossAgorot = monthly.toString();
+    figures.trailingMonthlyNetAgorot = trailingNetAgorot(monthly, vat).toString();
+    lines.push({ text: labels.kind.trailing }, ...descriptive(trailingQuote.lines), ...trailingWaterfallLines(annual, version.vatRate));
+  }
+
+  const ongoingBase = needsSeparate(matched.ongoing_deposits) ? input.separateBaseAgorot : input.aumAgorot;
+  const ongoingQuote = matched.ongoing_deposits ? quoteKind('ongoing_deposits', ongoingBase ?? 0n) : null;
+  if (ongoingQuote && !ongoingQuote.blocked && ongoingQuote.grossAgorot != null) {
+    figures.ongoingAnnualGrossAgorot = ongoingQuote.grossAgorot;
+    lines.push({ text: labels.kind.ongoing_deposits }, ...descriptive(ongoingQuote.lines));
+    lines.push(moneyLine(labels.kind.ongoing_deposits, BigInt(ongoingQuote.grossAgorot)));
+    const month = paymentMonth(input.decisions, version.id);
+    if (month == null) {
+      figures.ongoingExpectedPayment = null;
+      lines.push({ text: labels.annualPaymentUnconfigured });
+    } else {
+      const date = annualPaymentDate(input.dealDate, month);
+      figures.ongoingExpectedPayment = date;
+      lines.push({ text: `${labels.expectedPayment}: ${formatIso(date)}` });
+    }
+  }
+
+  const successQuote = matched.success_fee ? quoteKind('success_fee', input.aumAgorot) : null;
+  if (successQuote?.blocked) {
+    const reason =
+      successQuote.lines.find((line) => line.text.includes(labels.waiting))?.text ??
+      `${labels.decision.success_fee_base}: ${labels.waiting}`;
+    lines.push({ text: labels.kind.success_fee }, ...successQuote.lines);
+    return baseResult({
+      blocked: true,
+      ready: false,
+      manualRequired,
+      showSeparateBase,
+      calculationBase: separateRule?.calculationBase ?? matched.scope?.calculationBase ?? 'aum',
+      calculationBaseLabel,
+      message: reason,
+      lines,
+      figures,
+      ruleIds: {
+        scope: scopeQuote.ruleId,
+        trailing: trailingQuote?.ruleId ?? null,
+        ongoing: ongoingQuote?.ruleId ?? null,
+        successFee: successQuote.ruleId,
+      },
+    });
+  }
+
+  const hasMoney = scopeGross != null || figures.trailingAnnualGrossAgorot != null || figures.ongoingAnnualGrossAgorot != null;
+  if (!hasMoney) {
+    return baseResult({
+      blocked: true,
+      manualRequired,
+      showSeparateBase,
+      message: manualRequired ? labels.manualRequired : labels.noRule,
+      lines: lines.length > 0 ? lines : [{ text: labels.noRule }],
+    });
+  }
+
+  const legacy = {
+    grossScope: agorotToNumeric(scopeGross ?? 0n),
+    netScope: agorotToNumeric(scopeNet ?? 0n),
+    grossMonthly: agorotToNumeric(figures.trailingMonthlyGrossAgorot ? BigInt(figures.trailingMonthlyGrossAgorot) : 0n),
+    netMonthly: agorotToNumeric(figures.trailingMonthlyNetAgorot ? BigInt(figures.trailingMonthlyNetAgorot) : 0n),
+    annualGross: agorotToNumeric(figures.trailingAnnualGrossAgorot ? BigInt(figures.trailingAnnualGrossAgorot) : 0n),
+    annualNet: agorotToNumeric(figures.trailingAnnualNetAgorot ? BigInt(figures.trailingAnnualNetAgorot) : 0n),
+  };
+
+  return baseResult({
+    ready: true,
+    blocked: false,
+    manualRequired,
+    showSeparateBase,
+    message: null,
+    calculationBase: separateRule?.calculationBase ?? matched.scope?.calculationBase ?? 'aum',
+    calculationBaseLabel,
+    lines,
+    figures,
+    legacy,
+    ruleIds: {
+      scope: scopeQuote.ruleId,
+      trailing: trailingQuote?.ruleId ?? null,
+      ongoing: ongoingQuote?.ruleId ?? null,
+      successFee: successQuote?.ruleId ?? null,
+    },
+  });
+}
+
+export function addMonths(isoDate: string, months: number): string {
+  const year = Number(isoDate.slice(0, 4));
+  const month = Number(isoDate.slice(5, 7));
+  const day = Number(isoDate.slice(8, 10));
+  const total = year * 12 + (month - 1) + months;
+  const nextYear = Math.floor(total / 12);
+  const nextMonth = (total % 12) + 1;
+  const lastDay = new Date(Date.UTC(nextYear, nextMonth, 0)).getUTCDate();
+  const nextDay = Math.min(day, lastDay);
+  return `${nextYear}-${String(nextMonth).padStart(2, '0')}-${String(nextDay).padStart(2, '0')}`;
+}
+
+export function clawbackApplies(dealDate: string, leftOn: string, withinMonths: number): boolean {
+  return leftOn < addMonths(dealDate, withinMonths);
+}
+
+export function clawbackBaseFrom(decisions: SettingsDecision[], versionId: string): ClawbackBase {
+  const decision = decisions.find((item) => item.versionId === versionId && item.key === 'clawback_base');
+  return decision?.value === 'agent_net' ? 'agent_net' : 'gross_incl_vat';
+}
+
+export function clawbackLineAmounts(input: {
+  percent: string;
+  scopeGrossAgorot: bigint;
+  scopeNetAgorot: bigint;
+  base: ClawbackBase;
+}): { amountAgorot: bigint; netAgorot: bigint } {
+  const rate = parseDecimal(input.percent);
+  const grossPart = scaleAgorot(input.scopeGrossAgorot, rate);
+  const netPart = scaleAgorot(input.scopeNetAgorot, rate);
+  if (input.base === 'agent_net') {
+    return { amountAgorot: -netPart, netAgorot: -netPart };
+  }
+  return { amountAgorot: -grossPart, netAgorot: -netPart };
+}
+
+export interface ClawbackPlan {
+  applied: boolean;
+  message: string;
+  amountAgorot: bigint | null;
+  netAgorot: bigint | null;
+  rule: { versionId: string; withinMonths: number; percent: string; validFrom: string; base: ClawbackBase } | null;
+}
+
+export function planClientLeft(input: {
+  dealDate: string;
+  leftOn: string;
+  versions: SettingsVersion[];
+  clawbacks: SettingsClawbackRule[];
+  decisions: SettingsDecision[];
+  scopeGrossAgorot: bigint;
+  scopeNetAgorot: bigint;
+  alreadySettled: boolean;
+}): ClawbackPlan {
+  if (input.alreadySettled) {
+    return { applied: false, message: labels.noClawback, amountAgorot: null, netAgorot: null, rule: null };
+  }
+  const selected = clawbackForDate(input.versions, input.clawbacks, input.dealDate);
+  if (!selected) {
+    return { applied: false, message: labels.noClawback, amountAgorot: null, netAgorot: null, rule: null };
+  }
+  const base = clawbackBaseFrom(input.decisions, selected.versionId);
+  const rule = { ...selected, base };
+  if (!clawbackApplies(input.dealDate, input.leftOn, selected.withinMonths)) {
+    return { applied: false, message: labels.noClawback, amountAgorot: null, netAgorot: null, rule };
+  }
+  const amounts = clawbackLineAmounts({
+    percent: selected.percent,
+    scopeGrossAgorot: input.scopeGrossAgorot,
+    scopeNetAgorot: input.scopeNetAgorot,
+    base,
+  });
+  return {
+    applied: true,
+    message: labels.clawback,
+    amountAgorot: amounts.amountAgorot,
+    netAgorot: amounts.netAgorot,
+    rule,
+  };
+}
+
+export function remainingAgorot(scopeGrossAgorot: bigint, receivedAgorot: bigint): bigint {
+  return scopeGrossAgorot - receivedAgorot;
+}
+
+export interface CalculationSnapshot {
+  versionId: string | null;
+  versionValidFrom: string | null;
+  rates: { vatRate: string; hqOverheadRate: string; partnerSplitRate: string } | null;
+  ruleIds: DealQuote['ruleIds'];
+  decisions: DealQuote['decisions'];
+  lines: QuoteLine[];
+  countsAsRaise: boolean;
+  amounts: DealFigures;
+  explanations: DealExplanations;
+  dealKindId: string;
+  productId: string;
+  variantId: string | null;
+}
+
+export function intakeQuoteDate(dealDate: string): string {
+  return dealDate;
+}
+
+export function snapshotFrom(
+  quote: DealQuote,
+  productId: string,
+  variantId: string | null,
+  versionValidFrom: string | null,
+  rates: CalculationSnapshot['rates'],
+): CalculationSnapshot {
+  return {
+    versionId: quote.versionId,
+    versionValidFrom,
+    rates,
+    ruleIds: quote.ruleIds,
+    decisions: quote.decisions,
+    lines: quote.lines,
+    countsAsRaise: quote.countsAsRaise,
+    amounts: quote.figures,
+    explanations: quote.explanations,
+    dealKindId: quote.dealKindId,
+    productId,
+    variantId,
+  };
+}
+
+export function explainStoredClawback(input: {
+  amountAgorot: bigint;
+  netAgorot: bigint;
+  withinMonths: number;
+  percent: string;
+  validFrom: string;
+  base: ClawbackBase;
+  baseOpen: boolean;
+}): string {
+  return clawbackExplanation({
+    amount: formatAgorotWords(input.amountAgorot),
+    net: formatAgorotWords(input.netAgorot),
+    percent: formatRatePlain(input.percent),
+    withinMonths: input.withinMonths,
+    baseLabel: input.base === 'agent_net' ? labels.clawbackBase.agent_net : labels.clawbackBase.gross_incl_vat,
+    baseOpen: input.baseOpen,
+    versionDate: hebrewDate(input.validFrom),
+  });
+}
+
+export function explainBalance(dueAgorot: bigint, receivedAgorot: bigint): { received: string; remaining: string } {
+  const due = formatAgorotWords(dueAgorot);
+  const received = formatAgorotWords(receivedAgorot);
+  const remaining = formatAgorotWords(dueAgorot - receivedAgorot);
+  return {
+    received: receivedExplanation(received),
+    remaining: remainingExplanation({ due, received, remaining }),
+  };
+}
+
+export { legacyExplanation };
+
+function storedShekels(value: string): string {
+  return `${formatAgorot(shekelsToAgorot(value))} ₪`;
+}
+
+export function legacyBreakdown(input: {
+  grossScope: string | null;
+  netScope: string | null;
+  monthly: string | null;
+}): QuoteLine[] {
+  const lines: QuoteLine[] = [];
+  if (input.grossScope != null) lines.push({ text: `${labels.grossInclVat}: ${storedShekels(input.grossScope)}` });
+  if (input.netScope != null) lines.push({ text: `${labels.agentNet}: ${storedShekels(input.netScope)}` });
+  if (input.monthly != null) lines.push({ text: `${labels.monthlyTrailing}: ${storedShekels(input.monthly)}` });
+  return lines;
+}

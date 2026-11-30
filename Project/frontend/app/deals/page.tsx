@@ -2,11 +2,37 @@
 
 import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { legacyExplanation } from '../../../shared/explanations';
+import { labels } from '../../../shared/labels';
 import { Drawer } from '../../components/Drawer';
+import { HelpTip } from '../../components/HelpTip';
 import { Shell } from '../../components/Shell';
 import { api, ApiError } from '../../lib/api';
-import { formatDate, formatIls } from '../../lib/format';
-import type { Client, Deal, Manufacturer, Preview, ProductOption } from '../../lib/types';
+import { formatDate, formatIls, shekelsToAgorot } from '../../lib/format';
+import type { Client, Deal, Preview } from '../../lib/types';
+
+interface InstitutionOption {
+  id: string;
+  nameHe: string;
+}
+
+interface CatalogProduct {
+  id: string;
+  nameHe: string;
+  active: boolean;
+}
+
+interface CatalogVariant {
+  id: string;
+  productId: string;
+  nameHe: string;
+}
+
+interface DealKindOption {
+  id: string;
+  nameHe: string;
+  countsAsRaise: boolean;
+}
 
 export default function DealsPage() {
   return (
@@ -20,11 +46,15 @@ function DealsBody({ today }: { today: string }) {
   const focus = useSearchParams().get('deal');
   const [deals, setDeals] = useState<Deal[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
-  const [manufacturers, setManufacturers] = useState<Manufacturer[]>([]);
-  const [products, setProducts] = useState<ProductOption[]>([]);
+  const [manufacturers, setManufacturers] = useState<InstitutionOption[]>([]);
+  const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const [variants, setVariants] = useState<CatalogVariant[]>([]);
+  const [kinds, setKinds] = useState<DealKindOption[]>([]);
   const [clientId, setClientId] = useState('');
   const [manufacturerId, setManufacturerId] = useState('');
-  const [productType, setProductType] = useState('');
+  const [productId, setProductId] = useState('');
+  const [variantId, setVariantId] = useState('');
+  const [dealKindId, setDealKindId] = useState('');
   const [dealDate, setDealDate] = useState(today);
   const [expectedAmount, setExpectedAmount] = useState('');
   const [calculationBaseAmount, setCalculationBaseAmount] = useState('');
@@ -32,18 +62,23 @@ function DealsBody({ today }: { today: string }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Deal | null>(null);
+  const productVariants = variants.filter((variant) => variant.productId === productId);
 
   async function load() {
-    const [dealPayload, clientPayload, manufacturerPayload, productPayload] = await Promise.all([
+    const [dealPayload, clientPayload, manufacturerPayload, productPayload, kindPayload] = await Promise.all([
       api<{ deals: Deal[] }>('/api/deals'),
       api<{ clients: Client[] }>('/api/clients'),
-      api<{ manufacturers: Manufacturer[] }>('/api/manufacturers'),
-      api<{ products: ProductOption[] }>('/api/commission/products'),
+      api<{ institutions: InstitutionOption[] }>('/api/settings/institutions'),
+      api<{ products: CatalogProduct[]; variants: CatalogVariant[] }>('/api/settings/products'),
+      api<{ dealKinds: DealKindOption[] }>('/api/settings/deal-kinds'),
     ]);
     setDeals(dealPayload.deals);
     setClients(clientPayload.clients);
-    setManufacturers(manufacturerPayload.manufacturers);
-    setProducts(productPayload.products);
+    setManufacturers(manufacturerPayload.institutions);
+    setProducts(productPayload.products.filter((product) => product.active));
+    setVariants(productPayload.variants);
+    setKinds(kindPayload.dealKinds);
+    setDealKindId((current) => current || kindPayload.dealKinds.find((kind) => kind.nameHe === 'כסף חדש')?.id || kindPayload.dealKinds[0]?.id || '');
   }
 
   useEffect(() => {
@@ -51,26 +86,27 @@ function DealsBody({ today }: { today: string }) {
   }, []);
 
   useEffect(() => {
-    if (!focus) {
-      return;
-    }
+    if (!focus) return;
     document.getElementById(`deal-${focus}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [focus, deals]);
 
   useEffect(() => {
-    if (!manufacturerId || !productType || expectedAmount === '') {
+    if (!manufacturerId || !productId || expectedAmount === '' || !dealKindId) {
       setPreview(null);
       return;
     }
     const handle = window.setTimeout(() => {
       const body: Record<string, unknown> = {
         manufacturerId,
-        productType,
+        productId,
+        variantId: variantId || null,
+        dealKindId,
         dealDate,
-        expectedAmount: Number(expectedAmount),
+        expectedAmount,
+        clientId: clientId || undefined,
       };
-      if (calculationBaseAmount !== '') body.calculationBaseAmount = Number(calculationBaseAmount);
-      if (manualAmount !== '') body.manualAmount = Number(manualAmount);
+      if (calculationBaseAmount !== '') body.calculationBaseAmount = calculationBaseAmount;
+      if (manualAmount !== '') body.manualAmount = manualAmount;
       api<Preview>('/api/commission/preview', { method: 'POST', body: JSON.stringify(body) })
         .then(setPreview)
         .catch((caught: Error) => {
@@ -79,7 +115,7 @@ function DealsBody({ today }: { today: string }) {
         });
     }, 250);
     return () => window.clearTimeout(handle);
-  }, [manufacturerId, productType, dealDate, expectedAmount, calculationBaseAmount, manualAmount]);
+  }, [manufacturerId, productId, variantId, dealKindId, dealDate, expectedAmount, calculationBaseAmount, manualAmount, clientId]);
 
   async function createDeal(event: FormEvent) {
     event.preventDefault();
@@ -90,11 +126,13 @@ function DealsBody({ today }: { today: string }) {
         body: JSON.stringify({
           clientId,
           manufacturerId,
-          productType,
+          productId,
+          variantId: variantId || null,
+          dealKindId,
           dealDate,
-          expectedAmount: Number(expectedAmount),
-          ...(calculationBaseAmount !== '' ? { calculationBaseAmount: Number(calculationBaseAmount) } : {}),
-          ...(manualAmount !== '' ? { manualAmount: Number(manualAmount) } : {}),
+          expectedAmount,
+          ...(calculationBaseAmount !== '' ? { calculationBaseAmount } : {}),
+          ...(manualAmount !== '' ? { manualAmount } : {}),
         }),
       });
       setExpectedAmount('');
@@ -124,6 +162,16 @@ function DealsBody({ today }: { today: string }) {
               <input id="dealDate" type="date" value={dealDate} onChange={(event) => setDealDate(event.target.value)} required />
             </div>
             <div>
+              <label htmlFor="dealKind">{labels.dealKind}</label>
+              <select id="dealKind" value={dealKindId} onChange={(event) => setDealKindId(event.target.value)} required>
+                {kinds.map((kind) => (
+                  <option key={kind.id} value={kind.id}>
+                    {kind.nameHe}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
               <label htmlFor="clientId">לקוח</label>
               <select id="clientId" value={clientId} onChange={(event) => setClientId(event.target.value)} required>
                 <option value="">בחירה</option>
@@ -135,7 +183,7 @@ function DealsBody({ today }: { today: string }) {
               </select>
             </div>
             <div>
-              <label htmlFor="manufacturerId">יצרן</label>
+              <label htmlFor="manufacturerId">{labels.institution}</label>
               <select id="manufacturerId" value={manufacturerId} onChange={(event) => setManufacturerId(event.target.value)} required>
                 <option value="">בחירה</option>
                 {manufacturers.map((manufacturer) => (
@@ -146,47 +194,52 @@ function DealsBody({ today }: { today: string }) {
               </select>
             </div>
             <div>
-              <label htmlFor="productType">מוצר</label>
-              <select id="productType" value={productType} onChange={(event) => setProductType(event.target.value)} required>
+              <label htmlFor="productId">{labels.products}</label>
+              <select
+                id="productId"
+                value={productId}
+                onChange={(event) => {
+                  setProductId(event.target.value);
+                  setVariantId('');
+                }}
+                required
+              >
                 <option value="">בחירה</option>
                 {products.map((product) => (
-                  <option key={product.productType} value={product.productType}>
-                    {product.label}
+                  <option key={product.id} value={product.id}>
+                    {product.nameHe}
                   </option>
                 ))}
               </select>
             </div>
+            {productVariants.length > 0 ? (
+              <div>
+                <label htmlFor="variantId">{labels.assets.variant}</label>
+                <select id="variantId" value={variantId} onChange={(event) => setVariantId(event.target.value)}>
+                  <option value="">{labels.assets.noVariant}</option>
+                  {productVariants.map((variant) => (
+                    <option key={variant.id} value={variant.id}>
+                      {variant.nameHe}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
             <div>
-              <label htmlFor="expectedAmount">צפי סכום לתיק</label>
-              <input
-                id="expectedAmount"
-                inputMode="decimal"
-                value={expectedAmount}
-                onChange={(event) => setExpectedAmount(event.target.value)}
-                required
-              />
+              <label htmlFor="expectedAmount">{labels.amount}</label>
+              <input id="expectedAmount" inputMode="decimal" value={expectedAmount} onChange={(event) => setExpectedAmount(event.target.value)} required />
             </div>
           </div>
           {preview?.showSeparateBase ? (
             <>
-              <label htmlFor="baseAmount">{preview.calculationBaseLabel ?? 'בסיס חישוב'}</label>
-              <input
-                id="baseAmount"
-                inputMode="decimal"
-                value={calculationBaseAmount}
-                onChange={(event) => setCalculationBaseAmount(event.target.value)}
-              />
+              <label htmlFor="baseAmount">{preview.calculationBaseLabel ?? labels.separateBase}</label>
+              <input id="baseAmount" inputMode="decimal" value={calculationBaseAmount} onChange={(event) => setCalculationBaseAmount(event.target.value)} />
             </>
           ) : null}
           {preview?.showManualAmount ? (
             <>
-              <label htmlFor="manualAmount">סכום עמלה ידני</label>
-              <input
-                id="manualAmount"
-                inputMode="decimal"
-                value={manualAmount}
-                onChange={(event) => setManualAmount(event.target.value)}
-              />
+              <label htmlFor="manualAmount">{labels.manualRequired}</label>
+              <input id="manualAmount" inputMode="decimal" value={manualAmount} onChange={(event) => setManualAmount(event.target.value)} />
             </>
           ) : null}
           {preview ? <PreviewCard preview={preview} /> : null}
@@ -198,14 +251,7 @@ function DealsBody({ today }: { today: string }) {
         <div>
           {deals.length === 0 ? <p className="empty">עדיין אין עסקאות</p> : null}
           {deals.map((deal) => (
-            <DealCard
-              key={deal.id}
-              deal={deal}
-              today={today}
-              focused={focus === deal.id}
-              onChange={load}
-              onEdit={() => setEditing(deal)}
-            />
+            <DealCard key={deal.id} deal={deal} today={today} focused={focus === deal.id} onChange={load} onEdit={() => setEditing(deal)} />
           ))}
         </div>
       </div>
@@ -215,6 +261,8 @@ function DealsBody({ today }: { today: string }) {
           clients={clients}
           manufacturers={manufacturers}
           products={products}
+          variants={variants}
+          kinds={kinds}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -226,34 +274,53 @@ function DealsBody({ today }: { today: string }) {
   );
 }
 
-function PreviewCard({ preview }: { preview: Preview }) {
-  if (!preview.ready) {
-    return <p className="preview">{preview.message}</p>;
-  }
+function FigureList({
+  rows,
+}: {
+  rows: Array<{ label: string; value: string | null | undefined; explanation?: string | null }>;
+}) {
   return (
     <div className="preview">
-      <p>
-        <span>עמלת היקף ברוטו</span>
-        <strong>{formatIls(preview.grossScope)}</strong>
-      </p>
-      <p>
-        <span>נטו לכיס</span>
-        <strong>{formatIls(preview.netScope)}</strong>
-      </p>
-      <p>
-        <span>נפרעים חודשיים ברוטו</span>
-        <strong>{formatIls(preview.grossMonthlyOngoing)}</strong>
-      </p>
-      <p>
-        <span>נפרעים נטו</span>
-        <strong>{formatIls(preview.netMonthlyOngoing)}</strong>
-      </p>
-      <p>
-        <span>קצב שנתי</span>
-        <strong>{formatIls(preview.annualPaceNet)}</strong>
-      </p>
-      {preview.entersAum ? null : <p>הסכום לא נכנס לשווי התיק</p>}
+      {rows.map((row) => (
+        <p key={row.label}>
+          <span>{row.label}</span>
+          <strong>
+            {row.value ?? '—'}
+            {row.explanation ? <HelpTip text={row.explanation} /> : null}
+          </strong>
+        </p>
+      ))}
     </div>
+  );
+}
+
+function PreviewCard({ preview }: { preview: Preview }) {
+  return (
+    <section>
+      <h3>{labels.howCalculated}</h3>
+      {preview.message ? <p className="preview">{preview.message}</p> : null}
+      <FigureList
+        rows={[
+          { label: labels.scopeFigure, value: preview.scopeLabel, explanation: preview.explanations.scope },
+          { label: labels.trailingFigure, value: preview.trailingLabel, explanation: preview.explanations.trailingMonthly },
+          { label: labels.annualTrailing, value: preview.trailingAnnualLabel, explanation: preview.explanations.trailingAnnual },
+          { label: labels.kind.ongoing_deposits, value: preview.ongoingAnnualLabel, explanation: preview.explanations.ongoingAnnual },
+          { label: labels.agencyShare, value: preview.agencyShareLabel, explanation: preview.explanations.agencyShare },
+          { label: labels.myShare, value: preview.myShareLabel, explanation: preview.explanations.myShare },
+          { label: labels.received, value: preview.receivedLabel, explanation: preview.explanations.received },
+          { label: labels.remaining, value: preview.remainingLabel, explanation: preview.explanations.remaining },
+        ]}
+      />
+      {preview.raiseLabel ? <p className="meta">{preview.raiseLabel}</p> : null}
+      {preview.breakdown.length > 0 ? (
+        <div className="preview">
+          {preview.breakdown.map((line) => (
+            <p key={line.text}>{line.text}</p>
+          ))}
+        </div>
+      ) : null}
+      {preview.entersAum ? null : <p>הסכום לא נכנס לשווי התיק</p>}
+    </section>
   );
 }
 
@@ -271,33 +338,35 @@ function DealCard({
   onEdit: () => void;
 }) {
   const [actualAmount, setActualAmount] = useState(deal.expectedAmount ? String(deal.expectedAmount) : '');
-  const [calculationBaseAmount, setCalculationBaseAmount] = useState(
-    deal.calculationBaseAmount != null ? String(deal.calculationBaseAmount) : '',
-  );
+  const [calculationBaseAmount, setCalculationBaseAmount] = useState(deal.calculationBaseAmount != null ? String(deal.calculationBaseAmount) : '');
   const [manualAmount, setManualAmount] = useState(deal.manualAmount != null ? String(deal.manualAmount) : '');
   const [note, setNote] = useState(deal.note ?? '');
+  const [received, setReceived] = useState('');
+  const [leftOn, setLeftOn] = useState(today);
+  const [notice, setNotice] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const clawback = deal.lines.find((line) => line.kind === 'clawback');
 
   useEffect(() => {
-    if (deal.dealStatus !== 'SUBMITTED' || actualAmount === '') {
-      return;
-    }
+    if (deal.dealStatus !== 'SUBMITTED' || actualAmount === '' || !deal.productId) return;
     const handle = window.setTimeout(() => {
       const body: Record<string, unknown> = {
         manufacturerId: deal.manufacturerId,
-        productType: deal.productType,
-        dealDate: today,
-        expectedAmount: Number(actualAmount),
+        productId: deal.productId,
+        variantId: deal.variantId,
+        ...(deal.dealKindId ? { dealKindId: deal.dealKindId } : {}),
+        dealDate: deal.dealDate,
+        expectedAmount: actualAmount,
       };
-      if (calculationBaseAmount !== '') body.calculationBaseAmount = Number(calculationBaseAmount);
-      if (manualAmount !== '') body.manualAmount = Number(manualAmount);
+      if (calculationBaseAmount !== '') body.calculationBaseAmount = calculationBaseAmount;
+      if (manualAmount !== '') body.manualAmount = manualAmount;
       api<Preview>('/api/commission/preview', { method: 'POST', body: JSON.stringify(body) })
         .then(setPreview)
         .catch(() => setPreview(null));
     }, 250);
     return () => window.clearTimeout(handle);
-  }, [actualAmount, calculationBaseAmount, deal, manualAmount, today]);
+  }, [actualAmount, calculationBaseAmount, deal, manualAmount]);
 
   async function absorb() {
     setError(null);
@@ -305,9 +374,9 @@ function DealCard({
       await api(`/api/deals/${deal.id}/absorb`, {
         method: 'POST',
         body: JSON.stringify({
-          actualAmount: Number(actualAmount),
-          ...(calculationBaseAmount !== '' ? { calculationBaseAmount: Number(calculationBaseAmount) } : {}),
-          ...(manualAmount !== '' ? { manualAmount: Number(manualAmount) } : {}),
+          actualAmount,
+          ...(calculationBaseAmount !== '' ? { calculationBaseAmount } : {}),
+          ...(manualAmount !== '' ? { manualAmount } : {}),
         }),
       });
       await onChange();
@@ -329,8 +398,36 @@ function DealCard({
     }
   }
 
-  const chipClass =
-    deal.reconciliationStatus === 'DISCREPANCY' ? 'chip warn' : deal.reconciliationStatus === 'MATCHED' ? 'chip ok' : 'chip';
+  async function saveReceipt(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    try {
+      const agorot = shekelsToAgorot(received);
+      if (agorot == null) return;
+      await api(`/api/deals/${deal.id}/receipt`, { method: 'PATCH', body: JSON.stringify({ receivedAgorot: String(agorot) }) });
+      setReceived('');
+      await onChange();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'שמירת הסכום שהתקבל נכשלה');
+    }
+  }
+
+  async function markLeft(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    try {
+      const result = await api<{ applied: boolean; message: string }>(`/api/deals/${deal.id}/client-left`, {
+        method: 'POST',
+        body: JSON.stringify({ leftOn }),
+      });
+      setNotice(result.message);
+      await onChange();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'עדכון העזיבה נכשל');
+    }
+  }
+
+  const chipClass = deal.reconciliationStatus === 'DISCREPANCY' ? 'chip warn' : deal.reconciliationStatus === 'MATCHED' ? 'chip ok' : 'chip';
 
   return (
     <article id={`deal-${deal.id}`} className={focused ? 'card card-focus rise' : 'card rise'}>
@@ -340,18 +437,44 @@ function DealCard({
       </div>
       <p className="meta">
         {deal.manufacturerName} · {deal.productLabel}
+        {deal.variantLabel ? ` · ${deal.variantLabel}` : ''}
+        {deal.dealKindLabel ? ` · ${deal.dealKindLabel}` : ''}
         <strong>{deal.actualAmount != null ? formatIls(deal.actualAmount) : formatIls(deal.expectedAmount)}</strong>
       </p>
       <div className="chips">
         <span className="chip">{deal.dealStatusLabel}</span>
         <span className={chipClass}>{deal.reconciliationStatusLabel}</span>
+        {deal.raiseLabel ? <span className="chip">{deal.raiseLabel}</span> : null}
       </div>
-      <p className="meta">
-        צפי היקף נטו {formatIls(deal.expectedNetScope)}
-        {deal.recognizedNetScope != null ? ` · הוכר ${formatIls(deal.recognizedNetScope)}` : ''}
-        {deal.absorbedOn ? ` · נקלט ${formatDate(deal.absorbedOn)}` : ''}
-      </p>
+      <FigureList
+        rows={[
+          { label: labels.scopeFigure, value: deal.scopeLabel, explanation: deal.explanations.scope },
+          { label: labels.trailingFigure, value: deal.trailingLabel, explanation: deal.explanations.trailingMonthly },
+          { label: labels.annualTrailing, value: deal.trailingAnnualLabel, explanation: deal.explanations.trailingAnnual },
+          { label: labels.kind.ongoing_deposits, value: deal.ongoingAnnualLabel, explanation: deal.explanations.ongoingAnnual },
+          { label: labels.agencyShare, value: deal.agencyShareLabel, explanation: deal.explanations.agencyShare },
+          { label: labels.myShare, value: deal.myShareLabel, explanation: deal.explanations.myShare },
+          { label: labels.received, value: deal.receivedLabel, explanation: deal.explanations.received },
+          { label: labels.remaining, value: deal.remainingLabel, explanation: deal.explanations.remaining },
+        ]}
+      />
+      {deal.breakdown.length > 0 ? (
+        <div className="preview">
+          <p>{labels.howCalculated}</p>
+          {deal.breakdown.map((line) => (
+            <p key={line.text}>{line.text}</p>
+          ))}
+        </div>
+      ) : null}
       {deal.note ? <p>{deal.note}</p> : null}
+      {clawback ? (
+        <p className="meta">
+          {clawback.kindLabel}: {clawback.amountLabel}
+          {clawback.explanation ? <HelpTip text={clawback.explanation} /> : null}
+          {clawback.leftOn ? ` · ${formatDate(clawback.leftOn)}` : ''}
+        </p>
+      ) : null}
+      {notice ? <p>{notice}</p> : null}
       {deal.dealStatus === 'SUBMITTED' || deal.dealStatus === 'ABSORBED' ? (
         <button className="btn btn-ghost" type="button" onClick={onEdit}>
           עריכה
@@ -363,28 +486,18 @@ function DealCard({
           <input id={`actual-${deal.id}`} inputMode="decimal" value={actualAmount} onChange={(event) => setActualAmount(event.target.value)} />
           {deal.showSeparateBase || preview?.showSeparateBase ? (
             <>
-              <label htmlFor={`base-${deal.id}`}>{preview?.calculationBaseLabel ?? deal.calculationBaseLabel ?? 'בסיס חישוב'}</label>
-              <input
-                id={`base-${deal.id}`}
-                inputMode="decimal"
-                value={calculationBaseAmount}
-                onChange={(event) => setCalculationBaseAmount(event.target.value)}
-              />
+              <label htmlFor={`base-${deal.id}`}>{preview?.calculationBaseLabel ?? deal.calculationBaseLabel ?? labels.separateBase}</label>
+              <input id={`base-${deal.id}`} inputMode="decimal" value={calculationBaseAmount} onChange={(event) => setCalculationBaseAmount(event.target.value)} />
             </>
           ) : null}
           {deal.requiresManualAmount || preview?.showManualAmount ? (
             <>
-              <label htmlFor={`manual-${deal.id}`}>סכום עמלה ידני</label>
-              <input
-                id={`manual-${deal.id}`}
-                inputMode="decimal"
-                value={manualAmount}
-                onChange={(event) => setManualAmount(event.target.value)}
-              />
+              <label htmlFor={`manual-${deal.id}`}>{labels.manualRequired}</label>
+              <input id={`manual-${deal.id}`} inputMode="decimal" value={manualAmount} onChange={(event) => setManualAmount(event.target.value)} />
             </>
           ) : null}
           {preview ? <PreviewCard preview={preview} /> : null}
-          <button className="btn btn-primary" type="button" onClick={() => void absorb()} disabled={!preview?.ready}>
+          <button className="btn btn-primary" type="button" onClick={() => void absorb()} disabled={preview ? !preview.ready : false}>
             אשר וקלוט בתיק · {formatIls(Number(actualAmount || 0))}
           </button>
         </>
@@ -403,6 +516,24 @@ function DealCard({
           </div>
         </>
       ) : null}
+      {deal.dealStatus !== 'CHURNED' ? (
+        <>
+          <form onSubmit={saveReceipt}>
+            <label htmlFor={`received-${deal.id}`}>{labels.received}</label>
+            <input id={`received-${deal.id}`} inputMode="decimal" value={received} onChange={(event) => setReceived(event.target.value)} />
+            <button className="btn btn-ghost" type="submit">
+              {labels.saveReceipt}
+            </button>
+          </form>
+          <form onSubmit={markLeft}>
+            <label htmlFor={`left-${deal.id}`}>{labels.leaveDate}</label>
+            <input id={`left-${deal.id}`} type="date" value={leftOn} onChange={(event) => setLeftOn(event.target.value)} required />
+            <button className="btn btn-danger" type="submit">
+              {labels.clientLeft}
+            </button>
+          </form>
+        </>
+      ) : null}
       {error ? <p className="error">{error}</p> : null}
     </article>
   );
@@ -413,25 +544,29 @@ function EditDeal({
   clients,
   manufacturers,
   products,
+  variants,
+  kinds,
   onClose,
   onSaved,
 }: {
   deal: Deal;
   clients: Client[];
-  manufacturers: Manufacturer[];
-  products: ProductOption[];
+  manufacturers: InstitutionOption[];
+  products: CatalogProduct[];
+  variants: CatalogVariant[];
+  kinds: DealKindOption[];
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
   const submitted = deal.dealStatus === 'SUBMITTED';
   const [clientId, setClientId] = useState(deal.clientId);
   const [manufacturerId, setManufacturerId] = useState(deal.manufacturerId);
-  const [productType, setProductType] = useState(deal.productType);
+  const [productId, setProductId] = useState(deal.productId ?? '');
+  const [variantId, setVariantId] = useState(deal.variantId ?? '');
+  const [dealKindId, setDealKindId] = useState(deal.dealKindId ?? '');
   const [dealDate, setDealDate] = useState(deal.dealDate);
   const [expectedAmount, setExpectedAmount] = useState(String(deal.expectedAmount));
-  const [calculationBaseAmount, setCalculationBaseAmount] = useState(
-    deal.calculationBaseAmount != null ? String(deal.calculationBaseAmount) : '',
-  );
+  const [calculationBaseAmount, setCalculationBaseAmount] = useState(deal.calculationBaseAmount != null ? String(deal.calculationBaseAmount) : '');
   const [manualAmount, setManualAmount] = useState(deal.manualAmount != null ? String(deal.manualAmount) : '');
   const [actualAmount, setActualAmount] = useState(deal.actualAmount != null ? String(deal.actualAmount) : '');
   const [status, setStatus] = useState(deal.reconciliationStatus);
@@ -440,9 +575,26 @@ function EditDeal({
   const [error, setError] = useState<string | null>(null);
   const quoteDate = submitted ? dealDate : (deal.absorbedOn ?? deal.dealDate);
   const quoteAmount = submitted ? expectedAmount : actualAmount;
+  const productVariants = variants.filter((variant) => variant.productId === productId);
+
+  const legacyUntouched =
+    deal.legacy &&
+    submitted &&
+    manufacturerId === deal.manufacturerId &&
+    productId === (deal.productId ?? '') &&
+    variantId === (deal.variantId ?? '') &&
+    dealKindId === (deal.dealKindId ?? '') &&
+    dealDate === deal.dealDate &&
+    expectedAmount === String(deal.expectedAmount) &&
+    calculationBaseAmount === (deal.calculationBaseAmount != null ? String(deal.calculationBaseAmount) : '') &&
+    manualAmount === (deal.manualAmount != null ? String(deal.manualAmount) : '');
 
   useEffect(() => {
-    if (quoteAmount === '' || !manufacturerId || !productType) {
+    if (legacyUntouched) {
+      setPreview(null);
+      return;
+    }
+    if (quoteAmount === '' || !manufacturerId || (!productId && !deal.productType)) {
       setPreview(null);
       return;
     }
@@ -453,18 +605,19 @@ function EditDeal({
     const handle = window.setTimeout(() => {
       const body: Record<string, unknown> = {
         manufacturerId,
-        productType,
         dealDate: quoteDate,
-        expectedAmount: Number(quoteAmount),
+        expectedAmount: quoteAmount,
+        ...(productId ? { productId, variantId: variantId || null } : { productType: deal.productType }),
+        ...(dealKindId ? { dealKindId } : {}),
       };
-      if (calculationBaseAmount !== '') body.calculationBaseAmount = Number(calculationBaseAmount);
-      if (manualAmount !== '') body.manualAmount = Number(manualAmount);
+      if (calculationBaseAmount !== '') body.calculationBaseAmount = calculationBaseAmount;
+      if (manualAmount !== '') body.manualAmount = manualAmount;
       api<Preview>('/api/commission/preview', { method: 'POST', body: JSON.stringify(body) })
         .then(setPreview)
         .catch(() => setPreview(null));
     }, 250);
     return () => window.clearTimeout(handle);
-  }, [calculationBaseAmount, deal.reconciliationStatus, manualAmount, manufacturerId, productType, quoteAmount, quoteDate, submitted]);
+  }, [calculationBaseAmount, deal.productType, deal.reconciliationStatus, dealKindId, legacyUntouched, manualAmount, manufacturerId, productId, quoteAmount, quoteDate, submitted, variantId]);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -474,20 +627,21 @@ function EditDeal({
         ? {
             clientId,
             manufacturerId,
-            productType,
+            ...(productId ? { productId, variantId: variantId || null } : { productType: deal.productType }),
+            ...(dealKindId ? { dealKindId } : {}),
             dealDate,
-            expectedAmount: Number(expectedAmount),
-            calculationBaseAmount: calculationBaseAmount === '' ? null : Number(calculationBaseAmount),
-            manualAmount: manualAmount === '' ? null : Number(manualAmount),
+            expectedAmount,
+            calculationBaseAmount: calculationBaseAmount === '' ? null : calculationBaseAmount,
+            manualAmount: manualAmount === '' ? null : manualAmount,
           }
         : {
             reconciliationStatus: status,
             note: note.trim() === '' ? null : note.trim(),
             ...(deal.reconciliationStatus !== 'MATCHED'
               ? {
-                  actualAmount: Number(actualAmount),
-                  calculationBaseAmount: calculationBaseAmount === '' ? null : Number(calculationBaseAmount),
-                  manualAmount: manualAmount === '' ? null : Number(manualAmount),
+                  actualAmount,
+                  calculationBaseAmount: calculationBaseAmount === '' ? null : calculationBaseAmount,
+                  manualAmount: manualAmount === '' ? null : manualAmount,
                 }
               : {}),
           };
@@ -511,7 +665,15 @@ function EditDeal({
                 </option>
               ))}
             </select>
-            <label htmlFor="edit-maker">יצרן</label>
+            <label htmlFor="edit-kind">{labels.dealKind}</label>
+            <select id="edit-kind" value={dealKindId} onChange={(event) => setDealKindId(event.target.value)}>
+              {kinds.map((kind) => (
+                <option key={kind.id} value={kind.id}>
+                  {kind.nameHe}
+                </option>
+              ))}
+            </select>
+            <label htmlFor="edit-maker">{labels.institution}</label>
             <select id="edit-maker" value={manufacturerId} onChange={(event) => setManufacturerId(event.target.value)} required>
               {manufacturers.map((manufacturer) => (
                 <option key={manufacturer.id} value={manufacturer.id}>
@@ -519,17 +681,34 @@ function EditDeal({
                 </option>
               ))}
             </select>
-            <label htmlFor="edit-product">מוצר</label>
-            <select id="edit-product" value={productType} onChange={(event) => setProductType(event.target.value)} required>
-              {products.map((product) => (
-                <option key={product.productType} value={product.productType}>
-                  {product.label}
-                </option>
-              ))}
-            </select>
+            <label htmlFor="edit-product">{labels.products}</label>
+            {productId || products.length > 0 ? (
+              <select id="edit-product" value={productId} onChange={(event) => { setProductId(event.target.value); setVariantId(''); }} required>
+                {products.map((product) => (
+                  <option key={product.id} value={product.id}>
+                    {product.nameHe}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p>{deal.productLabel}</p>
+            )}
+            {productVariants.length > 0 ? (
+              <>
+                <label htmlFor="edit-variant">{labels.assets.variant}</label>
+                <select id="edit-variant" value={variantId} onChange={(event) => setVariantId(event.target.value)}>
+                  <option value="">{labels.assets.noVariant}</option>
+                  {productVariants.map((variant) => (
+                    <option key={variant.id} value={variant.id}>
+                      {variant.nameHe}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : null}
             <label htmlFor="edit-date">תאריך</label>
             <input id="edit-date" type="date" value={dealDate} onChange={(event) => setDealDate(event.target.value)} required />
-            <label htmlFor="edit-expected">צפי סכום</label>
+            <label htmlFor="edit-expected">{labels.amount}</label>
             <input id="edit-expected" inputMode="decimal" value={expectedAmount} onChange={(event) => setExpectedAmount(event.target.value)} required />
           </>
         ) : (
@@ -555,22 +734,17 @@ function EditDeal({
         )}
         {(submitted || deal.reconciliationStatus !== 'MATCHED') && (preview?.showSeparateBase || deal.showSeparateBase) ? (
           <>
-            <label htmlFor="edit-base">{preview?.calculationBaseLabel ?? deal.calculationBaseLabel ?? 'בסיס חישוב'}</label>
-            <input
-              id="edit-base"
-              inputMode="decimal"
-              value={calculationBaseAmount}
-              onChange={(event) => setCalculationBaseAmount(event.target.value)}
-            />
+            <label htmlFor="edit-base">{preview?.calculationBaseLabel ?? deal.calculationBaseLabel ?? labels.separateBase}</label>
+            <input id="edit-base" inputMode="decimal" value={calculationBaseAmount} onChange={(event) => setCalculationBaseAmount(event.target.value)} />
           </>
         ) : null}
         {(submitted || deal.reconciliationStatus !== 'MATCHED') && (preview?.showManualAmount || deal.requiresManualAmount) ? (
           <>
-            <label htmlFor="edit-manual">סכום עמלה ידני</label>
+            <label htmlFor="edit-manual">{labels.manualRequired}</label>
             <input id="edit-manual" inputMode="decimal" value={manualAmount} onChange={(event) => setManualAmount(event.target.value)} />
           </>
         ) : null}
-        {preview ? <PreviewCard preview={preview} /> : null}
+        {preview ? <PreviewCard preview={preview} /> : deal.legacy ? <PreviewCard preview={emptyLegacyPreview(deal)} /> : null}
         {error ? <p className="error">{error}</p> : null}
         <button className="btn btn-primary" type="submit" disabled={Boolean(preview && !preview.ready)}>
           שמירת עדכון
@@ -578,4 +752,33 @@ function EditDeal({
       </form>
     </Drawer>
   );
+}
+
+function emptyLegacyPreview(deal: Deal): Preview {
+  return {
+    ready: true,
+    message: legacyExplanation,
+    showSeparateBase: deal.showSeparateBase,
+    showManualAmount: deal.requiresManualAmount,
+    calculationBaseLabel: deal.calculationBaseLabel,
+    entersAum: deal.entersAum,
+    grossScope: deal.recognizedGrossScope ?? deal.expectedGrossScope,
+    netScope: deal.recognizedNetScope ?? deal.expectedNetScope,
+    grossMonthlyOngoing: deal.recognizedGrossMonthlyOngoing ?? deal.expectedGrossMonthlyOngoing,
+    netMonthlyOngoing: null,
+    annualPaceGross: null,
+    annualPaceNet: deal.recognizedAnnualPaceNet,
+    breakdown: deal.breakdown,
+    countsAsRaise: deal.countsAsRaise ?? true,
+    raiseLabel: deal.raiseLabel ?? '',
+    scopeLabel: deal.scopeLabel,
+    trailingLabel: deal.trailingLabel,
+    trailingAnnualLabel: deal.trailingAnnualLabel,
+    ongoingAnnualLabel: deal.ongoingAnnualLabel,
+    agencyShareLabel: deal.agencyShareLabel,
+    myShareLabel: deal.myShareLabel,
+    receivedLabel: deal.receivedLabel,
+    remainingLabel: deal.remainingLabel,
+    explanations: deal.explanations,
+  };
 }

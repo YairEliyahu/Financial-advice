@@ -71,6 +71,23 @@ Project/backend/          Express API, created when the service is built
 
 The application is not scaffolded yet. `Project/README.md` describes the module layout that the API will follow: one folder per domain, with a controller, a service, and a model kept apart.
 
+## End-to-end tests
+
+Playwright covers the Phase 3–4 flows and the main screens on a desktop Chromium project (1440×900) and an iPhone WebKit project. It never connects to the database in `Project/backend/.env`.
+
+```bash
+docker run -d --name shadow-ledger-e2e \
+  -e POSTGRES_USER=e2e -e POSTGRES_PASSWORD=e2e -e POSTGRES_DB=shadow_ledger_e2e \
+  -p 54329:5432 postgres:16
+export E2E_DATABASE_URL=postgresql://e2e:e2e@127.0.0.1:54329/shadow_ledger_e2e
+cd Project/frontend
+npm run test:e2e
+```
+
+`npm run test:e2e:ui` opens Playwright UI mode. The HTML report is written to `Project/frontend/playwright-report/`. Open it with `npx playwright show-report` from `Project/frontend`.
+
+Global setup migrates that database, seeds settings, creates a synthetic tenant with clients named `לקוח בדיקה 1` and `לקוח בדיקה 2`, signs in once, and reuses the saved session. It does not read `Project/backend/data/import/`.
+
 ## Status
 
 Specification and repository layout. The Next.js app and the Express API are the next build, and they are not part of this commit.

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import { DateField } from '../../components/DateField';
 import { Shell } from '../../components/Shell';
 import { api, ApiError } from '../../lib/api';
 import { formatDate, formatIls, formatRate } from '../../lib/format';
@@ -200,7 +201,7 @@ function AgreementBody() {
         <div className="form-grid two">
           <div>
             <label htmlFor="validFrom">בתוקף מ-</label>
-            <input id="validFrom" type="date" value={validFrom} onChange={(event) => setValidFrom(event.target.value)} required />
+            <DateField id="validFrom" value={validFrom} onChange={setValidFrom} required />
           </div>
           <div>
             <label htmlFor="vat">מע״מ</label>

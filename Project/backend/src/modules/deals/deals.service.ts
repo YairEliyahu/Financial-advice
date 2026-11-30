@@ -1,26 +1,37 @@
+import { legacyExplanation, legacyExplanations, type DealExplanations } from '../../../../shared/explanations.ts';
+import { labels, type DecisionKey } from '../../../../shared/labels.ts';
 import { DomainError } from '../../domain/errors.js';
 import { withTenantTransaction, type Db } from '../../db/transaction.js';
-import * as agreementsModel from '../agreements/agreements.model.js';
 import { CALCULATION_BASE_LABELS, PRODUCT_LABELS, type ProductType } from '../commission/catalog.js';
-import {
-  calculateDealCommission,
-  CalculationBaseRequiredError,
-  matchCommissionRule,
-  type CommissionQuote,
-} from '../commission/commission.service.js';
-import { ManualCommissionRequiredError, type WaterfallRates } from '../commission/commission.rules.js';
+import { formatAgorot, shekelsToAgorot } from '../commission/money.js';
 import * as clientsModel from '../clients/clients.model.js';
 import { jerusalemToday } from '../dashboard/dates.js';
-import * as manufacturersModel from '../manufacturers/manufacturers.model.js';
+import * as settingsModel from '../settings/settings.model.js';
 import * as dealsModel from './deals.model.js';
+import { priceDeal, type PricedDeal, type PricingInput } from './deals.pricing.js';
+import {
+  explainBalance,
+  explainStoredClawback,
+  intakeQuoteDate,
+  legacyBreakdown,
+  planClientLeft,
+  remainingAgorot,
+  type CalculationSnapshot,
+  type ClawbackBase,
+} from './deals.quote.js';
 
 export interface QuoteRequest {
-  productType: ProductType;
+  productType?: ProductType;
+  productId?: string;
+  variantId?: string | null;
+  dealKindId?: string;
+  assetId?: string | null;
   manufacturerId: string;
   dealDate: string;
-  aumAmount: number;
-  calculationBaseAmount?: number;
-  manualAmount?: number;
+  aumAmount: string | number;
+  calculationBaseAmount?: string | number;
+  manualAmount?: string | number;
+  clientId?: string;
 }
 
 export interface PreviewResult {
@@ -36,6 +47,18 @@ export interface PreviewResult {
   netMonthlyOngoing: number | null;
   annualPaceGross: number | null;
   annualPaceNet: number | null;
+  breakdown: Array<{ text: string }>;
+  countsAsRaise: boolean;
+  raiseLabel: string;
+  scopeLabel: string | null;
+  trailingLabel: string | null;
+  agencyShareLabel: string | null;
+  myShareLabel: string | null;
+  receivedLabel: string | null;
+  remainingLabel: string | null;
+  trailingAnnualLabel: string | null;
+  ongoingAnnualLabel: string | null;
+  explanations: DealExplanations;
 }
 
 const STATUS_LABELS: Record<dealsModel.DealStatus, string> = {
@@ -51,14 +74,92 @@ const RECONCILIATION_LABELS: Record<dealsModel.ReconciliationStatus, string> = {
   DISCREPANCY: 'פער',
 };
 
-function presentDeal(deal: dealsModel.DealRecord) {
+function shekelText(agorot: bigint | null): string | null {
+  return agorot == null ? null : `${formatAgorot(agorot)} ₪`;
+}
+
+function readSnapshot(value: unknown): CalculationSnapshot | null {
+  if (!value || typeof value !== 'object') return null;
+  const snapshot = value as CalculationSnapshot;
+  return Array.isArray(snapshot.lines) ? snapshot : null;
+}
+
+function presentDeal(deal: dealsModel.DealRecord, lines: dealsModel.CommissionLineRecord[]) {
+  const snapshot = readSnapshot(deal.calculationSnapshot);
+  const scopeText = deal.recognizedGrossScopeText ?? deal.expectedGrossScopeText;
+  const netText = deal.recognizedNetScopeText ?? deal.expectedNetScopeText;
+  const monthlyText = deal.recognizedGrossMonthlyText ?? deal.expectedGrossMonthlyText;
+  const scopeAgorot = scopeText ? shekelsToAgorot(scopeText) : 0n;
+  const received = BigInt(deal.receivedAgorot || '0');
+  const remaining = remainingAgorot(scopeAgorot, received);
+  const countsAsRaise = snapshot?.countsAsRaise ?? deal.countsAsRaise;
+  const breakdown = snapshot?.lines ?? legacyBreakdown({ grossScope: scopeText, netScope: netText, monthly: monthlyText });
+  const agency = snapshot?.amounts.agencyShareAgorot ? BigInt(snapshot.amounts.agencyShareAgorot) : null;
+  const mine = snapshot?.amounts.scopeNetAgorot
+    ? BigInt(snapshot.amounts.scopeNetAgorot)
+    : netText
+      ? shekelsToAgorot(netText)
+      : null;
+  const trailing = snapshot?.amounts.trailingMonthlyGrossAgorot
+    ? BigInt(snapshot.amounts.trailingMonthlyGrossAgorot)
+    : monthlyText
+      ? shekelsToAgorot(monthlyText)
+      : null;
+  const trailingAnnual = snapshot?.amounts.trailingAnnualGrossAgorot ? BigInt(snapshot.amounts.trailingAnnualGrossAgorot) : null;
+  const ongoingAnnual = snapshot?.amounts.ongoingAnnualGrossAgorot ? BigInt(snapshot.amounts.ongoingAnnualGrossAgorot) : null;
+  const balance = explainBalance(scopeAgorot, received);
+  const explanations: DealExplanations = snapshot?.explanations
+    ? { ...snapshot.explanations, received: balance.received, remaining: balance.remaining }
+    : legacyExplanations();
   return {
     ...deal,
-    productLabel: PRODUCT_LABELS[deal.productType],
+    productLabel: deal.productName ?? PRODUCT_LABELS[deal.productType],
+    variantLabel: deal.variantName,
+    dealKindLabel: deal.dealKindName,
     calculationBaseLabel: deal.calculationBase ? CALCULATION_BASE_LABELS[deal.calculationBase] : null,
     dealStatusLabel: STATUS_LABELS[deal.dealStatus],
     reconciliationStatusLabel: RECONCILIATION_LABELS[deal.reconciliationStatus],
+    legacy: snapshot == null,
+    countsAsRaise,
+    raiseLabel: countsAsRaise == null ? null : countsAsRaise ? labels.countsAsRaise : labels.notRaise,
+    breakdown,
+    scopeLabel: shekelText(scopeAgorot),
+    trailingLabel: shekelText(trailing),
+    trailingAnnualLabel: shekelText(trailingAnnual),
+    ongoingAnnualLabel: shekelText(ongoingAnnual),
+    agencyShareLabel: shekelText(agency),
+    myShareLabel: shekelText(mine),
+    receivedLabel: shekelText(received),
+    remainingLabel: shekelText(remaining),
+    remainingAgorot: remaining.toString(),
+    explanations,
+    lines: lines.map((line) => ({
+      ...line,
+      kindLabel: labels.lineKind[line.kind],
+      amountLabel: shekelText(BigInt(line.amountAgorot)),
+      netLabel: shekelText(BigInt(line.netAgorot)),
+      explanation: line.kind === 'clawback' ? clawbackExplanationFor(line, snapshot) : null,
+    })),
   };
+}
+
+function clawbackExplanationFor(line: dealsModel.CommissionLineRecord, snapshot: CalculationSnapshot | null): string {
+  if (!snapshot) return legacyExplanation;
+  const stored = line.clawbackSnapshot;
+  if (!stored || typeof stored !== 'object') return legacyExplanation;
+  const rule = stored as { withinMonths?: number; percent?: string; validFrom?: string; base?: string };
+  if (rule.withinMonths == null || rule.percent == null || rule.validFrom == null) return legacyExplanation;
+  const decision = snapshot.decisions.find((item) => item.key === 'clawback_base');
+  const base: ClawbackBase = rule.base === 'agent_net' ? 'agent_net' : 'gross_incl_vat';
+  return explainStoredClawback({
+    amountAgorot: BigInt(line.amountAgorot),
+    netAgorot: BigInt(line.netAgorot),
+    withinMonths: rule.withinMonths,
+    percent: rule.percent,
+    validFrom: rule.validFrom,
+    base,
+    baseOpen: decision?.status !== 'decided',
+  });
 }
 
 function sortDeals(deals: dealsModel.DealRecord[]): dealsModel.DealRecord[] {
@@ -73,116 +174,111 @@ function sortDeals(deals: dealsModel.DealRecord[]): dealsModel.DealRecord[] {
   });
 }
 
-async function quoteOn(db: Db, request: QuoteRequest): Promise<CommissionQuote> {
-  const manufacturer = await manufacturersModel.findManufacturer(db, request.manufacturerId);
-  if (!manufacturer) {
-    throw new DomainError('MANUFACTURER_NOT_FOUND');
-  }
-  const version = await agreementsModel.findVersionForDate(db, request.dealDate);
-  if (!version) {
-    throw new DomainError('NO_AGREEMENT');
-  }
-  const rules = await agreementsModel.listRules(db, version.id);
-  const rates: WaterfallRates = {
-    vatRate: version.vatRate,
-    hqOverheadRate: version.hqOverheadRate,
-    partnerSplitRate: version.partnerSplitRate,
-  };
-  return calculateDealCommission({
-    productType: request.productType,
-    manufacturer,
+function pricingInput(request: QuoteRequest, clientId?: string): PricingInput {
+  return {
+    ...(request.productId ? { productId: request.productId } : {}),
+    ...(request.productType ? { productType: request.productType } : {}),
+    variantId: request.variantId ?? null,
+    ...(request.dealKindId ? { dealKindId: request.dealKindId } : {}),
+    assetId: request.assetId ?? null,
+    manufacturerId: request.manufacturerId,
+    dealDate: request.dealDate,
     aumAmount: request.aumAmount,
-    rules,
-    rates,
-    agreementVersionId: version.id,
-    ...(request.calculationBaseAmount != null
-      ? { annualDeposits: request.calculationBaseAmount, premium: request.calculationBaseAmount }
-      : {}),
-    ...(request.manualAmount != null ? { manualAmount: request.manualAmount } : {}),
-  });
-}
-
-function snapshot(quote: CommissionQuote, rates: WaterfallRates) {
-  return {
-    ruleId: quote.ruleId,
-    agreementVersionId: quote.agreementVersionId,
-    rule: quote.rule,
-    rates,
-    grossScope: quote.grossScope,
-    netScope: quote.netScope,
-    grossMonthlyOngoing: quote.grossMonthlyOngoing,
-    netMonthlyOngoing: quote.netMonthlyOngoing,
-    annualPaceGross: quote.annualPaceGross,
-    annualPaceNet: quote.annualPaceNet,
+    calculationBaseAmount: request.calculationBaseAmount ?? null,
+    manualAmount: request.manualAmount ?? null,
+    ...(clientId ? { clientId } : {}),
   };
 }
 
-function emptyPreview(message: string, showSeparateBase: boolean, showManualAmount: boolean, label: string | null, entersAum: boolean): PreviewResult {
-  return {
-    ready: false,
-    message,
-    showSeparateBase,
-    showManualAmount,
-    calculationBaseLabel: label,
-    entersAum,
-    grossScope: null,
-    netScope: null,
-    grossMonthlyOngoing: null,
-    netMonthlyOngoing: null,
-    annualPaceGross: null,
-    annualPaceNet: null,
-  };
+function numberOrNull(value: string | null): number | null {
+  if (value == null) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
-function previewFromQuote(quote: CommissionQuote): PreviewResult {
+function previewFromPriced(priced: PricedDeal): PreviewResult {
+  const quote = priced.quote;
   return {
-    ready: true,
-    message: null,
+    ready: quote.ready,
+    message: quote.message,
     showSeparateBase: quote.showSeparateBase,
-    showManualAmount: quote.showManualAmount,
+    showManualAmount: quote.manualRequired,
     calculationBaseLabel: quote.calculationBaseLabel,
     entersAum: quote.entersAum,
-    grossScope: quote.grossScope,
-    netScope: quote.netScope,
-    grossMonthlyOngoing: quote.grossMonthlyOngoing,
-    netMonthlyOngoing: quote.netMonthlyOngoing,
-    annualPaceGross: quote.annualPaceGross,
-    annualPaceNet: quote.annualPaceNet,
+    grossScope: quote.ready ? numberOrNull(quote.legacy.grossScope) : null,
+    netScope: quote.ready ? numberOrNull(quote.legacy.netScope) : null,
+    grossMonthlyOngoing: quote.ready ? numberOrNull(quote.legacy.grossMonthly) : null,
+    netMonthlyOngoing: quote.ready ? numberOrNull(quote.legacy.netMonthly) : null,
+    annualPaceGross: quote.ready ? numberOrNull(quote.legacy.annualGross) : null,
+    annualPaceNet: quote.ready ? numberOrNull(quote.legacy.annualNet) : null,
+    breakdown: quote.lines,
+    countsAsRaise: quote.countsAsRaise,
+    raiseLabel: quote.countsAsRaise ? labels.countsAsRaise : labels.notRaise,
+    scopeLabel: quote.figures.scopeGrossAgorot ? `${formatAgorot(BigInt(quote.figures.scopeGrossAgorot))} ₪` : null,
+    trailingLabel: quote.figures.trailingMonthlyGrossAgorot
+      ? `${formatAgorot(BigInt(quote.figures.trailingMonthlyGrossAgorot))} ₪`
+      : null,
+    agencyShareLabel: quote.figures.agencyShareAgorot ? `${formatAgorot(BigInt(quote.figures.agencyShareAgorot))} ₪` : null,
+    myShareLabel: quote.figures.scopeNetAgorot ? `${formatAgorot(BigInt(quote.figures.scopeNetAgorot))} ₪` : null,
+    receivedLabel: `${formatAgorot(0n)} ₪`,
+    remainingLabel: quote.figures.scopeGrossAgorot ? `${formatAgorot(BigInt(quote.figures.scopeGrossAgorot))} ₪` : null,
+    trailingAnnualLabel: quote.figures.trailingAnnualGrossAgorot
+      ? `${formatAgorot(BigInt(quote.figures.trailingAnnualGrossAgorot))} ₪`
+      : null,
+    ongoingAnnualLabel: quote.figures.ongoingAnnualGrossAgorot
+      ? `${formatAgorot(BigInt(quote.figures.ongoingAnnualGrossAgorot))} ₪`
+      : null,
+    explanations: quote.explanations,
   };
+}
+
+async function persistLines(db: Db, tenantId: string, dealId: string, priced: PricedDeal): Promise<void> {
+  const figures = priced.quote.figures;
+  if (figures.scopeGrossAgorot != null && figures.scopeNetAgorot != null) {
+    await dealsModel.upsertEarnedLine(db, {
+      tenantId,
+      dealId,
+      kind: 'scope',
+      amountAgorot: BigInt(figures.scopeGrossAgorot),
+      netAgorot: BigInt(figures.scopeNetAgorot),
+    });
+  }
+  if (figures.trailingAnnualGrossAgorot != null && figures.trailingAnnualNetAgorot != null) {
+    await dealsModel.upsertEarnedLine(db, {
+      tenantId,
+      dealId,
+      kind: 'trailing',
+      amountAgorot: BigInt(figures.trailingAnnualGrossAgorot),
+      netAgorot: BigInt(figures.trailingAnnualNetAgorot),
+    });
+  }
+}
+
+async function savePriced(db: Db, dealId: string, priced: PricedDeal, tenantId: string): Promise<void> {
+  await dealsModel.savePhase4(db, dealId, {
+    productId: priced.productId,
+    variantId: priced.variantId,
+    dealKindId: priced.dealKindId,
+    assetId: priced.assetId,
+    calculationSnapshot: priced.snapshot,
+  });
+  await persistLines(db, tenantId, dealId, priced);
 }
 
 export async function preview(tenantId: string, request: QuoteRequest): Promise<PreviewResult> {
-  return withTenantTransaction(tenantId, async (db) => {
-    const manufacturer = await manufacturersModel.findManufacturer(db, request.manufacturerId);
-    if (!manufacturer) {
-      throw new DomainError('MANUFACTURER_NOT_FOUND');
-    }
-    const version = await agreementsModel.findVersionForDate(db, request.dealDate);
-    if (!version) {
-      throw new DomainError('NO_AGREEMENT');
-    }
-    const rules = await agreementsModel.listRules(db, version.id);
-    const rule = matchCommissionRule(rules, request.productType, manufacturer);
-    try {
-      return previewFromQuote(await quoteOn(db, request));
-    } catch (error) {
-      if (error instanceof CalculationBaseRequiredError || error instanceof ManualCommissionRequiredError) {
-        return emptyPreview(
-          error instanceof ManualCommissionRequiredError ? 'חובה להזין סכום עמלה ידני' : 'צריך להזין את בסיס החישוב',
-          rule.calculationBase !== 'AUM',
-          rule.requiresManualAmount,
-          CALCULATION_BASE_LABELS[rule.calculationBase],
-          rule.entersAum,
-        );
-      }
-      throw error;
-    }
-  });
+  return withTenantTransaction(tenantId, async (db) => previewFromPriced(await priceDeal(db, pricingInput(request, request.clientId))));
 }
 
 export async function listDeals(tenantId: string) {
-  const deals = await withTenantTransaction(tenantId, (db) => dealsModel.listDeals(db));
-  return sortDeals(deals).map(presentDeal);
+  return withTenantTransaction(tenantId, async (db) => {
+    const deals = sortDeals(await dealsModel.listDeals(db));
+    const lines = await dealsModel.listCommissionLines(db);
+    return deals.map((deal) => presentDeal(deal, lines.filter((line) => line.dealId === deal.id)));
+  });
+}
+
+async function shown(db: Db, deal: dealsModel.DealRecord) {
+  return presentDeal(deal, await dealsModel.listCommissionLines(db, deal.id));
 }
 
 export async function createDeal(
@@ -194,45 +290,41 @@ export async function createDeal(
     if (!client) {
       throw new DomainError('CLIENT_NOT_FOUND');
     }
-    const quote = await quoteOn(db, input);
-    const version = await agreementsModel.findVersionForDate(db, input.dealDate);
-    if (!version) {
-      throw new DomainError('NO_AGREEMENT');
+    const priced = await priceDeal(db, pricingInput(input, input.clientId));
+    if (!priced.quote.ready || !priced.quote.versionId) {
+      throw new DomainError('QUOTE_BLOCKED', priced.quote.message ?? labels.quoteBlocked);
     }
     const deal = await dealsModel.insertDeal(db, {
       tenantId,
       clientId: input.clientId,
       manufacturerId: input.manufacturerId,
-      productType: input.productType,
+      productType: priced.productType,
       dealDate: input.dealDate,
-      expectedAmount: input.aumAmount,
-      calculationBaseAmount: input.calculationBaseAmount ?? null,
-      manualAmount: input.manualAmount ?? null,
-      expectedGrossScope: quote.grossScope,
-      expectedNetScope: quote.netScope,
-      expectedGrossMonthlyOngoing: quote.grossMonthlyOngoing,
-      expectedNetMonthlyOngoing: quote.netMonthlyOngoing,
-      expectedAnnualPaceGross: quote.annualPaceGross,
-      expectedAnnualPaceNet: quote.annualPaceNet,
-      entersAum: quote.entersAum,
-      showSeparateBase: quote.showSeparateBase,
-      requiresManualAmount: quote.requiresManualAmount,
-      calculationBase: quote.calculationBase,
-      agreementVersionId: quote.agreementVersionId,
-      ruleSnapshot: snapshot(quote, {
-        vatRate: version.vatRate,
-        hqOverheadRate: version.hqOverheadRate,
-        partnerSplitRate: version.partnerSplitRate,
-      }),
+      expectedAmount: priced.aumText,
+      calculationBaseAmount: priced.baseText,
+      manualAmount: priced.manualText,
+      expectedGrossScope: priced.quote.legacy.grossScope,
+      expectedNetScope: priced.quote.legacy.netScope,
+      expectedGrossMonthlyOngoing: priced.quote.legacy.grossMonthly,
+      expectedNetMonthlyOngoing: priced.quote.legacy.netMonthly,
+      expectedAnnualPaceGross: priced.quote.legacy.annualGross,
+      expectedAnnualPaceNet: priced.quote.legacy.annualNet,
+      entersAum: priced.quote.entersAum,
+      showSeparateBase: priced.quote.showSeparateBase,
+      requiresManualAmount: priced.quote.manualRequired,
+      calculationBase: priced.calculationBase,
+      agreementVersionId: priced.quote.versionId,
+      ruleSnapshot: priced.snapshot,
     });
-    return presentDeal(deal);
+    await savePriced(db, deal.id, priced, tenantId);
+    return shown(db, (await dealsModel.findDealForUpdate(db, deal.id)) ?? deal);
   });
 }
 
 export async function absorbDeal(
   tenantId: string,
   dealId: string,
-  input: { actualAmount: number; calculationBaseAmount?: number; manualAmount?: number },
+  input: { actualAmount: string | number; calculationBaseAmount?: string | number; manualAmount?: string | number },
 ) {
   return withTenantTransaction(tenantId, async (db) => {
     const existing = await dealsModel.findDealForUpdate(db, dealId);
@@ -243,44 +335,42 @@ export async function absorbDeal(
       throw new DomainError('ALREADY_ABSORBED');
     }
     const absorbedOn = jerusalemToday();
-    const calculationBaseAmount = input.calculationBaseAmount ?? existing.calculationBaseAmount ?? undefined;
-    const manualAmount = input.manualAmount ?? existing.manualAmount ?? undefined;
-    const quote = await quoteOn(db, {
-      productType: existing.productType,
+    const priced = await priceDeal(db, {
+      ...(existing.productId ? { productId: existing.productId } : { productType: existing.productType }),
+      variantId: existing.variantId,
+      ...(existing.dealKindId ? { dealKindId: existing.dealKindId } : {}),
+      assetId: existing.assetId,
       manufacturerId: existing.manufacturerId,
-      dealDate: absorbedOn,
+      clientId: existing.clientId,
+      dealDate: intakeQuoteDate(existing.dealDate),
       aumAmount: input.actualAmount,
-      ...(calculationBaseAmount != null ? { calculationBaseAmount } : {}),
-      ...(manualAmount != null ? { manualAmount } : {}),
+      calculationBaseAmount: input.calculationBaseAmount ?? existing.calculationBaseAmount,
+      manualAmount: input.manualAmount ?? existing.manualAmount,
     });
-    const version = await agreementsModel.findVersionForDate(db, absorbedOn);
-    if (!version) {
-      throw new DomainError('NO_AGREEMENT');
+    if (!priced.quote.ready || !priced.quote.versionId) {
+      throw new DomainError('QUOTE_BLOCKED', priced.quote.message ?? labels.quoteBlocked);
     }
     const deal = await dealsModel.markAbsorbed(db, {
       dealId,
       absorbedOn,
-      actualAmount: input.actualAmount,
-      calculationBaseAmount: calculationBaseAmount ?? null,
-      manualAmount: manualAmount ?? null,
-      recognizedGrossScope: quote.grossScope,
-      recognizedNetScope: quote.netScope,
-      recognizedGrossMonthlyOngoing: quote.grossMonthlyOngoing,
-      recognizedNetMonthlyOngoing: quote.netMonthlyOngoing,
-      recognizedAnnualPaceGross: quote.annualPaceGross,
-      recognizedAnnualPaceNet: quote.annualPaceNet,
-      entersAum: quote.entersAum,
-      showSeparateBase: quote.showSeparateBase,
-      requiresManualAmount: quote.requiresManualAmount,
-      calculationBase: quote.calculationBase,
-      agreementVersionId: quote.agreementVersionId,
-      ruleSnapshot: snapshot(quote, {
-        vatRate: version.vatRate,
-        hqOverheadRate: version.hqOverheadRate,
-        partnerSplitRate: version.partnerSplitRate,
-      }),
+      actualAmount: priced.aumText,
+      calculationBaseAmount: priced.baseText,
+      manualAmount: priced.manualText,
+      recognizedGrossScope: priced.quote.legacy.grossScope,
+      recognizedNetScope: priced.quote.legacy.netScope,
+      recognizedGrossMonthlyOngoing: priced.quote.legacy.grossMonthly,
+      recognizedNetMonthlyOngoing: priced.quote.legacy.netMonthly,
+      recognizedAnnualPaceGross: priced.quote.legacy.annualGross,
+      recognizedAnnualPaceNet: priced.quote.legacy.annualNet,
+      entersAum: priced.quote.entersAum,
+      showSeparateBase: priced.quote.showSeparateBase,
+      requiresManualAmount: priced.quote.manualRequired,
+      calculationBase: priced.calculationBase,
+      agreementVersionId: priced.quote.versionId,
+      ruleSnapshot: priced.snapshot,
     });
-    return presentDeal(deal);
+    await savePriced(db, deal.id, priced, tenantId);
+    return shown(db, (await dealsModel.findDealForUpdate(db, deal.id)) ?? deal);
   });
 }
 
@@ -288,13 +378,17 @@ export interface DealPatch {
   clientId?: string;
   manufacturerId?: string;
   productType?: ProductType;
+  productId?: string;
+  variantId?: string | null;
+  dealKindId?: string;
+  assetId?: string | null;
   dealDate?: string;
-  expectedAmount?: number;
-  calculationBaseAmount?: number | null;
-  manualAmount?: number | null;
+  expectedAmount?: string | number;
+  calculationBaseAmount?: string | number | null;
+  manualAmount?: string | number | null;
   reconciliationStatus?: 'PENDING_REVIEW' | 'MATCHED' | 'DISCREPANCY';
   note?: string | null;
-  actualAmount?: number;
+  actualAmount?: string | number;
 }
 
 function hasOwn(input: object, key: string): boolean {
@@ -320,6 +414,9 @@ export async function updateDeal(tenantId: string, dealId: string, input: DealPa
       const financial =
         input.manufacturerId != null ||
         input.productType != null ||
+        input.productId != null ||
+        input.variantId !== undefined ||
+        input.dealKindId != null ||
         input.dealDate != null ||
         input.expectedAmount != null ||
         hasOwn(input, 'calculationBaseAmount') ||
@@ -333,56 +430,57 @@ export async function updateDeal(tenantId: string, dealId: string, input: DealPa
       }
       if (!financial) {
         const deal = await dealsModel.updateSubmittedIdentity(db, dealId, clientId, note);
-        return presentDeal(deal);
+        return shown(db, deal);
       }
       const manufacturerId = input.manufacturerId ?? existing.manufacturerId;
-      const productType = input.productType ?? existing.productType;
       const dealDate = input.dealDate ?? existing.dealDate;
       const expectedAmount = input.expectedAmount ?? existing.expectedAmount;
       const calculationBaseAmount = hasOwn(input, 'calculationBaseAmount')
         ? (input.calculationBaseAmount ?? null)
         : existing.calculationBaseAmount;
       const manualAmount = hasOwn(input, 'manualAmount') ? (input.manualAmount ?? null) : existing.manualAmount;
-      const quote = await quoteOn(db, {
-        productType,
+      const productId = input.productId ?? existing.productId ?? undefined;
+      const dealKindId = input.dealKindId ?? existing.dealKindId ?? undefined;
+      const priced = await priceDeal(db, {
+        ...(productId ? { productId } : { productType: input.productType ?? existing.productType }),
+        variantId: input.variantId !== undefined ? input.variantId : existing.variantId,
+        ...(dealKindId ? { dealKindId } : {}),
+        assetId: input.assetId !== undefined ? input.assetId : existing.assetId,
         manufacturerId,
+        clientId,
         dealDate,
         aumAmount: expectedAmount,
-        ...(calculationBaseAmount != null ? { calculationBaseAmount } : {}),
-        ...(manualAmount != null ? { manualAmount } : {}),
+        calculationBaseAmount,
+        manualAmount,
       });
-      const version = await agreementsModel.findVersionForDate(db, dealDate);
-      if (!version) {
-        throw new DomainError('NO_AGREEMENT');
+      if (!priced.quote.ready || !priced.quote.versionId) {
+        throw new DomainError('QUOTE_BLOCKED', priced.quote.message ?? labels.quoteBlocked);
       }
       const deal = await dealsModel.updateSubmittedDeal(db, {
         dealId,
         clientId,
         manufacturerId,
-        productType,
+        productType: priced.productType,
         dealDate,
-        expectedAmount,
-        calculationBaseAmount,
-        manualAmount,
-        expectedGrossScope: quote.grossScope,
-        expectedNetScope: quote.netScope,
-        expectedGrossMonthlyOngoing: quote.grossMonthlyOngoing,
-        expectedNetMonthlyOngoing: quote.netMonthlyOngoing,
-        expectedAnnualPaceGross: quote.annualPaceGross,
-        expectedAnnualPaceNet: quote.annualPaceNet,
-        entersAum: quote.entersAum,
-        showSeparateBase: quote.showSeparateBase,
-        requiresManualAmount: quote.requiresManualAmount,
-        calculationBase: quote.calculationBase,
-        agreementVersionId: quote.agreementVersionId,
-        ruleSnapshot: snapshot(quote, {
-          vatRate: version.vatRate,
-          hqOverheadRate: version.hqOverheadRate,
-          partnerSplitRate: version.partnerSplitRate,
-        }),
+        expectedAmount: priced.aumText,
+        calculationBaseAmount: priced.baseText,
+        manualAmount: priced.manualText,
+        expectedGrossScope: priced.quote.legacy.grossScope,
+        expectedNetScope: priced.quote.legacy.netScope,
+        expectedGrossMonthlyOngoing: priced.quote.legacy.grossMonthly,
+        expectedNetMonthlyOngoing: priced.quote.legacy.netMonthly,
+        expectedAnnualPaceGross: priced.quote.legacy.annualGross,
+        expectedAnnualPaceNet: priced.quote.legacy.annualNet,
+        entersAum: priced.quote.entersAum,
+        showSeparateBase: priced.quote.showSeparateBase,
+        requiresManualAmount: priced.quote.manualRequired,
+        calculationBase: priced.calculationBase,
+        agreementVersionId: priced.quote.versionId,
+        ruleSnapshot: priced.snapshot,
         note,
       });
-      return presentDeal(deal);
+      await savePriced(db, deal.id, priced, tenantId);
+      return shown(db, (await dealsModel.findDealForUpdate(db, deal.id)) ?? deal);
     }
 
     if (
@@ -412,40 +510,40 @@ export async function updateDeal(tenantId: string, dealId: string, input: DealPa
         ? (input.calculationBaseAmount ?? null)
         : existing.calculationBaseAmount;
       const manualAmount = hasOwn(input, 'manualAmount') ? (input.manualAmount ?? null) : existing.manualAmount;
-      const quote = await quoteOn(db, {
-        productType: existing.productType,
+      const priced = await priceDeal(db, {
+        ...(existing.productId ? { productId: existing.productId } : { productType: existing.productType }),
+        variantId: existing.variantId,
+        ...(existing.dealKindId ? { dealKindId: existing.dealKindId } : {}),
+        assetId: existing.assetId,
         manufacturerId: existing.manufacturerId,
-        dealDate: existing.absorbedOn,
+        clientId: existing.clientId,
+        dealDate: intakeQuoteDate(existing.dealDate),
         aumAmount: actualAmount,
-        ...(calculationBaseAmount != null ? { calculationBaseAmount } : {}),
-        ...(manualAmount != null ? { manualAmount } : {}),
+        calculationBaseAmount,
+        manualAmount,
       });
-      const version = await agreementsModel.findVersionForDate(db, existing.absorbedOn);
-      if (!version) {
-        throw new DomainError('NO_AGREEMENT');
+      if (!priced.quote.ready || !priced.quote.versionId) {
+        throw new DomainError('QUOTE_BLOCKED', priced.quote.message ?? labels.quoteBlocked);
       }
       await dealsModel.correctAbsorbedSnapshot(db, {
         dealId,
-        actualAmount,
-        calculationBaseAmount,
-        manualAmount,
-        recognizedGrossScope: quote.grossScope,
-        recognizedNetScope: quote.netScope,
-        recognizedGrossMonthlyOngoing: quote.grossMonthlyOngoing,
-        recognizedNetMonthlyOngoing: quote.netMonthlyOngoing,
-        recognizedAnnualPaceGross: quote.annualPaceGross,
-        recognizedAnnualPaceNet: quote.annualPaceNet,
-        entersAum: quote.entersAum,
-        showSeparateBase: quote.showSeparateBase,
-        requiresManualAmount: quote.requiresManualAmount,
-        calculationBase: quote.calculationBase,
-        agreementVersionId: quote.agreementVersionId,
-        ruleSnapshot: snapshot(quote, {
-          vatRate: version.vatRate,
-          hqOverheadRate: version.hqOverheadRate,
-          partnerSplitRate: version.partnerSplitRate,
-        }),
+        actualAmount: priced.aumText,
+        calculationBaseAmount: priced.baseText,
+        manualAmount: priced.manualText,
+        recognizedGrossScope: priced.quote.legacy.grossScope,
+        recognizedNetScope: priced.quote.legacy.netScope,
+        recognizedGrossMonthlyOngoing: priced.quote.legacy.grossMonthly,
+        recognizedNetMonthlyOngoing: priced.quote.legacy.netMonthly,
+        recognizedAnnualPaceGross: priced.quote.legacy.annualGross,
+        recognizedAnnualPaceNet: priced.quote.legacy.annualNet,
+        entersAum: priced.quote.entersAum,
+        showSeparateBase: priced.quote.showSeparateBase,
+        requiresManualAmount: priced.quote.manualRequired,
+        calculationBase: priced.calculationBase,
+        agreementVersionId: priced.quote.versionId,
+        ruleSnapshot: priced.snapshot,
       });
+      await savePriced(db, dealId, priced, tenantId);
     }
 
     const nextStatus = input.reconciliationStatus ?? existing.reconciliationStatus;
@@ -457,13 +555,13 @@ export async function updateDeal(tenantId: string, dealId: string, input: DealPa
     }
     if (input.reconciliationStatus != null || hasOwn(input, 'note')) {
       const deal = await dealsModel.updateReconciliation(db, dealId, nextStatus, note);
-      return presentDeal(deal);
+      return shown(db, deal);
     }
     const deal = await dealsModel.findDealForUpdate(db, dealId);
     if (!deal) {
       throw new DomainError('DEAL_NOT_FOUND');
     }
-    return presentDeal(deal);
+    return shown(db, deal);
   });
 }
 
@@ -485,6 +583,95 @@ export async function reconcileDeal(
     }
     const note = input.status === 'DISCREPANCY' ? input.note : existing.note;
     const deal = await dealsModel.updateReconciliation(db, dealId, input.status, note);
-    return presentDeal(deal);
+    return shown(db, deal);
+  });
+}
+
+export async function recordReceipt(tenantId: string, dealId: string, receivedAgorot: string) {
+  return withTenantTransaction(tenantId, async (db) => {
+    const existing = await dealsModel.findDealForUpdate(db, dealId);
+    if (!existing) throw new DomainError('DEAL_NOT_FOUND');
+    await dealsModel.setReceivedAgorot(db, dealId, receivedAgorot);
+    const deal = await dealsModel.findDealForUpdate(db, dealId);
+    if (!deal) throw new DomainError('DEAL_NOT_FOUND');
+    return shown(db, deal);
+  });
+}
+
+export async function clientLeft(tenantId: string, dealId: string, leftOn: string) {
+  return withTenantTransaction(tenantId, async (db) => {
+    const existing = await dealsModel.findDealForUpdate(db, dealId);
+    if (!existing) throw new DomainError('DEAL_NOT_FOUND');
+    const currentLines = await dealsModel.listCommissionLines(db, dealId);
+    const existingClawback = currentLines.find((line) => line.kind === 'clawback');
+    if (existingClawback || existing.dealStatus === 'CHURNED') {
+      const deal = existing.dealStatus === 'CHURNED' ? existing : await dealsModel.findDealForUpdate(db, dealId);
+      if (!deal) throw new DomainError('DEAL_NOT_FOUND');
+      return {
+        applied: Boolean(existingClawback),
+        message: existingClawback ? labels.clawback : labels.noClawback,
+        line: existingClawback ?? null,
+        deal: await shown(db, deal),
+      };
+    }
+    const versions = await settingsModel.listVersions(db);
+    const clawbacks = [];
+    const decisions = [];
+    for (const version of versions) {
+      const rule = await settingsModel.listClawback(db, version.id);
+      if (rule) clawbacks.push({ versionId: version.id, withinMonths: rule.withinMonths, percent: rule.percent });
+      decisions.push(...(await settingsModel.listDecisions(db, version.id)));
+    }
+    const scopeLine = currentLines.find((line) => line.kind === 'scope');
+    const grossText = existing.recognizedGrossScopeText ?? existing.expectedGrossScopeText;
+    const netText = existing.recognizedNetScopeText ?? existing.expectedNetScopeText;
+    const scopeGross = scopeLine ? BigInt(scopeLine.amountAgorot) : grossText ? shekelsToAgorot(grossText) : 0n;
+    const scopeNet = scopeLine ? BigInt(scopeLine.netAgorot) : netText ? shekelsToAgorot(netText) : 0n;
+    const plan = planClientLeft({
+      dealDate: existing.dealDate,
+      leftOn,
+      versions: versions.map((version) => ({
+        id: version.id,
+        validFrom: version.validFrom,
+        validTo: version.validTo,
+        vatRate: version.vatRate,
+        hqOverheadRate: version.hqOverheadRate,
+      })),
+      clawbacks,
+      decisions: decisions.map((decision) => ({
+        versionId: decision.versionId,
+        key: decision.key as DecisionKey,
+        status: decision.status === 'decided' ? ('decided' as const) : ('open' as const),
+        value: decision.value,
+      })),
+      scopeGrossAgorot: scopeGross,
+      scopeNetAgorot: scopeNet,
+      alreadySettled: false,
+    });
+    let line = null;
+    if (plan.applied && plan.amountAgorot != null && plan.netAgorot != null) {
+      const sourceId =
+        scopeLine?.id ??
+        (await dealsModel.upsertEarnedLine(db, {
+          tenantId,
+          dealId,
+          kind: 'scope',
+          amountAgorot: scopeGross,
+          netAgorot: scopeNet,
+        }));
+      line = await dealsModel.insertClawbackLine(db, {
+        tenantId,
+        dealId,
+        amountAgorot: plan.amountAgorot,
+        netAgorot: plan.netAgorot,
+        sourceLineId: sourceId,
+        leftOn,
+        clawbackSnapshot: plan.rule,
+      });
+    }
+    await dealsModel.markClientLeft(db, dealId);
+    const deal = await dealsModel.findDealForUpdate(db, dealId);
+    if (!deal) throw new DomainError('DEAL_NOT_FOUND');
+    return { applied: plan.applied, message: plan.message, line, deal: await shown(db, deal) };
   });
 }

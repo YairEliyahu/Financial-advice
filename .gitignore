@@ -15,6 +15,10 @@ build/
 
 # test and coverage
 coverage/
+Project/frontend/playwright-report/
+Project/frontend/test-results/
+Project/frontend/blob-report/
+Project/frontend/e2e/.auth/
 
 # vercel
 .vercel/

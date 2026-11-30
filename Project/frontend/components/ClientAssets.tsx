@@ -2,8 +2,10 @@
 
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { labels } from '../../shared/labels';
+import { DateField } from './DateField';
+import { HelpTip } from './HelpTip';
 import { api, ApiError } from '../lib/api';
-import { formatDate, shekelsToAgorot } from '../lib/format';
+import { formatDate, jerusalemToday, shekelsToAgorot } from '../lib/format';
 import type { AssetBalance, ClientAsset, ClientAssetList } from '../lib/types';
 
 const text = labels.assets;
@@ -23,15 +25,6 @@ interface CatalogVariant {
 interface CatalogInstitution {
   id: string;
   nameHe: string;
-}
-
-function jerusalemToday(): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Jerusalem',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date());
 }
 
 function percentToRate(value: string): number | null {
@@ -101,11 +94,17 @@ export function ClientAssets({ clientId }: { clientId: string }) {
         <div className="asset-totals">
           <div className="asset-total">
             <span>{text.managedTotal}</span>
-            <strong>{payload.totals.managedLabel}</strong>
+            <strong>
+              {payload.totals.managedLabel}
+              <HelpTip text={payload.totals.managedExplanation} />
+            </strong>
           </div>
           <div className="asset-total">
             <span>{text.externalTotal}</span>
-            <strong>{payload.totals.externalLabel}</strong>
+            <strong>
+              {payload.totals.externalLabel}
+              <HelpTip text={payload.totals.externalExplanation} />
+            </strong>
           </div>
         </div>
       ) : null}
@@ -391,13 +390,12 @@ function AssetForm({
       <label htmlFor={`track-${asset?.id ?? 'new'}`}>{text.track}</label>
       <input id={`track-${asset?.id ?? 'new'}`} value={trackName} onChange={(event) => setTrackName(event.target.value)} />
       <label htmlFor={`opened-${asset?.id ?? 'new'}`}>{text.openedOn}</label>
-      <input
+      <DateField
         id={`opened-${asset?.id ?? 'new'}`}
-        type="date"
         max={jerusalemToday()}
         value={openedOn}
         required
-        onChange={(event) => setOpenedOn(event.target.value)}
+        onChange={setOpenedOn}
       />
       <label className="check">
         <input type="checkbox" checked={managedByMe} onChange={(event) => setManagedByMe(event.target.checked)} />
@@ -415,7 +413,7 @@ function AssetForm({
       {!asset ? (
         <>
           <label htmlFor="asset-asof">{text.asOf}</label>
-          <input id="asset-asof" type="date" max={jerusalemToday()} value={asOf} onChange={(event) => setAsOf(event.target.value)} />
+          <DateField id="asset-asof" max={jerusalemToday()} value={asOf} onChange={setAsOf} />
           <label htmlFor="asset-balance">{text.balance}</label>
           <input id="asset-balance" inputMode="decimal" value={balance} onChange={(event) => setBalance(event.target.value)} />
           <label htmlFor="asset-deposit">{text.monthlyDeposit}</label>
@@ -471,7 +469,7 @@ function BalanceForm({
     <form className="asset-form" onSubmit={(event) => void submit(event)}>
       {amountOptional ? <p className="muted">{text.risksHint}</p> : null}
       <label htmlFor={`${fieldId}-date`}>{text.asOf}</label>
-      <input id={`${fieldId}-date`} type="date" max={jerusalemToday()} value={asOf} required onChange={(event) => setAsOf(event.target.value)} />
+      <DateField id={`${fieldId}-date`} max={jerusalemToday()} value={asOf} required onChange={setAsOf} />
       <label htmlFor={`${fieldId}-amount`}>{text.balance}</label>
       <input id={`${fieldId}-amount`} inputMode="decimal" value={balance} onChange={(event) => setBalance(event.target.value)} />
       <label htmlFor={`${fieldId}-deposit`}>{text.monthlyDeposit}</label>
@@ -519,15 +517,7 @@ function CloseForm({
   return (
     <form className="asset-form" onSubmit={(event) => void submit(event)}>
       <label htmlFor="close-date">{text.closedOn}</label>
-      <input
-        id="close-date"
-        type="date"
-        min={openedOn}
-        max={jerusalemToday()}
-        value={closedOn}
-        required
-        onChange={(event) => setClosedOn(event.target.value)}
-      />
+      <DateField id="close-date" min={openedOn} max={jerusalemToday()} value={closedOn} required onChange={setClosedOn} />
       {error ? <p className="error">{error}</p> : null}
       <div className="actions">
         <button className="btn btn-ghost" type="button" onClick={onCancel}>

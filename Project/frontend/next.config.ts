@@ -2,6 +2,7 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  ...(process.env.PLAYWRIGHT === '1' ? { devIndicators: false } : {}),
   async rewrites() {
     const backend = process.env.BACKEND_API_URL?.replace(/\/$/, '') ?? '';
     return [

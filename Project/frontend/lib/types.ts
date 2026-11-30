@@ -67,8 +67,10 @@ export interface ClientAssetList {
   totals: {
     managedAgorot: number;
     managedLabel: string;
+    managedExplanation: string;
     externalAgorot: number;
     externalLabel: string;
+    externalExplanation: string;
   };
 }
 
@@ -95,6 +97,32 @@ export interface ProductOption {
   label: string;
 }
 
+export interface BreakdownLine {
+  text: string;
+}
+
+export interface CommissionLine {
+  id: string;
+  kind: 'scope' | 'trailing' | 'clawback';
+  kindLabel: string;
+  amountLabel: string | null;
+  netLabel: string | null;
+  sourceLineId: string | null;
+  leftOn: string | null;
+  explanation: string | null;
+}
+
+export interface AmountExplanations {
+  scope: string | null;
+  trailingAnnual: string | null;
+  trailingMonthly: string | null;
+  agencyShare: string | null;
+  myShare: string | null;
+  received: string | null;
+  remaining: string | null;
+  ongoingAnnual: string | null;
+}
+
 export interface Preview {
   ready: boolean;
   message: string | null;
@@ -108,6 +136,18 @@ export interface Preview {
   netMonthlyOngoing: number | null;
   annualPaceGross: number | null;
   annualPaceNet: number | null;
+  breakdown: BreakdownLine[];
+  countsAsRaise: boolean;
+  raiseLabel: string;
+  scopeLabel: string | null;
+  trailingLabel: string | null;
+  agencyShareLabel: string | null;
+  myShareLabel: string | null;
+  receivedLabel: string | null;
+  remainingLabel: string | null;
+  trailingAnnualLabel: string | null;
+  ongoingAnnualLabel: string | null;
+  explanations: AmountExplanations;
 }
 
 export interface Deal {
@@ -142,6 +182,25 @@ export interface Deal {
   reconciliationStatusLabel: string;
   note: string | null;
   entersAum: boolean;
+  productId: string | null;
+  variantId: string | null;
+  variantLabel: string | null;
+  dealKindId: string | null;
+  dealKindLabel: string | null;
+  countsAsRaise: boolean | null;
+  raiseLabel: string | null;
+  legacy: boolean;
+  breakdown: BreakdownLine[];
+  scopeLabel: string | null;
+  trailingLabel: string | null;
+  trailingAnnualLabel: string | null;
+  ongoingAnnualLabel: string | null;
+  agencyShareLabel: string | null;
+  myShareLabel: string | null;
+  receivedLabel: string | null;
+  remainingLabel: string | null;
+  explanations: AmountExplanations;
+  lines: CommissionLine[];
 }
 
 export interface TargetPeriod {
@@ -203,6 +262,14 @@ export interface Dashboard {
   funnel: { submitted: number; absorbed: number; matched: number; discrepancy: number };
   trend: Array<{ date: string; registered: number; absorbed: number; scopeNet: number }>;
   manufacturers: Array<{ id: string; name: string; amount: number; percent: number }>;
+  explanations: {
+    aum: string;
+    scopeNet: string;
+    ongoingMonthly: string;
+    totalNet: string;
+    goal: string;
+    averageGross: string;
+  };
   recentDeals: Array<{
     id: string;
     clientName: string;

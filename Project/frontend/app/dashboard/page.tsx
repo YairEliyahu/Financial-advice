@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { Donut, Funnel, Ring, TrendChart } from '../../components/charts';
+import { HelpTip } from '../../components/HelpTip';
 import { Shell } from '../../components/Shell';
 import { api } from '../../lib/api';
 import { formatCount, formatDate, formatIls, formatPercent, previousIsoDate } from '../../lib/format';
@@ -108,29 +109,29 @@ function DashboardBody() {
       <section className="kpi-grid">
         <article className="panel kpi rise">
           <h2 className="kpi-label">שווי תיק פעיל</h2>
-          <p className="kpi-value">{formatIls(data.aum.total)}</p>
+          <p className="kpi-value">{formatIls(data.aum.total)}<HelpTip text={data.explanations.aum} /></p>
           <p className="kpi-sub">בסיס {formatIls(data.aum.base)}</p>
           <p className="kpi-sub">שותפות {formatIls(data.aum.partnership)}</p>
         </article>
         <article className="panel kpi rise">
           <h2 className="kpi-label">עמלת היקף לכיס</h2>
-          <p className="kpi-value green">{formatIls(data.rewards.scopeNet)}</p>
+          <p className="kpi-value green">{formatIls(data.rewards.scopeNet)}<HelpTip text={data.explanations.scopeNet} /></p>
           <p className="kpi-sub">{data.periodLabel}</p>
         </article>
         <article className="panel kpi rise">
           <h2 className="kpi-label">תוספת נפרעים</h2>
-          <p className="kpi-value green">{formatIls(data.rewards.ongoingMonthlyNet)}</p>
+          <p className="kpi-value green">{formatIls(data.rewards.ongoingMonthlyNet)}<HelpTip text={data.explanations.ongoingMonthly} /></p>
           <p className="kpi-sub">קצב שנתי {formatIls(data.rewards.annualPaceNet)}</p>
         </article>
         <article className="panel kpi rise">
           <h2 className="kpi-label">סה״כ תגמול שותף</h2>
-          <p className="kpi-value accent">{formatIls(data.rewards.totalNet)}</p>
+          <p className="kpi-value accent">{formatIls(data.rewards.totalNet)}<HelpTip text={data.explanations.totalNet} /></p>
           <p className="kpi-sub">{data.periodLabel}</p>
         </article>
         <article className="panel kpi kpi-ring rise">
           <div className="stack">
             <h2 className="kpi-label">{data.goal.label}</h2>
-            <p className="kpi-value compact">{formatIls(data.goal.actual)}</p>
+            <p className="kpi-value compact">{formatIls(data.goal.actual)}<HelpTip text={data.explanations.goal} /></p>
             <p className="kpi-sub">יעד {formatIls(data.goal.target)}</p>
             {data.goal.hint ? <p className="kpi-sub">{data.goal.hint}</p> : null}
             {!data.goal.targetDefined ? <p className="kpi-sub">לא הוגדר יעד</p> : null}
@@ -204,7 +205,7 @@ function DashboardBody() {
             </div>
             <div>
               <span>ממוצע עמלת היקף ברוטו</span>
-              <strong>{formatIls(data.targets.month.averageGrossScope)}</strong>
+              <strong>{formatIls(data.targets.month.averageGrossScope)}<HelpTip text={data.explanations.averageGross} /></strong>
             </div>
           </div>
         </article>
