@@ -16,6 +16,10 @@ describe('query keys', () => {
     expect(queryKeys.settings('products')).toEqual(['settings', 'products']);
     expect(queryKeys.rules('versions')).toEqual(['rules', 'versions']);
     expect(queryKeys.companies('institutions')).toEqual(['companies', 'institutions']);
+    expect(queryKeys.portfolio({ dimension: 'company' })).toEqual(['portfolio', { dimension: 'company' }]);
+    expect(queryKeys.birthdays()).toEqual(['birthdays', 'week']);
+    expect(queryRoots.portfolio).toEqual(['portfolio']);
+    expect(queryRoots.birthdays).toEqual(['birthdays']);
     expect(queryRoots.clients).toEqual(['clients']);
   });
 });
@@ -27,20 +31,33 @@ describe('invalidation map', () => {
     }
   });
 
-  it('refreshes the client list, that client, the dashboard, and the manufacturer chips', () => {
-    for (const name of ['saveClient', 'archiveClient', 'restoreClient', 'mergeClients', 'importClients'] as const) {
-      expect(invalidationKeys(name, { clientId: 'c1' })).toEqual([['clients'], ['client', 'c1'], ['dashboard']]);
+  it('refreshes the client list, that client, the dashboard, birthdays, and the manufacturer chips', () => {
+    expect(invalidationKeys('saveClient', { clientId: 'c1' })).toEqual([
+      ['clients'],
+      ['client', 'c1'],
+      ['dashboard'],
+      ['birthdays'],
+    ]);
+    for (const name of ['archiveClient', 'restoreClient', 'mergeClients', 'importClients'] as const) {
+      expect(invalidationKeys(name, { clientId: 'c1' })).toEqual([
+        ['clients'],
+        ['client', 'c1'],
+        ['dashboard'],
+        ['birthdays'],
+        ['portfolio'],
+      ]);
     }
     expect(invalidationKeys('saveClient', { clientId: 'c1' })).toContainEqual(queryRoots.clients);
   });
 
-  it('refreshes holdings, deals, and targets after a holding or a deal', () => {
+  it('refreshes holdings, deals, targets, and the portfolio after a holding or a deal', () => {
     expect(invalidationKeys('saveHolding', { clientId: 'c1' })).toEqual([
       ['client', 'c1'],
       ['holdings', 'c1'],
       ['deals'],
       ['dashboard'],
       ['targets'],
+      ['portfolio'],
     ]);
     expect(invalidationKeys('saveDeal', { clientId: 'c1' })).toEqual(invalidationKeys('saveHolding', { clientId: 'c1' }));
   });
@@ -53,6 +70,7 @@ describe('invalidation map', () => {
       ['client', 'c1'],
       ['dashboard'],
       ['targets'],
+      ['portfolio'],
     ]);
   });
 

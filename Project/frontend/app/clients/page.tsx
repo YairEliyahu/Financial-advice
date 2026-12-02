@@ -37,6 +37,7 @@ function ClientsBody() {
   const [statusId, setStatusId] = useState('');
   const [sort, setSort] = useState<'name' | 'age' | 'joined'>('name');
   const [manufacturerId, setManufacturerId] = useState('');
+  const [productId, setProductId] = useState('');
   const [archived, setArchived] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Client | null>(null);
   const [page, setPage] = useState(1);
@@ -46,6 +47,7 @@ function ClientsBody() {
     sourceId,
     statusId,
     manufacturerId,
+    productId,
     sort,
     archived,
     page,
@@ -88,7 +90,7 @@ function ClientsBody() {
 
   useEffect(() => {
     setPage(1);
-  }, [query, needsReview, sourceId, statusId, sort, manufacturerId, archived]);
+  }, [query, needsReview, sourceId, statusId, sort, manufacturerId, productId, archived]);
 
   useEffect(() => {
     setSelected((current) => current.filter((id) => clients.some((client) => client.id === id)));
@@ -97,6 +99,10 @@ function ClientsBody() {
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('client');
     if (id) setDetailId(id);
+    const maker = new URLSearchParams(window.location.search).get('manufacturerId');
+    const product = new URLSearchParams(window.location.search).get('productId');
+    if (maker) setManufacturerId(maker);
+    if (product) setProductId(product);
   }, []);
 
   function toggleSelected(id: string) {
@@ -142,6 +148,7 @@ function ClientsBody() {
     if (sourceId) params.set('sourceId', sourceId);
     if (statusId) params.set('statusId', statusId);
     if (manufacturerId) params.set('manufacturerId', manufacturerId);
+    if (productId) params.set('productId', productId);
     if (archived) params.set('archived', 'true');
     params.set('sort', sort);
     setError(null);
@@ -268,7 +275,7 @@ function ClientsBody() {
       </div>
 
       <div className="scroll-chips" role="group" aria-label={text.allManufacturers}>
-        <button type="button" aria-pressed={manufacturerId === ''} onClick={() => { setPage(1); setManufacturerId(''); }}>
+        <button type="button" aria-pressed={manufacturerId === '' && productId === ''} onClick={() => { setPage(1); setManufacturerId(''); setProductId(''); }}>
           {text.allManufacturers} {allCount}
         </button>
         {manufacturers.map((maker) => (
@@ -285,6 +292,15 @@ function ClientsBody() {
           </button>
         ))}
       </div>
+
+      {productId ? (
+        <p className="inline-note meta">
+          {text.filterProduct}
+          <button className="btn btn-ghost" type="button" onClick={() => { setPage(1); setProductId(''); }}>
+            {text.clearFilters}
+          </button>
+        </p>
+      ) : null}
 
       <div className="table-tools">
         <button
@@ -312,9 +328,9 @@ function ClientsBody() {
         ) : null}
         {!list.isPending && clients.length === 0 ? (
           <p className="empty">
-            {archived && !query && !needsReview && !sourceId && !statusId && !manufacturerId
+            {archived && !query && !needsReview && !sourceId && !statusId && !manufacturerId && !productId
               ? text.emptyArchived
-              : query || needsReview || sourceId || statusId || manufacturerId
+              : query || needsReview || sourceId || statusId || manufacturerId || productId
                 ? text.emptyFilter
                 : text.empty}
           </p>

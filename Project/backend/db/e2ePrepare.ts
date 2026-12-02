@@ -12,6 +12,11 @@ const PASSWORD = 'E2e-test-pass';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+function addDays(iso: string, days: number): string {
+  const [year, month, day] = iso.slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, (day ?? 1) + days)).toISOString().slice(0, 10);
+}
+
 function assertSafeDatabase(connectionString: string): void {
   assertNotNeonHost(connectionString, 'E2E_DATABASE_URL');
   const envPath = path.join(here, '../.env');
@@ -155,6 +160,12 @@ async function main(): Promise<void> {
               ($1, $5, $3, $4, true, '2026-01-01'),
               ($1, $6, $3, $7, true, '2026-01-01')`,
       [TENANT_ID, first.rows[0].id, productId, phoenixId, ruth.rows[0].id, second.rows[0].id, clal.rows[0].id],
+    );
+    const occurs = addDays(jerusalemToday(), 2);
+    await db.query(
+      `INSERT INTO clients (tenant_id, full_name, normalized_name, status, phone, birth_date, needs_review)
+       VALUES ($1, 'יוסי יום הולדת', 'יוסי יום הולדת', 'ACTIVE', '0503334455', $2, false)`,
+      [TENANT_ID, `1984-${occurs.slice(5)}`],
     );
   });
 

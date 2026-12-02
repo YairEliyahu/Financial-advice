@@ -44,6 +44,7 @@ export interface ClientListQuery {
   statusId?: string;
   needsReview?: boolean;
   manufacturerId?: string;
+  productId?: string;
   sort?: 'name' | 'age' | 'joined';
   archived?: boolean;
   page?: number;

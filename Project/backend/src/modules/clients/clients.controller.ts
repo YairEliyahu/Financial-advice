@@ -40,6 +40,7 @@ const listQuerySchema = z.object({
   statusId: z.string().uuid().optional(),
   needsReview: z.enum(['true', 'false']).optional(),
   manufacturerId: z.string().uuid().optional(),
+  productId: z.string().uuid().optional(),
   sort: z.enum(['name', 'age', 'joined']).optional(),
   archived: z.enum(['true', 'false']).optional(),
 });
@@ -60,6 +61,7 @@ function listFilter(query: z.infer<typeof listQuerySchema>): clientsService.Clie
   if (query.statusId) filter.statusId = query.statusId;
   if (query.needsReview != null) filter.needsReview = query.needsReview === 'true';
   if (query.manufacturerId) filter.manufacturerId = query.manufacturerId;
+  if (query.productId) filter.productId = query.productId;
   if (query.sort) filter.sort = query.sort;
   if (query.archived === 'true') filter.archived = true;
   return filter;
@@ -87,6 +89,7 @@ clientsRouter.get(
       statusId: queryValue(req.query.statusId),
       needsReview: queryValue(req.query.needsReview),
       manufacturerId: queryValue(req.query.manufacturerId),
+      productId: queryValue(req.query.productId),
       sort: queryValue(req.query.sort),
       archived: queryValue(req.query.archived),
     });
@@ -131,6 +134,7 @@ clientsRouter.get(
       statusId: queryValue(req.query.statusId),
       needsReview: queryValue(req.query.needsReview),
       manufacturerId: queryValue(req.query.manufacturerId),
+      productId: queryValue(req.query.productId),
       sort: queryValue(req.query.sort),
       archived: queryValue(req.query.archived),
     });

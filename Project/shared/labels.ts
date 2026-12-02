@@ -12,6 +12,7 @@ export const labels = {
     forecast: 'תחזית',
     expected: 'עסקאות בדרך',
     targets: 'יעדים חודשיים',
+    portfolio: 'פילוח תיק',
   },
   expectedDeals: {
     title: 'עסקאות בדרך',
@@ -190,6 +191,8 @@ export const labels = {
     title: 'לקוחות',
     search: 'חיפוש לפי שם או תעודת זהות',
     allManufacturers: 'הכל',
+    filterProduct: 'מוצגים לקוחות עם החזקה פעילה במוצר שנבחר',
+    clearFilters: 'הצגת כל הלקוחות',
     previousPage: 'העמוד הקודם',
     nextPage: 'העמוד הבא',
     needsReview: 'דורש בדיקה',
@@ -324,6 +327,36 @@ export const labels = {
   },
   annualPaymentOnce: 'פעם בשנה',
   phoenixMerged: 'הפניקס ואקסלנס הם אותו מוסד',
+  portfolio: {
+    title: 'פילוח תיק',
+    byCompany: 'לפי חברה',
+    byProduct: 'לפי מוצר',
+    company: 'חברה',
+    product: 'מוצר',
+    amount: 'יתרה',
+    clients: 'לקוחות',
+    holdings: 'החזקות',
+    share: 'חלק מהתיק',
+    total: 'סה״כ',
+    empty: 'אין החזקות פעילות',
+    card: 'חברות מובילות',
+    open: 'לכל הפילוח',
+    explanation:
+      'הפילוח כולל רק החזקות פעילות של לקוחות שלא בארכיון, לפי היתרה העדכנית. הפניקס ואקסלנס נספרים כחברה אחת. האחוז הוא חלק מסך היתרות בפילוח המוצג.',
+    clientsExplanation: 'מספר הלקוחות השונים עם החזקה פעילה בקבוצה הזו.',
+    holdingsExplanation: 'מספר ההחזקות הפעילות בקבוצה. החזקה בלי יתרה נספרת, והסכום שלה הוא אפס.',
+    shareExplanation: 'חלק היתרה של הקבוצה מתוך סך היתרות בפילוח המוצג.',
+  },
+  birthdays: {
+    title: 'ימי הולדת השבוע',
+    empty: 'אין ימי הולדת בשבעת הימים הקרובים',
+    turning: 'חוגג',
+    call: 'חיוג',
+    whatsApp: 'וואטסאפ',
+    noPhone: 'אין טלפון',
+    explanation:
+      'לקוחות עם יום הולדת בשבעת הימים הקרובים, כולל היום, לפי שעון ירושלים. לקוח בארכיון לא מופיע. יום הולדת ב-29 בפברואר מוצג ב-28 בפברואר בשנה שאינה מעוברת.',
+  },
 } as const;
 
 export const annualPaymentOnceValue = 'annual';

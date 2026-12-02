@@ -10,9 +10,9 @@ import { RefetchMark } from '../../components/RefetchMark';
 import { RouteLoading } from '../../components/RouteLoading';
 import { Shell } from '../../components/Shell';
 import { TableSkeleton } from '../../components/TableSkeleton';
-import { useDashboard } from '../../hooks/useAppData';
+import { useDashboard, useBirthdays, usePortfolio } from '../../hooks/useAppData';
 import { formatCount, formatDate, formatIls, formatPercent, previousIsoDate } from '../../lib/format';
-import { productName } from '../../../shared/labels';
+import { labels, productName } from '../../../shared/labels';
 import type { Dashboard, DashboardCard, DashboardRange, TargetPeriod } from '../../lib/types';
 
 const RANGES: Array<{ id: DashboardRange; label: string }> = [
@@ -121,6 +121,11 @@ function DashboardBody() {
         {data.cards.map((card) => (
           <PilotCard key={card.id} card={card} />
         ))}
+      </section>
+
+      <section className="cards-2">
+        <PortfolioPreview />
+        <BirthdayPreview />
       </section>
 
       <section className="center-grid">
@@ -377,4 +382,86 @@ function compareDeal(
     return left.manufacturerName.localeCompare(right.manufacturerName, 'he');
   }
   return left.dealDate.localeCompare(right.dealDate);
+}
+
+function birthdayDay(iso: string): string {
+  return new Intl.DateTimeFormat('he-IL', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
+}
+
+function PortfolioPreview() {
+  const text = labels.portfolio;
+  const portfolio = usePortfolio({ dimension: 'company' });
+  const rows = portfolio.data?.rows.slice(0, 5) ?? [];
+  return (
+    <article className="panel rise portfolio-card">
+      <div className="table-tools">
+        <h2>
+          {text.card}
+          <HelpTip text={portfolio.data?.explanation ?? text.explanation} />
+        </h2>
+        <Link className="btn btn-ghost" href="/portfolio">
+          {text.open}
+        </Link>
+      </div>
+      {portfolio.isPending ? <LoadingIndicator /> : null}
+      {portfolio.error instanceof Error ? <p className="error">{portfolio.error.message}</p> : null}
+      {portfolio.data && rows.length === 0 ? <p className="empty">{text.empty}</p> : null}
+      <ul className="share-list">
+        {rows.map((row) => (
+          <li key={row.id}>
+            <div className="share-meta">
+              <Link href={`/clients?manufacturerId=${row.id}`}>{row.name}</Link>
+              <strong>
+                {row.amountLabel}
+                <HelpTip text={portfolio.data?.explanation ?? text.explanation} />
+              </strong>
+            </div>
+            <div className="track" aria-hidden="true">
+              <span style={{ width: `${row.percent}%` }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </article>
+  );
+}
+
+function BirthdayPreview() {
+  const text = labels.birthdays;
+  const birthdays = useBirthdays();
+  const rows = birthdays.data?.birthdays ?? [];
+  return (
+    <article className="panel rise birthday-card">
+      <h2>
+        {text.title}
+        <HelpTip text={birthdays.data?.explanation ?? text.explanation} />
+      </h2>
+      {birthdays.isPending ? <LoadingIndicator /> : null}
+      {birthdays.error instanceof Error ? <p className="error">{birthdays.error.message}</p> : null}
+      {birthdays.data && rows.length === 0 ? <p className="empty">{text.empty}</p> : null}
+      <ul className="birthday-list">
+        {rows.map((item) => (
+          <li key={item.clientId}>
+            <Link href={`/clients?client=${item.clientId}`}>
+              <strong>{item.fullName}</strong>
+            </Link>
+            <p className="meta">
+              {birthdayDay(item.occursOn)} · {text.turning} {formatCount(item.ageTurning)}
+            </p>
+            {item.telHref && item.phone ? <a href={item.telHref}>{item.phone}</a> : <span className="muted">{text.noPhone}</span>}
+            {item.whatsAppHref ? (
+              <a href={item.whatsAppHref} target="_blank" rel="noreferrer">
+                {text.whatsApp}
+              </a>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </article>
+  );
 }

@@ -18,6 +18,7 @@ const links = [
   { href: '/today', label: labels.nav.today },
   { href: '/deals', label: labels.nav.deals },
   { href: '/clients', label: labels.nav.clients },
+  { href: '/portfolio', label: labels.nav.portfolio },
   { href: '/expected', label: labels.nav.expected },
   { href: '/targets', label: labels.nav.targets },
   { href: '/forecast', label: labels.nav.forecast },
@@ -25,7 +26,7 @@ const links = [
   { href: '/settings', label: labels.nav.settings },
 ];
 
-const moreHrefs = new Set(['/expected', '/targets', '/forecast', '/agreement', '/settings']);
+const moreHrefs = new Set(['/portfolio', '/expected', '/targets', '/forecast', '/agreement', '/settings']);
 
 export function Shell({ children }: { children: (session: SessionUser) => ReactNode }) {
   const pathname = usePathname();
@@ -238,6 +239,14 @@ function NavIcon({ name }: { name: string }) {
       <svg {...common}>
         <circle cx="12" cy="8" r="3" />
         <path d="M5 19c1.5-3 3.8-4.5 7-4.5S17.5 16 19 19" />
+      </svg>
+    );
+  }
+  if (name === '/portfolio') {
+    return (
+      <svg {...common}>
+        <path d="M12 3a9 9 0 1 0 9 9h-9z" />
+        <path d="M13 3.1A9 9 0 0 1 20.9 11H13z" />
       </svg>
     );
   }

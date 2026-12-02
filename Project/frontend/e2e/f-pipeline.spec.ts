@@ -89,14 +89,19 @@ test('expected deal shows the estimate, is absorbed into the portfolio, and targ
   await expect(execute).toBeHidden();
   await expect(row.getByText('העסקה נקלטה ואי אפשר לערוך אותה')).toBeVisible();
 
-  await page.goto('/clients');
+  await expect(async () => {
+    await page.goto('/clients');
+    await expect(page.getByRole('heading', { name: 'לקוחות' })).toBeVisible();
+  }).toPass();
   await tap(page.locator('tr', { hasText: 'לקוח בדיקה 1' }).getByRole('button', { name: 'פרטים' }));
   const client = page.getByRole('dialog', { name: 'כרטיס לקוח' });
   await expect(client).toBeVisible();
   await expect(client.getByText('1,000,000.00').first()).toBeVisible();
 
-  await page.goto('/targets');
-  await expect(page.getByRole('heading', { name: 'יעדים חודשיים' })).toBeVisible();
+  await expect(async () => {
+    await page.goto('/targets');
+    await expect(page.getByRole('heading', { name: 'יעדים חודשיים' })).toBeVisible();
+  }).toPass();
   await page.locator('#target-one-time').fill('1000000');
   await page.locator('#target-monthly').fill('0');
   await page.locator('#target-commission').fill('0');

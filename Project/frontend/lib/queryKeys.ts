@@ -16,6 +16,8 @@ export const queryKeys = {
   companies: (name = 'all') => ['companies', name] as const,
   forecast: (year: string) => ['forecast', year] as const,
   preview: (body: object) => ['preview', body] as const,
+  portfolio: (filter: object) => ['portfolio', filter] as const,
+  birthdays: (window = 'week') => ['birthdays', window] as const,
 };
 
 export const queryRoots = {
@@ -33,4 +35,6 @@ export const queryRoots = {
   rules: ['rules'] as const,
   companies: ['companies'] as const,
   forecast: ['forecast'] as const,
+  portfolio: ['portfolio'] as const,
+  birthdays: ['birthdays'] as const,
 };

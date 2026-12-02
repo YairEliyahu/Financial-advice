@@ -15,6 +15,7 @@ export interface ClientListFilter {
   statusId?: string;
   needsReview?: boolean;
   manufacturerId?: string;
+  productId?: string;
   sort?: 'name' | 'age' | 'joined';
   archived?: boolean;
   page?: number;
@@ -61,6 +62,7 @@ export function fetchClientPage(filter: ClientListFilter = {}): Promise<ClientLi
       statusId: filter.statusId,
       needsReview: filter.needsReview ? 'true' : undefined,
       manufacturerId: filter.manufacturerId,
+      productId: filter.productId,
       sort: filter.sort,
       archived: filter.archived ? 'true' : undefined,
       page: filter.page ?? 1,
@@ -174,6 +176,67 @@ export interface FeedbackRow {
 
 export function fetchDashboard(filter: { range: string; month?: string }) {
   return api<Dashboard>(`/api/dashboard${params({ range: filter.range, month: filter.month })}`);
+}
+
+export interface PortfolioFilter {
+  dimension: 'company' | 'product';
+  companyId?: string;
+  productId?: string;
+}
+
+export interface PortfolioRow {
+  id: string;
+  name: string;
+  amountAgorot: number;
+  amountLabel: string;
+  clientCount: number;
+  holdingCount: number;
+  percent: number;
+}
+
+export interface PortfolioBreakdown {
+  dimension: 'company' | 'product';
+  explanation: string;
+  clientsExplanation: string;
+  holdingsExplanation: string;
+  shareExplanation: string;
+  totalAgorot: number;
+  totalLabel: string;
+  totalClients: number;
+  totalHoldings: number;
+  totalPercent: number;
+  rows: PortfolioRow[];
+}
+
+export function fetchPortfolio(filter: PortfolioFilter): Promise<PortfolioBreakdown> {
+  return api<PortfolioBreakdown>(
+    `/api/portfolio${params({
+      dimension: filter.dimension,
+      companyId: filter.companyId,
+      productId: filter.productId,
+    })}`,
+  );
+}
+
+export interface BirthdayItem {
+  clientId: string;
+  fullName: string;
+  birthDate: string;
+  occursOn: string;
+  ageTurning: number;
+  phone: string | null;
+  telHref: string | null;
+  whatsAppHref: string | null;
+}
+
+export interface BirthdayList {
+  today: string;
+  explanation: string;
+  birthdays: BirthdayItem[];
+}
+
+export function fetchBirthdays(): Promise<BirthdayList> {
+  return api<BirthdayList>('/api/birthdays');
 }
 
 export function fetchTargets(month?: string) {

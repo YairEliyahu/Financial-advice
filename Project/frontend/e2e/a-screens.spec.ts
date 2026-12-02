@@ -51,6 +51,7 @@ function masks(page: Page) {
     page.locator('.date-control'),
     page.locator('.kpi-value'),
     page.locator('.kpi-sub'),
+    page.locator('.birthday-card'),
   ];
 }
 

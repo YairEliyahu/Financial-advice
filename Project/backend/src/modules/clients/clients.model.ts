@@ -121,6 +121,7 @@ export interface ClientListFilter {
   statusId?: string;
   needsReview?: boolean;
   manufacturerId?: string;
+  productId?: string;
   sort?: 'name' | 'age' | 'joined';
   archived?: boolean;
   page?: number;
@@ -174,7 +175,26 @@ function listWhere(filter: ClientListFilter, includeManufacturer: boolean): { wh
   if (includeManufacturer && filter.manufacturerId) {
     params.push(filter.manufacturerId);
     where.push(
-      `EXISTS (SELECT 1 FROM client_assets asset WHERE asset.client_id = c.id AND asset.institution_id = $${params.length})`,
+      `EXISTS (
+         SELECT 1 FROM client_assets asset
+         JOIN manufacturers inst ON inst.id = asset.institution_id
+         WHERE asset.client_id = c.id
+           AND asset.status = 'active'
+           AND asset.closed_on IS NULL
+           AND COALESCE(inst.merged_into_manufacturer_id, inst.id) = $${params.length}
+       )`,
+    );
+  }
+  if (filter.productId) {
+    params.push(filter.productId);
+    where.push(
+      `EXISTS (
+         SELECT 1 FROM client_assets asset
+         WHERE asset.client_id = c.id
+           AND asset.product_id = $${params.length}
+           AND asset.status = 'active'
+           AND asset.closed_on IS NULL
+       )`,
     );
   }
   return { where, params };
@@ -217,13 +237,16 @@ export async function listClients(db: Db, filter: ClientListFilter = {}): Promis
   );
   const manufacturers = await queryRows<{ id: string; name_he: string; count: number }>(
     db,
-    `SELECT m.id, m.name_he, count(DISTINCT c.id)::int AS count
+    `SELECT canon.id, canon.name_he, count(DISTINCT c.id)::int AS count
      FROM clients c
      JOIN client_assets asset ON asset.client_id = c.id
-     JOIN manufacturers m ON m.id = asset.institution_id AND m.merged_into_manufacturer_id IS NULL
+       AND asset.status = 'active'
+       AND asset.closed_on IS NULL
+     JOIN manufacturers raw ON raw.id = asset.institution_id
+     JOIN manufacturers canon ON canon.id = COALESCE(raw.merged_into_manufacturer_id, raw.id)
      WHERE ${counted.where.join(' AND ')}
-     GROUP BY m.id, m.name_he
-     ORDER BY m.name_he`,
+     GROUP BY canon.id, canon.name_he
+     ORDER BY canon.name_he`,
     counted.params,
   );
   return {

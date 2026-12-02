@@ -4,10 +4,12 @@ import {
   fetchAgreement,
   fetchClientPage,
   fetchDashboard,
+  fetchBirthdays,
   fetchDeals,
   fetchExpected,
   fetchForecast,
   fetchManufacturers,
+  fetchPortfolio,
   fetchTargets,
   fetchTasks,
   fetchVersions,
@@ -21,6 +23,16 @@ export function prefetchHref(queryClient: QueryClient, href: string): void {
     void queryClient.prefetchQuery({
       queryKey: queryKeys.dashboard({ range: 'month' }),
       queryFn: () => fetchDashboard({ range: 'month' }),
+    });
+    void queryClient.prefetchQuery({
+      queryKey: queryKeys.portfolio({ dimension: 'company' }),
+      queryFn: () => fetchPortfolio({ dimension: 'company' }),
+    });
+    void queryClient.prefetchQuery({ queryKey: queryKeys.birthdays(), queryFn: fetchBirthdays });
+  } else if (href === '/portfolio') {
+    void queryClient.prefetchQuery({
+      queryKey: queryKeys.portfolio({ dimension: 'company' }),
+      queryFn: () => fetchPortfolio({ dimension: 'company' }),
     });
   } else if (href === '/today') {
     void queryClient.prefetchQuery({

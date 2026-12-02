@@ -8,6 +8,7 @@ import {
   fetchClientPage,
   fetchClientTasks,
   fetchDashboard,
+  fetchBirthdays,
   fetchDealKinds,
   fetchDeals,
   fetchExpected,
@@ -16,6 +17,7 @@ import {
   fetchHoldings,
   fetchInstitutions,
   fetchManufacturers,
+  fetchPortfolio,
   fetchProducts,
   fetchSources,
   fetchStatuses,
@@ -26,6 +28,7 @@ import {
   fetchVersions,
   type ClientListFilter,
   type DealListFilter,
+  type PortfolioFilter,
 } from '../lib/endpoints';
 import { REFERENCE_STALE_TIME } from '../lib/queryClient';
 import { queryKeys } from '../lib/queryKeys';
@@ -108,6 +111,21 @@ export function useDashboard(filter: { range: string; month?: string }) {
     queryKey: queryKeys.dashboard(filter),
     queryFn: () => fetchDashboard(filter),
     ...paged,
+  });
+}
+
+export function usePortfolio(filter: PortfolioFilter) {
+  return useQuery({
+    queryKey: queryKeys.portfolio(filter),
+    queryFn: () => fetchPortfolio(filter),
+    ...paged,
+  });
+}
+
+export function useBirthdays() {
+  return useQuery({
+    queryKey: queryKeys.birthdays(),
+    queryFn: fetchBirthdays,
   });
 }
 

@@ -37,7 +37,7 @@ function scoped(root: readonly unknown[], id?: string): QueryKey {
 const clientListKeys: QueryKey[] = [queryRoots.clients];
 
 function clientChange(scope: InvalidationScope): QueryKey[] {
-  return [...clientListKeys, scoped(queryRoots.client, scope.clientId), queryRoots.dashboard];
+  return [...clientListKeys, scoped(queryRoots.client, scope.clientId), queryRoots.dashboard, queryRoots.birthdays];
 }
 
 /**
@@ -49,11 +49,12 @@ function clientChange(scope: InvalidationScope): QueryKey[] {
 export function invalidationKeys(name: MutationName, scope: InvalidationScope = {}): QueryKey[] {
   switch (name) {
     case 'saveClient':
+      return clientChange(scope);
     case 'archiveClient':
     case 'restoreClient':
     case 'mergeClients':
     case 'importClients':
-      return clientChange(scope);
+      return [...clientChange(scope), queryRoots.portfolio];
     case 'saveHolding':
     case 'saveDeal':
       return [
@@ -62,6 +63,7 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
         queryRoots.deals,
         queryRoots.dashboard,
         queryRoots.targets,
+        queryRoots.portfolio,
       ];
     case 'saveExpected':
     case 'cancelExpected':
@@ -74,6 +76,7 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
         scoped(queryRoots.client, scope.clientId),
         queryRoots.dashboard,
         queryRoots.targets,
+        queryRoots.portfolio,
       ];
     case 'completeTask':
     case 'saveTask':
