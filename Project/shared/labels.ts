@@ -347,6 +347,22 @@ export const labels = {
     holdingsExplanation: 'מספר ההחזקות הפעילות בקבוצה. החזקה בלי יתרה נספרת, והסכום שלה הוא אפס.',
     shareExplanation: 'חלק היתרה של הקבוצה מתוך סך היתרות בפילוח המוצג.',
   },
+  command: {
+    label: 'חיפוש',
+    placeholder: 'חיפוש לקוח או מסך',
+    screens: 'מסכים',
+    clients: 'לקוחות',
+    empty: 'אין תוצאות. נסו שם אחר או בחרו מסך.',
+    openSearch: 'פתיחת חיפוש',
+  },
+  shell: {
+    daily: 'יומיום',
+    clients: 'לקוחות',
+    growth: 'צמיחה',
+    office: 'משרד',
+    logout: 'יציאה',
+    more: 'עוד',
+  },
   birthdays: {
     title: 'ימי הולדת השבוע',
     empty: 'אין ימי הולדת בשבעת הימים הקרובים',

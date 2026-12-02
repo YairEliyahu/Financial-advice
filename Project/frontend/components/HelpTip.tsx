@@ -1,5 +1,6 @@
 'use client';
 
+import { CircleHelp } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -133,7 +134,7 @@ export function HelpTip({ text }: { text: string }) {
           setOpen((value) => !value);
         }}
       >
-        ?
+        <CircleHelp aria-hidden="true" size={16} strokeWidth={1.75} />
       </button>
       {open
         ? createPortal(

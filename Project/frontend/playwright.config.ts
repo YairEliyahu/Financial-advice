@@ -11,6 +11,9 @@ assertNotNeonHost(e2eDatabaseUrl, 'E2E_DATABASE_URL');
 
 const frontendOrigin = 'http://127.0.0.1:3100';
 const apiOrigin = 'http://127.0.0.1:4100';
+// Production server is the default so Fast Refresh cannot reload mid-test.
+// E2E_DEV=1 keeps `next dev` for local debugging only.
+const devFrontend = process.env.E2E_DEV === '1';
 const storageState = path.join(here, 'e2e/.auth/state.json');
 const testEncryptionKey = 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=';
 
@@ -96,10 +99,12 @@ export default defineConfig({
       }),
     },
     {
-      command: 'npx next dev --hostname 127.0.0.1 --port 3100',
+      command: devFrontend
+        ? 'npx next dev --hostname 127.0.0.1 --port 3100'
+        : 'npx next build && npx next start --hostname 127.0.0.1 --port 3100',
       cwd: here,
       url: frontendOrigin,
-      timeout: 180_000,
+      timeout: devFrontend ? 180_000 : 300_000,
       reuseExistingServer: false,
       env: childEnv('3100', {
         NEXT_PUBLIC_API_URL: apiOrigin,

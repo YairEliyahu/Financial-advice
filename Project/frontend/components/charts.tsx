@@ -6,7 +6,7 @@ import type { Dashboard } from '../lib/types';
 
 const PLOT = { width: 640, height: 248, padX: 16, padY: 22 };
 
-const SLICE_COLORS = ['#6d5dfc', '#15a34a', '#0ea5e9', '#f59e0b', '#e11d48', '#14b8a6', '#8b5cf6', '#64748b'];
+const SLICE_COLORS = ['#0F2A44', '#8A6A2F', '#3E5C78', '#6D8294', '#C3B089', '#1E3F4C', '#146C43', '#8A5A12'];
 
 function smoothPath(points: Array<{ x: number; y: number }>): string {
   const first = points[0];

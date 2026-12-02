@@ -1,6 +1,21 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  CalendarCheck,
+  FileText,
+  LayoutDashboard,
+  LineChart,
+  ListChecks,
+  LogOut,
+  MoreHorizontal,
+  PieChart,
+  ScrollText,
+  Search,
+  Settings,
+  Target,
+  Users,
+} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -10,6 +25,7 @@ import { prefetchHref } from '../lib/prefetch';
 import { queryKeys } from '../lib/queryKeys';
 import type { SessionUser } from '../lib/types';
 import { BrandMark } from './BrandMark';
+import { CommandPalette } from './CommandPalette';
 import { FeedbackButton, FeedbackProvider } from './FeedbackWidget';
 import { LoadingIndicator } from './LoadingIndicator';
 
@@ -26,7 +42,27 @@ const links = [
   { href: '/settings', label: labels.nav.settings },
 ];
 
+const groups = [
+  { title: labels.shell.daily, hrefs: ['/dashboard', '/today', '/deals'] },
+  { title: labels.shell.clients, hrefs: ['/clients', '/portfolio'] },
+  { title: labels.shell.growth, hrefs: ['/expected', '/targets', '/forecast'] },
+  { title: labels.shell.office, hrefs: ['/agreement', '/settings'] },
+];
+
 const moreHrefs = new Set(['/portfolio', '/expected', '/targets', '/forecast', '/agreement', '/settings']);
+
+const icons = {
+  '/dashboard': LayoutDashboard,
+  '/today': CalendarCheck,
+  '/deals': FileText,
+  '/clients': Users,
+  '/portfolio': PieChart,
+  '/expected': ListChecks,
+  '/targets': Target,
+  '/forecast': LineChart,
+  '/agreement': ScrollText,
+  '/settings': Settings,
+} as const;
 
 export function Shell({ children }: { children: (session: SessionUser) => ReactNode }) {
   const pathname = usePathname();
@@ -39,6 +75,7 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
   });
   const session = sessionQuery.data ?? null;
   const [moreOpen, setMoreOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const mainLinks = links.filter((link) => !moreHrefs.has(link.href));
   const moreLinks = links.filter((link) => moreHrefs.has(link.href));
@@ -54,6 +91,17 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
   useEffect(() => {
     setMoreOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCommandOpen((open) => !open);
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -89,69 +137,59 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
 
   return (
     <FeedbackProvider>
-    <div className="shell">
-      <aside className="sidebar">
-        <BrandMark phone={session.phone} />
-        <nav className="side-nav" aria-label="ניווט ראשי">
-          {links.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className={pathname === link.href ? 'side-link active' : 'side-link'}
-              onMouseEnter={() => warm(link.href)}
-              onFocus={() => warm(link.href)}
-            >
-              <NavIcon name={link.href} />
-              {link.label}
-            </Link>
-          ))}
-        </nav>
-        <FeedbackButton className="feedback-fab-sidebar" />
-        <button className="btn btn-ghost logout" type="button" onClick={logout}>
-          יציאה
-        </button>
-      </aside>
-      <div className="workspace">
-        <div className="workspace-inner">
-          <header className="mobile-top">
-            <BrandMark />
-            <div className="mobile-tools">
-              <FeedbackButton />
-              <button className="btn btn-ghost" type="button" onClick={logout}>
-                יציאה
-              </button>
-            </div>
-          </header>
-          {children(session)}
+      <div className="shell">
+        <aside className="sidebar">
+          <BrandMark phone={session.phone} />
+          <button className="btn btn-ghost command-trigger" type="button" aria-label={labels.command.label} onClick={() => setCommandOpen(true)}>
+            <Search aria-hidden="true" size={18} strokeWidth={1.75} />
+            <span className="command-trigger-label">{labels.command.label}</span>
+          </button>
+          <nav className="side-nav" aria-label="ניווט ראשי">
+            {groups.map((group) => (
+              <div key={group.title} className="side-group">
+                <p className="side-group-title">{group.title}</p>
+                {links
+                  .filter((link) => group.hrefs.includes(link.href))
+                  .map((link) => (
+                    <Link
+                      key={link.href}
+                      href={link.href}
+                      className={pathname === link.href ? 'side-link active' : 'side-link'}
+                      onMouseEnter={() => warm(link.href)}
+                      onFocus={() => warm(link.href)}
+                    >
+                      <NavIcon name={link.href} />
+                      {link.label}
+                    </Link>
+                  ))}
+              </div>
+            ))}
+          </nav>
+          <FeedbackButton className="feedback-fab-sidebar" />
+          <button className="btn btn-ghost logout" type="button" onClick={logout}>
+            <LogOut aria-hidden="true" size={16} strokeWidth={1.75} />
+            {labels.shell.logout}
+          </button>
+        </aside>
+        <div className="workspace">
+          <div className="workspace-inner">
+            <header className="mobile-top">
+              <BrandMark />
+              <div className="mobile-tools">
+                <button className="btn btn-ghost command-trigger" type="button" aria-label={labels.command.label} onClick={() => setCommandOpen(true)}>
+                  <Search aria-hidden="true" size={18} strokeWidth={1.75} />
+                </button>
+                <FeedbackButton />
+                <button className="btn btn-ghost" type="button" onClick={logout}>
+                  {labels.shell.logout}
+                </button>
+              </div>
+            </header>
+            {children(session)}
+          </div>
         </div>
-      </div>
-      <nav className="bottom-nav" aria-label="ניווט">
-        {mainLinks.map((link) => (
-          <Link
-            key={link.href}
-            href={link.href}
-            className={pathname === link.href ? 'active' : undefined}
-            onMouseEnter={() => warm(link.href)}
-            onFocus={() => warm(link.href)}
-          >
-            <NavIcon name={link.href} />
-            {link.label}
-          </Link>
-        ))}
-        <button
-          className={moreActive ? 'nav-more active' : 'nav-more'}
-          type="button"
-          aria-expanded={moreOpen}
-          aria-controls="more-nav"
-          onClick={() => setMoreOpen((open) => !open)}
-        >
-          <MoreIcon />
-          עוד
-        </button>
-      </nav>
-      {moreOpen ? (
-        <div id="more-nav" className="more-sheet" ref={moreRef}>
-          {moreLinks.map((link) => (
+        <nav className="bottom-nav" aria-label="ניווט">
+          {mainLinks.map((link) => (
             <Link
               key={link.href}
               href={link.href}
@@ -163,105 +201,40 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
               {link.label}
             </Link>
           ))}
-        </div>
-      ) : null}
-    </div>
+          <button
+            className={moreActive ? 'nav-more active' : 'nav-more'}
+            type="button"
+            aria-expanded={moreOpen}
+            aria-controls="more-nav"
+            onClick={() => setMoreOpen((open) => !open)}
+          >
+            <MoreHorizontal aria-hidden="true" size={22} strokeWidth={1.75} />
+            {labels.shell.more}
+          </button>
+        </nav>
+        {moreOpen ? (
+          <div id="more-nav" className="more-sheet" ref={moreRef}>
+            {moreLinks.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                className={pathname === link.href ? 'active' : undefined}
+                onMouseEnter={() => warm(link.href)}
+                onFocus={() => warm(link.href)}
+              >
+                <NavIcon name={link.href} />
+                {link.label}
+              </Link>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} />
     </FeedbackProvider>
   );
 }
 
-function MoreIcon() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <circle cx="6" cy="12" r="1.7" />
-      <circle cx="12" cy="12" r="1.7" />
-      <circle cx="18" cy="12" r="1.7" />
-    </svg>
-  );
-}
-
 function NavIcon({ name }: { name: string }) {
-  const common = { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, 'aria-hidden': true as const };
-  if (name === '/dashboard') {
-    return (
-      <svg {...common}>
-        <rect x="3" y="3" width="8" height="8" rx="2" />
-        <rect x="13" y="3" width="8" height="5" rx="2" />
-        <rect x="13" y="10" width="8" height="11" rx="2" />
-        <rect x="3" y="13" width="8" height="8" rx="2" />
-      </svg>
-    );
-  }
-  if (name === '/today') {
-    return (
-      <svg {...common}>
-        <rect x="4" y="5" width="16" height="15" rx="2" />
-        <path d="M8 3v4M16 3v4M4 10h16" />
-        <path d="M8 14l2.2 2.2L16 11" />
-      </svg>
-    );
-  }
-  if (name === '/deals') {
-    return (
-      <svg {...common}>
-        <path d="M6 4h12v16H6z" />
-        <path d="M9 8h6M9 12h6M9 16h3" />
-      </svg>
-    );
-  }
-  if (name === '/forecast') {
-    return (
-      <svg {...common}>
-        <path d="M4 19V5M4 19h16" />
-        <path d="M7 15l4-5 3 3 5-7" />
-      </svg>
-    );
-  }
-  if (name === '/expected') {
-    return (
-      <svg {...common}>
-        <path d="M5 7h14M5 12h14M5 17h9" />
-        <path d="M16 15l2 2 4-4" />
-      </svg>
-    );
-  }
-  if (name === '/targets') {
-    return (
-      <svg {...common}>
-        <circle cx="12" cy="12" r="7" />
-        <circle cx="12" cy="12" r="3" />
-        <path d="M12 5v2M12 17v2M5 12h2M17 12h2" />
-      </svg>
-    );
-  }
-  if (name === '/clients') {
-    return (
-      <svg {...common}>
-        <circle cx="12" cy="8" r="3" />
-        <path d="M5 19c1.5-3 3.8-4.5 7-4.5S17.5 16 19 19" />
-      </svg>
-    );
-  }
-  if (name === '/portfolio') {
-    return (
-      <svg {...common}>
-        <path d="M12 3a9 9 0 1 0 9 9h-9z" />
-        <path d="M13 3.1A9 9 0 0 1 20.9 11H13z" />
-      </svg>
-    );
-  }
-  if (name === '/settings') {
-    return (
-      <svg {...common}>
-        <circle cx="12" cy="12" r="3" />
-        <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" />
-      </svg>
-    );
-  }
-  return (
-    <svg {...common}>
-      <path d="M7 3h8l4 4v14H7z" />
-      <path d="M15 3v5h5" />
-    </svg>
-  );
+  const Icon = icons[name as keyof typeof icons] ?? FileText;
+  return <Icon aria-hidden="true" size={20} strokeWidth={1.75} />;
 }

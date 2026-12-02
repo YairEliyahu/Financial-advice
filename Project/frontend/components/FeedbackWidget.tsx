@@ -1,6 +1,7 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, useContext, useState, type FormEvent, type ReactNode } from 'react';
+import { toast, Toaster } from 'sonner';
 import { labels } from '../../shared/labels';
 import { api, ApiError } from '../lib/api';
 import { useAppMutation } from '../hooks/useAppMutation';
@@ -12,14 +13,7 @@ const FeedbackContext = createContext<(() => void) | null>(null);
 
 export function FeedbackProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const [toast, setToast] = useState(false);
   const copy = labels.feedback;
-
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(false), 4000);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
 
   return (
     <FeedbackContext.Provider value={() => setOpen(true)}>
@@ -29,16 +23,23 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
           <FeedbackForm
             onSent={() => {
               setOpen(false);
-              setToast(true);
+              toast.custom(() => (
+                <p className="toast" role="status">
+                  {copy.thanks}
+                </p>
+              ));
             }}
           />
         </Drawer>
       ) : null}
-      {toast ? (
-        <p className="toast" role="status">
-          {copy.thanks}
-        </p>
-      ) : null}
+      <Toaster
+        dir="rtl"
+        position="top-center"
+        closeButton={false}
+        duration={4000}
+        containerAriaLabel="הודעות"
+        offset={{ top: 'calc(0.75rem + env(safe-area-inset-top))' }}
+      />
     </FeedbackContext.Provider>
   );
 }

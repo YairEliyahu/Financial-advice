@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
+import type { ReactNode } from 'react';
 
 export function Drawer({
   title,
@@ -13,38 +14,26 @@ export function Drawer({
   wide?: boolean;
   children: ReactNode;
 }) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = previous;
-    };
-  }, [onClose]);
-
   return (
-    <div className="overlay" role="presentation" onClick={onClose}>
-      <div
-        className={wide ? 'drawer drawer-wide' : 'drawer'}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="drawer-title"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="drawer-head">
-          <h2 id="drawer-title">{title}</h2>
-          <button className="btn btn-ghost" type="button" onClick={onClose}>
-            סגירה
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
+    <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="overlay" />
+        <Dialog.Content
+          className={wide ? 'drawer drawer-wide' : 'drawer'}
+          aria-modal="true"
+          aria-describedby={undefined}
+        >
+          <div className="drawer-head">
+            <Dialog.Title asChild>
+              <h2>{title}</h2>
+            </Dialog.Title>
+            <Dialog.Close className="btn btn-ghost" type="button">
+              סגירה
+            </Dialog.Close>
+          </div>
+          <div className="drawer-body">{children}</div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

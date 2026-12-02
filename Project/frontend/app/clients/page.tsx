@@ -198,7 +198,7 @@ function ClientsBody() {
             {archived ? text.archived : text.title}
             <RefetchMark active={list.isFetching && !list.isPending} />
           </h1>
-          <p className="summary">{total} לקוחות ברשימה</p>
+          <p className="summary">{list.data ? `${total} לקוחות ברשימה` : ''}</p>
         </div>
         <div className="head-actions">
           <button
@@ -327,13 +327,20 @@ function ClientsBody() {
           </>
         ) : null}
         {!list.isPending && clients.length === 0 ? (
-          <p className="empty">
-            {archived && !query && !needsReview && !sourceId && !statusId && !manufacturerId && !productId
-              ? text.emptyArchived
-              : query || needsReview || sourceId || statusId || manufacturerId || productId
-                ? text.emptyFilter
-                : text.empty}
-          </p>
+          <div className="empty-card">
+            <p className="empty">
+              {archived && !query && !needsReview && !sourceId && !statusId && !manufacturerId && !productId
+                ? text.emptyArchived
+                : query || needsReview || sourceId || statusId || manufacturerId || productId
+                  ? text.emptyFilter
+                  : text.empty}
+            </p>
+            {!archived && !query && !needsReview && !sourceId && !statusId && !manufacturerId && !productId ? (
+              <button className="btn btn-primary" type="button" onClick={() => setCreating(true)}>
+                {text.newClient}
+              </button>
+            ) : null}
+          </div>
         ) : null}
         {clients.length > 0 ? (
           <table className="data-table">

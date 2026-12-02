@@ -3,11 +3,16 @@ import { Heebo } from 'next/font/google';
 import type { ReactNode } from 'react';
 import { productName, productTagline } from '../../shared/labels';
 import { QueryProvider } from '../components/QueryProvider';
+import { serverApi } from '../lib/serverApi';
+import type { SessionUser } from '../lib/types';
 import './globals.css';
 
 const heebo = Heebo({
   subsets: ['hebrew', 'latin'],
-  weight: ['400', '500', '700', '800'],
+  weight: ['400', '500', '600', '700'],
+  display: 'swap',
+  preload: true,
+  adjustFontFallback: false,
   variable: '--font-heebo',
 });
 
@@ -34,14 +39,15 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: '#fafafa',
+  themeColor: '#F7F7F5',
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const initialSession = await serverApi<SessionUser>('/api/auth/me');
   return (
     <html lang="he" dir="rtl">
-      <body className={heebo.variable}>
-        <QueryProvider>{children}</QueryProvider>
+      <body className={`${heebo.variable} ${heebo.className}`}>
+        <QueryProvider initialSession={initialSession}>{children}</QueryProvider>
       </body>
     </html>
   );

@@ -160,7 +160,7 @@ function ExpectedBody() {
           </article>
         ))}
       </div>
-      {!pipeline.isPending && deals.length === 0 ? <p className="empty">{text.empty}</p> : null}
+      {!pipeline.isPending && deals.length === 0 ? <p className="empty-card">{text.empty}</p> : null}
       <div className="table-scroll">
         <table className="data-table">
           <thead>
