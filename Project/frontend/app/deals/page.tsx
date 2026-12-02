@@ -1,6 +1,14 @@
 'use client';
 
 import { Suspense, useEffect, useState, type FormEvent } from 'react';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
+import { TableSkeleton } from '../../components/TableSkeleton';
+import { Pager } from '../../components/Pager';
+import { RefetchMark } from '../../components/RefetchMark';
+import { RouteLoading } from '../../components/RouteLoading';
+import { useClientOptions, useDealKinds, useDealsList, useInstitutions, useProducts } from '../../hooks/useAppData';
+import { useAppMutation } from '../../hooks/useAppMutation';
+import { PAGE_SIZE } from '../../lib/endpoints';
 import { useSearchParams } from 'next/navigation';
 import { legacyExplanation } from '../../../shared/explanations';
 import { labels, productName } from '../../../shared/labels';
@@ -83,7 +91,7 @@ function DepositFields({
 
 export default function DealsPage() {
   return (
-    <Suspense fallback={<main className="workspace-inner">טוען…</main>}>
+    <Suspense fallback={<RouteLoading />}>
       <Shell>{(session) => <DealsBody today={session.today} />}</Shell>
     </Suspense>
   );
@@ -95,13 +103,25 @@ function DealsBody({ today }: { today: string }) {
   const month = search.get('month');
   const year = search.get('year');
   const filterLabel = month && /^\d{4}-\d{2}$/.test(month) ? `מסונן לחודש ${month}` : year && /^\d{4}$/.test(year) ? `מסונן לשנת ${year}` : null;
-  const [deals, setDeals] = useState<Deal[]>([]);
-  const [clawbackEnabled, setClawbackEnabled] = useState(false);
-  const [clients, setClients] = useState<Client[]>([]);
-  const [manufacturers, setManufacturers] = useState<InstitutionOption[]>([]);
-  const [products, setProducts] = useState<CatalogProduct[]>([]);
-  const [variants, setVariants] = useState<CatalogVariant[]>([]);
-  const [kinds, setKinds] = useState<DealKindOption[]>([]);
+  const [dealPage, setDealPage] = useState(1);
+  const dealsQuery = useDealsList({
+    ...(month && /^\d{4}-\d{2}$/.test(month) ? { month } : {}),
+    ...(year && /^\d{4}$/.test(year) && !(month && /^\d{4}-\d{2}$/.test(month)) ? { year } : {}),
+    page: dealPage,
+  });
+  const deals = dealsQuery.data?.deals ?? [];
+  const clawbackEnabled = dealsQuery.data?.clawbackEnabled ?? false;
+  const clients = useClientOptions().data ?? [];
+  const manufacturers = (useInstitutions().data?.institutions ?? []) as InstitutionOption[];
+  const productPayload = useProducts().data;
+  const products = ((productPayload?.products ?? []).filter((product) => product.active)) as CatalogProduct[];
+  const variants = (productPayload?.variants ?? []) as CatalogVariant[];
+  const kinds = (useDealKinds().data?.dealKinds ?? []) as DealKindOption[];
+  const create = useAppMutation(
+    'saveDeal',
+    (body: object & { clientId: string }) => api('/api/deals', { method: 'POST', body: JSON.stringify(body) }),
+    (body) => ({ clientId: body.clientId }),
+  );
   const [clientId, setClientId] = useState('');
   const [manufacturerId, setManufacturerId] = useState('');
   const [productId, setProductId] = useState('');
@@ -117,28 +137,14 @@ function DealsBody({ today }: { today: string }) {
   const [editing, setEditing] = useState<Deal | null>(null);
   const productVariants = variants.filter((variant) => variant.productId === productId);
 
-  async function load() {
-    const dealQuery = month && /^\d{4}-\d{2}$/.test(month) ? `?month=${month}` : year && /^\d{4}$/.test(year) ? `?year=${year}` : '';
-    const [dealPayload, clientPayload, manufacturerPayload, productPayload, kindPayload] = await Promise.all([
-      api<{ deals: Deal[]; clawbackEnabled: boolean }>(`/api/deals${dealQuery}`),
-      api<{ clients: Client[] }>('/api/clients?pageSize=200'),
-      api<{ institutions: InstitutionOption[] }>('/api/settings/institutions'),
-      api<{ products: CatalogProduct[]; variants: CatalogVariant[] }>('/api/settings/products'),
-      api<{ dealKinds: DealKindOption[] }>('/api/settings/deal-kinds'),
-    ]);
-    setDeals(dealPayload.deals);
-    setClawbackEnabled(dealPayload.clawbackEnabled);
-    setClients(clientPayload.clients);
-    setManufacturers(manufacturerPayload.institutions);
-    setProducts(productPayload.products.filter((product) => product.active));
-    setVariants(productPayload.variants);
-    setKinds(kindPayload.dealKinds);
-    setDealKindId((current) => current || kindPayload.dealKinds.find((kind) => kind.nameHe === 'כסף חדש')?.id || kindPayload.dealKinds[0]?.id || '');
-  }
+  useEffect(() => {
+    setDealPage(1);
+  }, [month, year]);
 
   useEffect(() => {
-    load().catch((caught: Error) => setError(caught.message));
-  }, [month, year]);
+    if (dealKindId || kinds.length === 0) return;
+    setDealKindId(kinds.find((kind) => kind.nameHe === 'כסף חדש')?.id || kinds[0]?.id || '');
+  }, [dealKindId, kinds]);
 
   useEffect(() => {
     if (!focus) return;
@@ -176,9 +182,7 @@ function DealsBody({ today }: { today: string }) {
     event.preventDefault();
     setError(null);
     try {
-      await api('/api/deals', {
-        method: 'POST',
-        body: JSON.stringify({
+      await create.mutateAsync({
           clientId,
           manufacturerId,
           productId,
@@ -188,14 +192,12 @@ function DealsBody({ today }: { today: string }) {
           ...depositBody(expectedAmount, monthlyDeposit),
           ...(calculationBaseAmount !== '' ? { calculationBaseAmount } : {}),
           ...(manualAmount !== '' ? { manualAmount } : {}),
-        }),
-      });
+      } as object & { clientId: string });
       setExpectedAmount('');
       setMonthlyDeposit('');
       setCalculationBaseAmount('');
       setManualAmount('');
       setPreview(null);
-      await load();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'שמירת העסקה נכשלה');
     }
@@ -206,7 +208,10 @@ function DealsBody({ today }: { today: string }) {
       <header className="page-head">
         <div>
           <p className="kicker">{productName}</p>
-          <h1 className="page-title">עסקאות והלימה</h1>
+          <h1 className="page-title">
+            עסקאות והלימה
+            <RefetchMark active={dealsQuery.isFetching && !dealsQuery.isPending} />
+          </h1>
         </div>
       </header>
       <div className="split-page">
@@ -310,7 +315,13 @@ function DealsBody({ today }: { today: string }) {
         </form>
         <div className="card-stack">
           {filterLabel ? <p className="meta">{filterLabel}</p> : null}
-          {deals.length === 0 ? <p className="empty">{filterLabel ? 'אין עסקאות בטווח הזה' : 'עדיין אין עסקאות'}</p> : null}
+          {dealsQuery.isPending ? (
+            <>
+              <LoadingIndicator />
+              <TableSkeleton />
+            </>
+          ) : null}
+          {!dealsQuery.isPending && deals.length === 0 ? <p className="empty">{filterLabel ? 'אין עסקאות בטווח הזה' : 'עדיין אין עסקאות'}</p> : null}
           {deals.map((deal) => (
             <DealCard
               key={deal.id}
@@ -318,10 +329,11 @@ function DealsBody({ today }: { today: string }) {
               today={today}
               focused={focus === deal.id}
               clawbackEnabled={clawbackEnabled}
-              onChange={load}
+              onChange={async () => undefined}
               onEdit={() => setEditing(deal)}
             />
           ))}
+          <Pager page={dealPage} pageSize={PAGE_SIZE} total={dealsQuery.data?.total ?? 0} onPage={setDealPage} />
         </div>
       </div>
       {editing ? (
@@ -335,7 +347,6 @@ function DealsBody({ today }: { today: string }) {
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
-            await load();
           }}
         />
       ) : null}
@@ -420,6 +431,11 @@ function DealCard({
   const [leftOn, setLeftOn] = useState(today);
   const [notice, setNotice] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const saveDeal = useAppMutation(
+    'saveDeal',
+    (input: { path: string; init: RequestInit }) => api<unknown>(input.path, input.init),
+    { clientId: deal.clientId },
+  );
   const [error, setError] = useState<string | null>(null);
   const clawback = deal.lines.find((line) => line.kind === 'clawback');
 
@@ -447,13 +463,16 @@ function DealCard({
   async function absorb() {
     setError(null);
     try {
-      await api(`/api/deals/${deal.id}/absorb`, {
-        method: 'POST',
-        body: JSON.stringify({
-          ...(deal.depositType ? depositBody(oneTimeAmount, monthlyDeposit) : { actualAmount }),
-          ...(calculationBaseAmount !== '' ? { calculationBaseAmount } : {}),
-          ...(manualAmount !== '' ? { manualAmount } : {}),
-        }),
+      await saveDeal.mutateAsync({
+        path: `/api/deals/${deal.id}/absorb`,
+        init: {
+          method: 'POST',
+          body: JSON.stringify({
+            ...(deal.depositType ? depositBody(oneTimeAmount, monthlyDeposit) : { actualAmount }),
+            ...(calculationBaseAmount !== '' ? { calculationBaseAmount } : {}),
+            ...(manualAmount !== '' ? { manualAmount } : {}),
+          }),
+        },
       });
       await onChange();
     } catch (caught) {
@@ -464,9 +483,9 @@ function DealCard({
   async function reconcile(status: 'MATCHED' | 'DISCREPANCY') {
     setError(null);
     try {
-      await api(`/api/deals/${deal.id}/reconciliation`, {
-        method: 'POST',
-        body: JSON.stringify({ status, ...(note ? { note } : {}) }),
+      await saveDeal.mutateAsync({
+        path: `/api/deals/${deal.id}/reconciliation`,
+        init: { method: 'POST', body: JSON.stringify({ status, ...(note ? { note } : {}) }) },
       });
       await onChange();
     } catch (caught) {
@@ -480,7 +499,10 @@ function DealCard({
     try {
       const agorot = shekelsToAgorot(received);
       if (agorot == null) return;
-      await api(`/api/deals/${deal.id}/receipt`, { method: 'PATCH', body: JSON.stringify({ receivedAgorot: String(agorot) }) });
+      await saveDeal.mutateAsync({
+        path: `/api/deals/${deal.id}/receipt`,
+        init: { method: 'PATCH', body: JSON.stringify({ receivedAgorot: String(agorot) }) },
+      });
       setReceived('');
       await onChange();
     } catch (caught) {
@@ -492,10 +514,10 @@ function DealCard({
     event.preventDefault();
     setError(null);
     try {
-      const result = await api<{ applied: boolean; message: string }>(`/api/deals/${deal.id}/client-left`, {
-        method: 'POST',
-        body: JSON.stringify({ leftOn }),
-      });
+      const result = (await saveDeal.mutateAsync({
+        path: `/api/deals/${deal.id}/client-left`,
+        init: { method: 'POST', body: JSON.stringify({ leftOn }) },
+      })) as { applied: boolean; message: string };
       setNotice(result.message);
       await onChange();
     } catch (caught) {
@@ -672,6 +694,11 @@ function EditDeal({
   const [note, setNote] = useState(deal.note ?? '');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const saveEdit = useAppMutation(
+    'saveDeal',
+    (body: object) => api(`/api/deals/${deal.id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    () => ({ clientId }),
+  );
   const quoteDate = submitted ? dealDate : (deal.absorbedOn ?? deal.dealDate);
   const quoteAmount = submitted ? expectedAmount : actualAmount;
   const productVariants = variants.filter((variant) => variant.productId === productId);
@@ -746,7 +773,7 @@ function EditDeal({
                 }
               : {}),
           };
-      await api(`/api/deals/${deal.id}`, { method: 'PATCH', body: JSON.stringify(body) });
+      await saveEdit.mutateAsync(body);
       await onSaved();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'עדכון העסקה נכשל');

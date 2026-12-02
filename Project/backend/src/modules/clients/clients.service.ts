@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { pageWindow } from '../pagination.js';
 import { labels } from '../../../../shared/labels.js';
 import { DomainError } from '../../domain/errors.js';
 import { withTenantTransaction } from '../../db/transaction.js';
@@ -47,6 +48,8 @@ export interface ClientListQuery {
   archived?: boolean;
   page?: number;
   pageSize?: number;
+  limit?: number;
+  offset?: number;
 }
 
 export interface ClientListResult {
@@ -55,6 +58,8 @@ export interface ClientListResult {
   allCount: number;
   page: number;
   pageSize: number;
+  limit: number;
+  offset: number;
   manufacturers: clientsModel.ManufacturerClientCount[];
 }
 
@@ -183,22 +188,23 @@ async function patternsFor(db: Parameters<typeof clientsModel.listReviewPatterns
 }
 
 export async function listClients(tenantId: string, filter: ClientListQuery = {}): Promise<ClientListResult> {
-  const page = filter.page ?? 1;
-  const pageSize = filter.pageSize ?? 50;
+  const window = pageWindow(filter);
   const pageResult = await withTenantTransaction(tenantId, (db) =>
     clientsModel.listClients(db, {
       ...filter,
       idNumberHash: filter.q ? idNumberBlindIndex(filter.q) : null,
-      page,
-      pageSize,
+      limit: window.limit,
+      offset: window.offset,
     }),
   );
   return {
     clients: pageResult.clients.map((client) => present(client)),
     total: pageResult.total,
     allCount: pageResult.allCount,
-    page,
-    pageSize,
+    page: window.page,
+    pageSize: window.pageSize,
+    limit: window.limit,
+    offset: window.offset,
     manufacturers: pageResult.manufacturers,
   };
 }

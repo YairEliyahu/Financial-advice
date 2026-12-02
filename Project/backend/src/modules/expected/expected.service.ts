@@ -15,6 +15,7 @@ import { absorbDealOn, createDealOn } from '../deals/deals.service.js';
 import * as clientsModel from '../clients/clients.model.js';
 import * as assetsModel from '../assets/assets.model.js';
 import { createAssetDraft } from '../assets/assets.rules.js';
+import { DEFAULT_PAGE_LIMIT } from '../pagination.js';
 import { chooseLegacyCode, totalsByStatus, type DepositKind, type ExpectedStatus } from './expected.rules.js';
 
 const text = labels.expectedDeals;
@@ -229,7 +230,7 @@ const LIST_SQL = `
 `;
 
 async function loadRows(db: Db): Promise<DbRow[]> {
-  return queryRows<DbRow>(db, `${LIST_SQL} ORDER BY e.expected_date, c.full_name`);
+  return queryRows<DbRow>(db, `${LIST_SQL} ORDER BY e.expected_date, c.full_name, e.id`);
 }
 
 async function presentRow(db: Db, row: DbRow): Promise<ExpectedDealView> {
@@ -350,13 +351,32 @@ function buildTotals(rows: DbRow[], views: ExpectedDealView[]): StatusTotal[] {
   });
 }
 
-export async function listExpectedDeals(tenantId: string): Promise<{ deals: ExpectedDealView[]; totals: StatusTotal[] }> {
+export async function listExpectedDeals(
+  tenantId: string,
+  query: { q?: string; status?: ExpectedStatus; limit?: number; offset?: number } = {},
+): Promise<{ deals: ExpectedDealView[]; totals: StatusTotal[]; total: number; limit: number; offset: number }> {
+  const limit = query.limit ?? DEFAULT_PAGE_LIMIT;
+  const offset = query.offset ?? 0;
   return withTenantTransaction(tenantId, async (db) => {
     const rows = await loadRows(db);
-    const visible = rows.filter((row) => row.archived_at == null);
+    const needle = query.q?.trim().toLowerCase() ?? '';
+    const searched = rows.filter((row) => {
+      if (needle === '') return true;
+      return [row.client_name, row.company_name, row.from_company_name, row.notes]
+        .filter((value): value is string => value != null)
+        .some((value) => value.toLowerCase().includes(needle));
+    });
+    const visible = searched.filter((row) => row.archived_at == null);
     const deals = [];
     for (const row of visible) deals.push(await presentRow(db, row));
-    return { deals, totals: buildTotals(rows, deals) };
+    const filtered = query.status ? deals.filter((deal) => deal.status === query.status) : deals;
+    return {
+      deals: filtered.slice(offset, offset + limit),
+      totals: buildTotals(searched, deals),
+      total: filtered.length,
+      limit,
+      offset,
+    };
   });
 }
 

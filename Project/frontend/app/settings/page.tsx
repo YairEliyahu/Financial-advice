@@ -4,7 +4,10 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { labels, type CommissionKind } from '../../../shared/labels';
 import { DateField } from '../../components/DateField';
 import { FeedbackNotes } from '../../components/FeedbackNotes';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { Shell } from '../../components/Shell';
+import { useDealKinds, useInstitutions, useProducts, useSources, useStatuses, useTaskKinds, useVersion, useVersions } from '../../hooks/useAppData';
+import { useAppMutation } from '../../hooks/useAppMutation';
 import { api, ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 
@@ -95,16 +98,27 @@ export default function SettingsPage() {
 }
 
 function SettingsBody() {
-  const [products, setProducts] = useState<Product[]>([]);
-  const [variants, setVariants] = useState<Variant[]>([]);
-  const [institutions, setInstitutions] = useState<Institution[]>([]);
-  const [types, setTypes] = useState<InstitutionType[]>([]);
-  const [sources, setSources] = useState<Named[]>([]);
-  const [statuses, setStatuses] = useState<Named[]>([]);
-  const [dealKinds, setDealKinds] = useState<Named[]>([]);
-  const [taskKinds, setTaskKinds] = useState<TaskKind[]>([]);
-  const [versions, setVersions] = useState<VersionSummary[]>([]);
-  const [detail, setDetail] = useState<VersionDetail | null>(null);
+  const productsQuery = useProducts();
+  const institutionQuery = useInstitutions();
+  const sourcesQuery = useSources();
+  const statusesQuery = useStatuses();
+  const dealKindsQuery = useDealKinds();
+  const taskKindsQuery = useTaskKinds();
+  const versionsQuery = useVersions();
+  const products = (productsQuery.data?.products ?? []) as unknown as Product[];
+  const variants = (productsQuery.data?.variants ?? []) as Variant[];
+  const institutions = (institutionQuery.data?.institutions ?? []) as unknown as Institution[];
+  const types = (institutionQuery.data?.institutionTypes ?? []) as InstitutionType[];
+  const sources = (sourcesQuery.data?.sources ?? []) as Named[];
+  const statuses = (statusesQuery.data?.statuses ?? []) as Named[];
+  const dealKinds = (dealKindsQuery.data?.dealKinds ?? []) as Named[];
+  const taskKinds = (taskKindsQuery.data?.taskKinds ?? []) as TaskKind[];
+  const versions = (versionsQuery.data?.versions ?? []) as VersionSummary[];
+  const openVersionId = versions.find((version) => version.validTo == null)?.id ?? versions[0]?.id ?? null;
+  const [pickedVersionId, setPickedVersionId] = useState<string | null>(null);
+  const detail = (useVersion(pickedVersionId ?? openVersionId).data ?? null) as VersionDetail | null;
+  const saveSettings = useAppMutation('saveSettings', (input: { path: string; init: RequestInit }) => api(input.path, input.init));
+  const loading = productsQuery.isPending || versionsQuery.isPending;
   const [error, setError] = useState<string | null>(null);
   const [quoteLines, setQuoteLines] = useState<string[]>([]);
   const [productId, setProductId] = useState('');
@@ -115,42 +129,18 @@ function SettingsBody() {
   const [shekels, setShekels] = useState('1000000');
   const [tab, setTab] = useState<'decisions' | 'catalog' | 'rates' | 'quote' | 'versions' | 'feedback'>('decisions');
 
-  async function load() {
-    const [productPayload, institutionPayload, sourcePayload, statusPayload, kindPayload, taskPayload, versionPayload] = await Promise.all([
-      api<{ products: Product[]; variants: Variant[] }>('/api/settings/products'),
-      api<{ institutions: Institution[]; institutionTypes: InstitutionType[] }>('/api/settings/institutions'),
-      api<{ sources: Named[] }>('/api/settings/sources'),
-      api<{ statuses: Named[] }>('/api/settings/statuses'),
-      api<{ dealKinds: Named[] }>('/api/settings/deal-kinds'),
-      api<{ taskKinds: TaskKind[] }>('/api/settings/task-kinds'),
-      api<{ versions: VersionSummary[] }>('/api/settings/versions'),
-    ]);
-    setProducts(productPayload.products);
-    setVariants(productPayload.variants);
-    setInstitutions(institutionPayload.institutions);
-    setTypes(institutionPayload.institutionTypes);
-    setSources(sourcePayload.sources);
-    setStatuses(statusPayload.statuses);
-    setDealKinds(kindPayload.dealKinds);
-    setTaskKinds(taskPayload.taskKinds);
-    setVersions(versionPayload.versions);
-    const open = versionPayload.versions.find((version) => version.validTo == null) ?? versionPayload.versions[0];
-    if (open) {
-      setDetail(await api<VersionDetail>(`/api/settings/versions/${open.id}`));
-    }
-    setProductId((current) => current || productPayload.products[0]?.id || '');
-    setInstitutionId((current) => current || institutionPayload.institutions[0]?.id || '');
-  }
-
   useEffect(() => {
-    load().catch((caught: Error) => setError(caught.message));
-  }, []);
+    if (!productId && products[0]) setProductId(products[0].id);
+    if (!institutionId && institutions[0]) setInstitutionId(institutions[0].id);
+  }, [productId, institutionId, products, institutions]);
 
   async function addNamed(path: string, nameHe: string) {
     setError(null);
     try {
-      await api(path, { method: 'POST', body: JSON.stringify({ nameHe, institutionTypeId: null, countsAsRaise: true }) });
-      await load();
+      await saveSettings.mutateAsync({
+        path,
+        init: { method: 'POST', body: JSON.stringify({ nameHe, institutionTypeId: null, countsAsRaise: true }) },
+      });
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'השמירה נכשלה');
     }
@@ -160,11 +150,10 @@ function SettingsBody() {
     if (!detail) return;
     setError(null);
     try {
-      const next = await api<VersionDetail>(`/api/settings/versions/${detail.version.id}/rates`, {
-        method: 'PUT',
-        body: JSON.stringify({ ruleId: rate.id, rateValue }),
+      await saveSettings.mutateAsync({
+        path: `/api/settings/versions/${detail.version.id}/rates`,
+        init: { method: 'PUT', body: JSON.stringify({ ruleId: rate.id, rateValue }) },
       });
-      setDetail(next);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'עדכון התעריף נכשל');
     }
@@ -212,6 +201,7 @@ function SettingsBody() {
       <header className="page-head">
         <h1 className="page-title">{labels.settingsTitle}</h1>
       </header>
+      {loading ? <LoadingIndicator /> : null}
       {error ? <p className="error">{error}</p> : null}
       <div className="tabs" role="group" aria-label="חלקי ההגדרות">
         {(
@@ -241,11 +231,10 @@ function SettingsBody() {
                   <ClawbackBaseEditor
                     value={decision.value === 'agent_net' ? 'agent_net' : 'gross_incl_vat'}
                     onSave={async (value) => {
-                      const next = await api<VersionDetail>(`/api/settings/versions/${detail.version.id}/decisions`, {
-                        method: 'PUT',
-                        body: JSON.stringify({ key: 'clawback_base', status: 'open', value }),
+                      await saveSettings.mutateAsync({
+                        path: `/api/settings/versions/${detail.version.id}/decisions`,
+                        init: { method: 'PUT', body: JSON.stringify({ key: 'clawback_base', status: 'open', value }) },
                       });
-                      setDetail(next);
                     }}
                   />
                 ) : null}
@@ -294,10 +283,7 @@ function SettingsBody() {
         <CatalogList title={labels.sources} rows={sources} onAdd={(name) => addNamed('/api/settings/sources', name)} />
         <CatalogList title={labels.statuses} rows={statuses} onAdd={(name) => addNamed('/api/settings/statuses', name)} />
         <CatalogList title={labels.dealKinds} rows={dealKinds.map((item) => ({ ...item, detail: item.countsAsRaise ? 'נחשב לגיוס' : 'לא נחשב לגיוס' }))} onAdd={(name) => addNamed('/api/settings/deal-kinds', name)} />
-        <TaskKindEditor
-          kinds={taskKinds}
-          onSaved={(next) => setTaskKinds(next)}
-        />
+        <TaskKindEditor kinds={taskKinds} />
       </article>
       ) : null}
 
@@ -408,7 +394,7 @@ function SettingsBody() {
         <ul>
           {versions.map((version) => (
             <li key={version.id}>
-              <button className="btn btn-ghost" type="button" onClick={() => api<VersionDetail>(`/api/settings/versions/${version.id}`).then(setDetail)}>
+              <button className="btn btn-ghost" type="button" onClick={() => setPickedVersionId(version.id)}>
                 {formatDate(version.validFrom)}
                 {version.validTo ? ` – ${formatDate(version.validTo)}` : ` · ${labels.openVersion}`}
               </button>
@@ -442,24 +428,22 @@ function ClawbackBaseEditor({ value, onSave }: { value: 'gross_incl_vat' | 'agen
   );
 }
 
-function TaskKindEditor({ kinds, onSaved }: { kinds: TaskKind[]; onSaved: (kinds: TaskKind[]) => void }) {
+function TaskKindEditor({ kinds }: { kinds: TaskKind[] }) {
   const [name, setName] = useState('');
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
-
-  async function reload() {
-    const payload = await api<{ taskKinds: TaskKind[] }>('/api/settings/task-kinds');
-    onSaved(payload.taskKinds);
-  }
+  const saveSettings = useAppMutation('saveSettings', (input: { path: string; init: RequestInit }) => api(input.path, input.init));
 
   async function add(event: FormEvent) {
     event.preventDefault();
     if (name.trim().length < 2) return;
     setError(null);
     try {
-      await api('/api/settings/task-kinds', { method: 'POST', body: JSON.stringify({ nameHe: name.trim() }) });
+      await saveSettings.mutateAsync({
+        path: '/api/settings/task-kinds',
+        init: { method: 'POST', body: JSON.stringify({ nameHe: name.trim() }) },
+      });
       setName('');
-      await reload();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'הוספת סוג המשימה נכשלה');
     }
@@ -470,11 +454,10 @@ function TaskKindEditor({ kinds, onSaved }: { kinds: TaskKind[]; onSaved: (kinds
     if (nameHe.length < 2) return;
     setError(null);
     try {
-      await api(`/api/settings/task-kinds/${kind.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ nameHe, active }),
+      await saveSettings.mutateAsync({
+        path: `/api/settings/task-kinds/${kind.id}`,
+        init: { method: 'PATCH', body: JSON.stringify({ nameHe, active }) },
       });
-      await reload();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'עדכון סוג המשימה נכשל');
     }

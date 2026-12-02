@@ -1,5 +1,6 @@
 import { asDateString, asNullableDateString, toNullableNumber, toNumber } from '../../db/numbers.js';
 import { queryRows, type Db } from '../../db/transaction.js';
+import { likePattern } from '../pagination.js';
 import {
   isCalculationBase,
   isProductType,
@@ -193,23 +194,64 @@ function mapDeal(row: DealRow): DealRecord {
   };
 }
 
-export async function listDeals(db: Db, range?: { start: string; end: string }): Promise<DealRecord[]> {
-  const tenant = `d.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`;
-  const params: string[] = [];
-  let window = '';
-  if (range) {
-    params.push(range.start, range.end);
-    window = `AND (
-      (d.deal_date >= $1::date AND d.deal_date < $2::date)
-      OR (d.absorbed_on IS NOT NULL AND d.absorbed_on >= $1::date AND d.absorbed_on < $2::date)
-    )`;
+export interface DealListFilter {
+  range?: { start: string; end: string };
+  q?: string;
+  manufacturerId?: string;
+  dealStatus?: DealStatus;
+  limit: number | null;
+  offset: number;
+}
+
+export async function listDealsPage(db: Db, filter: DealListFilter): Promise<{ deals: DealRecord[]; total: number }> {
+  const params: unknown[] = [];
+  const where = [`d.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`];
+  if (filter.range) {
+    params.push(filter.range.start, filter.range.end);
+    const start = `$${params.length - 1}`;
+    const end = `$${params.length}`;
+    where.push(`(
+      (d.deal_date >= ${start}::date AND d.deal_date < ${end}::date)
+      OR (d.absorbed_on IS NOT NULL AND d.absorbed_on >= ${start}::date AND d.absorbed_on < ${end}::date)
+    )`);
+  }
+  if (filter.q) {
+    params.push(likePattern(filter.q));
+    const pattern = `$${params.length}`;
+    where.push(`(c.full_name ILIKE ${pattern} ESCAPE '\\' OR m.name_he ILIKE ${pattern} ESCAPE '\\')`);
+  }
+  if (filter.manufacturerId) {
+    params.push(filter.manufacturerId);
+    where.push(`d.manufacturer_id = $${params.length}`);
+  }
+  if (filter.dealStatus) {
+    params.push(filter.dealStatus);
+    where.push(`d.deal_status = $${params.length}`);
+  }
+  const whereSql = where.join(' AND ');
+  const totals = await queryRows<{ count: number }>(
+    db,
+    `SELECT count(*)::int AS count FROM (${DEAL_SELECT} WHERE ${whereSql}) listed`,
+    params,
+  );
+  const listParams = [...params];
+  let limitSql = '';
+  if (filter.limit != null) {
+    listParams.push(filter.limit, filter.offset);
+    limitSql = ` LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`;
   }
   const rows = await queryRows<DealRow>(
     db,
-    `${DEAL_SELECT} WHERE ${tenant} ${window} ORDER BY d.deal_date DESC, d.created_at DESC`,
-    params,
+    `${DEAL_SELECT} WHERE ${whereSql}
+     ORDER BY (d.reconciliation_status = 'DISCREPANCY') DESC, d.deal_date DESC, d.created_at DESC, d.id DESC${limitSql}`,
+    listParams,
   );
-  return rows.map(mapDeal);
+  return { deals: rows.map(mapDeal), total: totals[0]?.count ?? 0 };
+}
+
+export async function listDeals(db: Db, range?: { start: string; end: string }): Promise<DealRecord[]> {
+  const page = await listDealsPage(db, { ...(range ? { range } : {}), limit: null, offset: 0 });
+  return page.deals;
 }
 
 export async function findDealForUpdate(db: Db, dealId: string): Promise<DealRecord | null> {

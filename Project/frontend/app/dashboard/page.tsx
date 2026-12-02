@@ -2,11 +2,15 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useId, useMemo, useState } from 'react';
+import { Suspense, useId, useMemo, useState } from 'react';
 import { Donut, Funnel, TrendChart } from '../../components/charts';
 import { HelpTip } from '../../components/HelpTip';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
+import { RefetchMark } from '../../components/RefetchMark';
+import { RouteLoading } from '../../components/RouteLoading';
 import { Shell } from '../../components/Shell';
-import { api } from '../../lib/api';
+import { TableSkeleton } from '../../components/TableSkeleton';
+import { useDashboard } from '../../hooks/useAppData';
 import { formatCount, formatDate, formatIls, formatPercent, previousIsoDate } from '../../lib/format';
 import { productName } from '../../../shared/labels';
 import type { Dashboard, DashboardCard, DashboardRange, TargetPeriod } from '../../lib/types';
@@ -39,7 +43,7 @@ const RECON_STATUS = {
 
 export default function DashboardPage() {
   return (
-    <Suspense fallback={<main className="workspace-inner">טוען…</main>}>
+    <Suspense fallback={<RouteLoading />}>
       <Shell>{() => <DashboardBody />}</Shell>
     </Suspense>
   );
@@ -49,22 +53,12 @@ function DashboardBody() {
   const router = useRouter();
   const month = useSearchParams().get('month');
   const [range, setRange] = useState<DashboardRange>('month');
-  const [data, setData] = useState<Dashboard | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const dashboard = useDashboard({ range, ...(month && /^\d{4}-\d{2}$/.test(month) ? { month } : {}) });
+  const data = dashboard.data ?? null;
+  const error = dashboard.error instanceof Error ? dashboard.error.message : null;
   const [makerId, setMakerId] = useState<string | null>(null);
   const [tableMode, setTableMode] = useState<'deals' | 'makers'>('deals');
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'dealDate', dir: 'desc' });
-
-  useEffect(() => {
-    const query = new URLSearchParams({ range });
-    if (month && /^\d{4}-\d{2}$/.test(month)) query.set('month', month);
-    api<Dashboard>(`/api/dashboard?${query.toString()}`)
-      .then((payload) => {
-        setData(payload);
-        setError(null);
-      })
-      .catch((caught: Error) => setError(caught.message));
-  }, [range, month]);
 
   const deals = useMemo(() => {
     const rows = (data?.recentDeals ?? []).filter((deal) => (makerId ? deal.manufacturerId === makerId : true));
@@ -82,7 +76,12 @@ function DashboardBody() {
   }, [data, sort]);
 
   if (!data) {
-    return <p>{error ?? 'טוען…'}</p>;
+    return error ? <p className="error">{error}</p> : (
+      <>
+        <LoadingIndicator />
+        <TableSkeleton />
+      </>
+    );
   }
 
   const hasGaps = data.discrepancies.length > 0;
@@ -98,7 +97,10 @@ function DashboardBody() {
       <header className="page-head rise">
         <div>
           <p className="kicker">{productName}</p>
-          <h1 className="page-title">{data.advisorName || 'יועץ'}</h1>
+          <h1 className="page-title">
+            {data.advisorName || 'יועץ'}
+            <RefetchMark active={dashboard.isFetching} />
+          </h1>
           <p className="summary">
             {formatCount(data.clientCount)} לקוחות · {formatCount(data.todayTaskCount)} משימות להיום · נכסים בניהול {formatIls(managed?.value ?? 0)}
           </p>

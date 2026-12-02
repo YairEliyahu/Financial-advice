@@ -3,6 +3,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import { asyncHandler } from '../../app/asyncHandler.js';
 import { DomainError } from '../../domain/errors.js';
+import { parsePagination } from '../pagination.js';
 import * as clientsService from './clients.service.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -41,8 +42,6 @@ const listQuerySchema = z.object({
   manufacturerId: z.string().uuid().optional(),
   sort: z.enum(['name', 'age', 'joined']).optional(),
   archived: z.enum(['true', 'false']).optional(),
-  page: z.string().regex(/^\d+$/).optional(),
-  pageSize: z.string().regex(/^\d+$/).optional(),
 });
 
 const upload = multer({
@@ -63,14 +62,6 @@ function listFilter(query: z.infer<typeof listQuerySchema>): clientsService.Clie
   if (query.manufacturerId) filter.manufacturerId = query.manufacturerId;
   if (query.sort) filter.sort = query.sort;
   if (query.archived === 'true') filter.archived = true;
-  if (query.page) {
-    const page = Number(query.page);
-    if (page >= 1) filter.page = page;
-  }
-  if (query.pageSize) {
-    const pageSize = Number(query.pageSize);
-    if (pageSize >= 1 && pageSize <= 200) filter.pageSize = pageSize;
-  }
   return filter;
 }
 
@@ -142,14 +133,17 @@ clientsRouter.get(
       manufacturerId: queryValue(req.query.manufacturerId),
       sort: queryValue(req.query.sort),
       archived: queryValue(req.query.archived),
-      page: queryValue(req.query.page),
-      pageSize: queryValue(req.query.pageSize),
     });
+    const pagination = parsePagination(req.query);
     if (!parsed.success) {
       res.status(400).json({ error: 'הסינון לא תקין' });
       return;
     }
-    const page = await clientsService.listClients(tenantId, listFilter(parsed.data));
+    if (!pagination.ok) {
+      res.status(400).json({ error: 'העימוד לא תקין' });
+      return;
+    }
+    const page = await clientsService.listClients(tenantId, { ...listFilter(parsed.data), ...pagination.window });
     res.json(page);
   }),
 );

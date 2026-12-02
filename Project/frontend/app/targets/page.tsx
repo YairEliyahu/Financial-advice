@@ -1,11 +1,16 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { labels } from '../../../shared/labels';
 import { HelpTip } from '../../components/HelpTip';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
+import { RefetchMark } from '../../components/RefetchMark';
+import { RouteLoading } from '../../components/RouteLoading';
 import { Shell } from '../../components/Shell';
+import { useTargets } from '../../hooks/useAppData';
+import { useAppMutation } from '../../hooks/useAppMutation';
 import { api, ApiError } from '../../lib/api';
 import { formatPercent } from '../../lib/format';
 
@@ -54,7 +59,7 @@ function shekelsInput(agorot: number): string {
 
 export default function TargetsPage() {
   return (
-    <Suspense fallback={<main className="workspace-inner">טוען…</main>}>
+    <Suspense fallback={<RouteLoading />}>
       <Shell>{() => <TargetsBody />}</Shell>
     </Suspense>
   );
@@ -64,22 +69,20 @@ function TargetsBody() {
   const params = useSearchParams();
   const initial = params.get('month');
   const [monthKey, setMonthKey] = useState(initial && /^\d{4}-\d{2}$/.test(initial) ? initial : '');
-  const [payload, setPayload] = useState<TargetsPayload | null>(null);
+  const targets = useTargets(monthKey);
+  const payload = targets.data ?? null;
+  const saveTarget = useAppMutation(
+    'saveTarget',
+    (body: { month: string; path: string; payload: object }) =>
+      api<TargetsPayload>(body.path, { method: body.path.endsWith('/copy') ? 'POST' : 'PUT', body: JSON.stringify(body.payload) }),
+    (body) => ({ month: body.month }),
+  );
   const [productType, setProductType] = useState('');
   const [oneTime, setOneTime] = useState('0');
   const [monthly, setMonthly] = useState('0');
   const [commission, setCommission] = useState('0');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-
-  async function load(month: string) {
-    const query = month ? `?month=${month}` : '';
-    const next = await api<TargetsPayload>(`/api/targets${query}`);
-    setPayload(next);
-    setMonthKey(next.monthKey);
-    const row = next.rows.find((item) => (item.productType ?? '') === productType) ?? next.rows[0];
-    if (row) fill(row);
-  }
 
   function fill(row: TargetRow) {
     setProductType(row.productType ?? '');
@@ -88,28 +91,33 @@ function TargetsBody() {
     setCommission(shekelsInput(row.commission.targetAgorot));
   }
 
+  const filledMonth = useRef('');
   useEffect(() => {
-    load(monthKey).catch((caught: Error) => setError(caught.message));
-    // The month in the address bar is the first load. Later moves use the buttons.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (monthKey === '' && payload?.monthKey) setMonthKey(payload.monthKey);
+  }, [monthKey, payload?.monthKey]);
+  useEffect(() => {
+    if (!payload || filledMonth.current === payload.monthKey) return;
+    filledMonth.current = payload.monthKey;
+    const row = payload.rows.find((item) => (item.productType ?? '') === productType) ?? payload.rows[0];
+    if (row) fill(row);
+  }, [payload, productType]);
 
   async function save(event: FormEvent) {
     event.preventDefault();
     setError(null);
     setNotice(null);
     try {
-      const next = await api<TargetsPayload>('/api/targets', {
-        method: 'PUT',
-        body: JSON.stringify({
-          month: monthKey,
+      await saveTarget.mutateAsync({
+        month: monthKey || payload?.monthKey || '',
+        path: '/api/targets',
+        payload: {
+          month: monthKey || payload?.monthKey,
           productType: productType || null,
           oneTimeShekels: oneTime || '0',
           monthlyShekels: monthly || '0',
           commissionShekels: commission || '0',
-        }),
+        },
       });
-      setPayload(next);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'שמירת היעדים נכשלה');
     }
@@ -118,11 +126,11 @@ function TargetsBody() {
   async function copyPrevious() {
     setError(null);
     try {
-      const next = await api<TargetsPayload>('/api/targets/copy', {
-        method: 'POST',
-        body: JSON.stringify({ month: monthKey }),
+      const next = await saveTarget.mutateAsync({
+        month: monthKey,
+        path: '/api/targets/copy',
+        payload: { month: monthKey },
       });
-      setPayload(next);
       setNotice(next.message ?? null);
       const row = next.rows.find((item) => (item.productType ?? '') === productType) ?? next.rows[0];
       if (row) fill(row);
@@ -131,20 +139,23 @@ function TargetsBody() {
     }
   }
 
-  if (!payload) return <p>{error ?? 'טוען…'}</p>;
+  if (!payload) return error || targets.error ? <p className="error">{error ?? (targets.error instanceof Error ? targets.error.message : '')}</p> : <LoadingIndicator />;
 
   return (
     <>
       <header className="page-head">
         <div>
-          <h1 className="page-title">{text.title}</h1>
+          <h1 className="page-title">
+            {text.title}
+            <RefetchMark active={targets.isFetching && !targets.isPending} />
+          </h1>
           <p className="month-label">{payload.monthLabel}</p>
         </div>
         <div className="actions">
-          <button className="btn btn-ghost" type="button" onClick={() => void load(shiftMonth(payload.monthKey, -1)).catch((caught: Error) => setError(caught.message))}>
+          <button className="btn btn-ghost" type="button" onClick={() => setMonthKey(shiftMonth(payload.monthKey, -1))}>
             {text.previous}
           </button>
-          <button className="btn btn-ghost" type="button" onClick={() => void load(shiftMonth(payload.monthKey, 1)).catch((caught: Error) => setError(caught.message))}>
+          <button className="btn btn-ghost" type="button" onClick={() => setMonthKey(shiftMonth(payload.monthKey, 1))}>
             {text.next}
           </button>
         </div>

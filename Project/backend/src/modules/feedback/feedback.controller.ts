@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../../app/asyncHandler.js';
+import { parsePagination, readQueryValue } from '../pagination.js';
 import * as feedbackService from './feedback.service.js';
 import { createFeedbackSchema, patchFeedbackSchema } from './feedback.schema.js';
 
@@ -52,8 +53,24 @@ feedbackRouter.get(
       res.status(400).json({ error: 'סינון הסטטוס לא תקין' });
       return;
     }
+    const search = z.string().trim().max(200).optional().safeParse(queryValue(req.query.q) ?? undefined);
+    const pagination = parsePagination(req.query);
+    if (!search.success) {
+      res.status(400).json({ error: 'הסינון לא תקין' });
+      return;
+    }
+    if (!pagination.ok) {
+      res.status(400).json({ error: 'העימוד לא תקין' });
+      return;
+    }
     const status = raw === 'open' || raw === 'done' ? raw : null;
-    res.json({ notes: await feedbackService.listNotes(session.tenantId, status) });
+    res.json(
+      await feedbackService.listNotes(session.tenantId, {
+        status,
+        ...(search.data ? { q: search.data } : {}),
+        ...pagination.window,
+      }),
+    );
   }),
 );
 

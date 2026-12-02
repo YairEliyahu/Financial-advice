@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../../app/asyncHandler.js';
+import { parsePagination, readQueryValue } from '../pagination.js';
 import * as tasksService from './tasks.service.js';
 
 const idSchema = z.string().uuid();
@@ -54,11 +55,22 @@ tasksRouter.get(
     const tenantId = requireTenant(req, res);
     if (!tenantId) return;
     const parsed = dueSchema.safeParse(queryValue(req.query.due) ?? 'today');
-    if (!parsed.success) {
+    const search = z.string().trim().max(120).optional().safeParse(queryValue(req.query.q) ?? undefined);
+    const pagination = parsePagination(req.query);
+    if (!parsed.success || !search.success) {
       res.status(400).json({ error: 'סינון התאריך לא תקין' });
       return;
     }
-    res.json(await tasksService.listDue(tenantId, parsed.data));
+    if (!pagination.ok) {
+      res.status(400).json({ error: 'העימוד לא תקין' });
+      return;
+    }
+    res.json(
+      await tasksService.listDue(tenantId, parsed.data, new Date(), {
+        ...(search.data ? { q: search.data } : {}),
+        ...pagination.window,
+      }),
+    );
   }),
 );
 

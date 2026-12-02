@@ -1,11 +1,15 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { labels, productName } from '../../../shared/labels';
 import { HelpTip } from '../../components/HelpTip';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
+import { RefetchMark } from '../../components/RefetchMark';
+import { RouteLoading } from '../../components/RouteLoading';
 import { Shell } from '../../components/Shell';
-import { api, ApiError, downloadFile } from '../../lib/api';
+import { useForecast } from '../../hooks/useAppData';
+import { ApiError, downloadFile } from '../../lib/api';
 
 const text = labels.forecast;
 
@@ -43,7 +47,7 @@ function shekels(agorot: string): string {
 
 export default function ForecastPage() {
   return (
-    <Suspense fallback={<main className="workspace-inner">טוען…</main>}>
+    <Suspense fallback={<RouteLoading />}>
       <Shell>{() => <ForecastBody />}</Shell>
     </Suspense>
   );
@@ -52,20 +56,9 @@ export default function ForecastPage() {
 function ForecastBody() {
   const requested = useSearchParams().get('year');
   const [year, setYear] = useState(requested && /^\d{4}$/.test(requested) ? requested : '');
-  const [forecast, setForecast] = useState<Forecast | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (year && year.length !== 4) return;
-    const query = year.length === 4 ? `?year=${year}` : '';
-    api<{ forecast: Forecast }>(`/api/forecast${query}`)
-      .then((payload) => {
-        setForecast(payload.forecast);
-        setYear(String(payload.forecast.year));
-        setError(null);
-      })
-      .catch((caught: Error) => setError(caught.message));
-  }, [year, requested]);
+  const forecastQuery = useForecast(year.length === 4 ? year : '');
+  const forecast = (forecastQuery.data?.forecast ?? null) as Forecast | null;
 
   async function onExport() {
     if (!forecast) return;
@@ -93,7 +86,10 @@ function ForecastBody() {
       <header className="page-head">
         <div>
           <p className="kicker">{productName}</p>
-          <h1 className="page-title">{text.title}</h1>
+          <h1 className="page-title">
+            {text.title}
+            <RefetchMark active={forecastQuery.isFetching && !forecastQuery.isPending} />
+          </h1>
           <HelpTip text={text.explanation} />
         </div>
         <div className="head-actions">
@@ -101,7 +97,7 @@ function ForecastBody() {
           <input
             id="forecast-year"
             inputMode="numeric"
-            value={year}
+            value={year || (forecast ? String(forecast.year) : '')}
             onChange={(event) => setYear(event.target.value.replace(/\D/g, '').slice(0, 4))}
           />
           <button className="btn btn-secondary" type="button" onClick={() => void onExport()} disabled={!forecast}>
@@ -109,8 +105,8 @@ function ForecastBody() {
           </button>
         </div>
       </header>
-      {error ? <p className="error">{error}</p> : null}
-      {!forecast ? <p>טוען…</p> : null}
+      {error || forecastQuery.error ? <p className="error">{error ?? (forecastQuery.error instanceof Error ? forecastQuery.error.message : '')}</p> : null}
+      {forecastQuery.isPending ? <LoadingIndicator /> : null}
       {forecast && forecast.rows.length === 0 ? <p className="empty">{text.empty}</p> : null}
       {forecast && forecast.rows.length > 0 ? (
         <div className="table-scroll card">

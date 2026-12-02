@@ -1,6 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { LoadingIndicator } from './LoadingIndicator';
+import { useClientTasks, useHoldings, useTaskKinds } from '../hooks/useAppData';
+import { useAppMutation, useCompleteTask } from '../hooks/useAppMutation';
 import { labels } from '../../shared/labels';
 import { api, ApiError } from '../lib/api';
 import { formatDate, jerusalemToday } from '../lib/format';
@@ -38,13 +41,22 @@ export function ClientTasks({
   clientId: string;
   onContacts?: (lastContactOn: string | null, nextContactOn: string | null) => void;
 }) {
-  const [tasks, setTasks] = useState<TaskItem[]>([]);
-  const [kinds, setKinds] = useState<TaskKind[]>([]);
-  const [assets, setAssets] = useState<ClientAssetList['assets']>([]);
-  const [contacts, setContacts] = useState<{ lastContactOn: string | null; nextContactOn: string | null }>({
-    lastContactOn: null,
-    nextContactOn: null,
-  });
+  const taskQuery = useClientTasks(clientId);
+  const kindQuery = useTaskKinds();
+  const holdings = useHoldings(clientId);
+  const tasks = (taskQuery.data?.tasks ?? []) as unknown as TaskItem[];
+  const kinds = (kindQuery.data?.taskKinds ?? []).filter((kind) => kind.active);
+  const assets = holdings.data?.assets ?? [];
+  const contacts = {
+    lastContactOn: taskQuery.data?.lastContactOn ?? null,
+    nextContactOn: taskQuery.data?.nextContactOn ?? null,
+  };
+  const createTask = useAppMutation(
+    'saveTask',
+    (body: object) => api(`/api/clients/${clientId}/tasks`, { method: 'POST', body: JSON.stringify(body) }),
+    { clientId },
+  );
+  const complete = useCompleteTask();
   const [adding, setAdding] = useState(false);
   const [kindId, setKindId] = useState('');
   const [title, setTitle] = useState('');
@@ -53,25 +65,14 @@ export function ClientTasks({
   const [error, setError] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
-  async function load() {
-    const [taskPayload, kindPayload, assetPayload] = await Promise.all([
-      api<TaskList>(`/api/clients/${clientId}/tasks`),
-      api<{ taskKinds: TaskKind[] }>('/api/settings/task-kinds'),
-      api<ClientAssetList>(`/api/clients/${clientId}/assets`),
-    ]);
-    setTasks(taskPayload.tasks);
-    setContacts({ lastContactOn: taskPayload.lastContactOn, nextContactOn: taskPayload.nextContactOn });
-    onContacts?.(taskPayload.lastContactOn, taskPayload.nextContactOn);
-    const active = kindPayload.taskKinds.filter((kind) => kind.active);
-    setKinds(active);
-    setKindId((current) => current || active.find((kind) => kind.nameHe === 'שיחה')?.id || active[0]?.id || '');
-    setAssets(assetPayload.assets);
-  }
+  useEffect(() => {
+    if (taskQuery.data) onContacts?.(taskQuery.data.lastContactOn, taskQuery.data.nextContactOn);
+  }, [taskQuery.data, onContacts]);
 
   useEffect(() => {
-    load().catch((caught: Error) => setError(caught.message));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clientId]);
+    if (kindId || kinds.length === 0) return;
+    setKindId(kinds.find((kind) => kind.nameHe === 'שיחה')?.id || kinds[0]?.id || '');
+  }, [kindId, kinds]);
 
   useEffect(() => {
     if (adding) formRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -81,18 +82,14 @@ export function ClientTasks({
     event.preventDefault();
     setError(null);
     try {
-      await api(`/api/clients/${clientId}/tasks`, {
-        method: 'POST',
-        body: JSON.stringify({
+      await createTask.mutateAsync({
           taskKindId: kindId,
           title,
           dueOn,
           assetId: assetId || null,
-        }),
       });
       setTitle('');
       setAdding(false);
-      await load();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'שמירת המשימה נכשלה');
     }
@@ -101,8 +98,7 @@ export function ClientTasks({
   async function markDone(taskId: string) {
     setError(null);
     try {
-      await api(`/api/clients/${clientId}/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify({ done: true }) });
-      await load();
+      await complete.mutateAsync({ clientId, taskId });
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'עדכון המשימה נכשל');
     }
@@ -122,6 +118,7 @@ export function ClientTasks({
           {text.add}
         </button>
       </div>
+      {taskQuery.isPending ? <LoadingIndicator /> : null}
       <div className="task-contact">
         <p>
           {text.lastContact}: {formatDate(contacts.lastContactOn)}

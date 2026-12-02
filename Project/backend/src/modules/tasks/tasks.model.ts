@@ -1,4 +1,5 @@
 import { queryRows, type Db } from '../../db/transaction.js';
+import { likePattern } from '../pagination.js';
 
 export type TaskDue = 'today' | 'overdue' | 'upcoming';
 
@@ -177,16 +178,35 @@ export async function listClientTasks(db: Db, clientId: string): Promise<TaskRec
   return rows.map(mapTask);
 }
 
-export async function listTasksByDue(db: Db, due: TaskDue, today: string): Promise<TaskRecord[]> {
+export async function listTasksByDue(
+  db: Db,
+  due: TaskDue,
+  today: string,
+  page: { q?: string; limit: number | null; offset: number } = { limit: null, offset: 0 },
+): Promise<{ tasks: TaskRecord[]; total: number }> {
   const comparison = due === 'upcoming' ? 't.due_on > $1::date' : due === 'overdue' ? 't.due_on < $1::date' : 't.due_on <= $1::date';
+  const params: unknown[] = [today];
+  let search = '';
+  if (page.q) {
+    params.push(likePattern(page.q));
+    search = `AND (t.title ILIKE $${params.length} ESCAPE '\\' OR c.full_name ILIKE $${params.length} ESCAPE '\\')`;
+  }
+  const where = `t.done_at IS NULL AND t.${TENANT} AND ${comparison} ${search}`;
+  const totals = await queryRows<{ count: number }>(db, `SELECT count(*)::int AS count FROM (${TASK_SELECT} WHERE ${where}) listed`, params);
+  const listParams = [...params];
+  let limitSql = '';
+  if (page.limit != null) {
+    listParams.push(page.limit, page.offset);
+    limitSql = ` LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`;
+  }
   const rows = await queryRows<TaskRow>(
     db,
     `${TASK_SELECT}
-     WHERE t.done_at IS NULL AND t.${TENANT} AND ${comparison}
-     ORDER BY t.due_on, c.full_name, t.created_at`,
-    [today],
+     WHERE ${where}
+     ORDER BY t.due_on, c.full_name, t.created_at, t.id${limitSql}`,
+    listParams,
   );
-  return rows.map(mapTask);
+  return { tasks: rows.map(mapTask), total: totals[0]?.count ?? 0 };
 }
 
 export async function updateTask(

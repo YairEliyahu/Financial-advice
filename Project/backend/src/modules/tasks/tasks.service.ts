@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { DomainError } from '../../domain/errors.js';
 import { withTenantTransaction } from '../../db/transaction.js';
 import { jerusalemToday } from '../dashboard/dates.js';
+import { pageWindow } from '../pagination.js';
 import * as tasksModel from './tasks.model.js';
 import type { TaskDue } from './tasks.model.js';
 
@@ -26,11 +27,27 @@ async function requireActiveKind(db: Parameters<typeof tasksModel.findTaskKind>[
   return kind;
 }
 
-export async function listDue(tenantId: string, due: TaskDue, now = new Date()) {
+export async function listDue(
+  tenantId: string,
+  due: TaskDue,
+  now = new Date(),
+  page: { q?: string; limit?: number; offset?: number; page?: number; pageSize?: number } = {},
+) {
   const today = jerusalemToday(now);
+  const window = pageWindow(page);
   return withTenantTransaction(tenantId, async (db) => {
-    const tasks = await tasksModel.listTasksByDue(db, due, today);
-    return { today, tasks: tasks.map((task) => present(task, today)) };
+    const listed = await tasksModel.listTasksByDue(db, due, today, {
+      ...(page.q ? { q: page.q } : {}),
+      limit: window.limit,
+      offset: window.offset,
+    });
+    return {
+      today,
+      tasks: listed.tasks.map((task) => present(task, today)),
+      total: listed.total,
+      limit: window.limit,
+      offset: window.offset,
+    };
   });
 }
 

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Heebo } from 'next/font/google';
 import type { ReactNode } from 'react';
 import { productName, productTagline } from '../../shared/labels';
+import { QueryProvider } from '../components/QueryProvider';
 import './globals.css';
 
 const heebo = Heebo({
@@ -39,7 +40,9 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="he" dir="rtl">
-      <body className={heebo.variable}>{children}</body>
+      <body className={heebo.variable}>
+        <QueryProvider>{children}</QueryProvider>
+      </body>
     </html>
   );
 }

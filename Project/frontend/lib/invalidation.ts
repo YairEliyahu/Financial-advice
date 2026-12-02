@@ -1,0 +1,100 @@
+import { queryRoots } from './queryKeys';
+
+export const mutationNames = [
+  'saveClient',
+  'archiveClient',
+  'restoreClient',
+  'mergeClients',
+  'importClients',
+  'saveHolding',
+  'saveDeal',
+  'saveExpected',
+  'executeExpected',
+  'cancelExpected',
+  'completeTask',
+  'saveTask',
+  'saveFeedback',
+  'setFeedbackStatus',
+  'saveTarget',
+  'saveSettings',
+  'saveAgreement',
+  'saveCompany',
+] as const;
+
+export type MutationName = (typeof mutationNames)[number];
+
+export interface InvalidationScope {
+  clientId?: string;
+  month?: string;
+}
+
+type QueryKey = readonly unknown[];
+
+function scoped(root: readonly unknown[], id?: string): QueryKey {
+  return id ? [...root, id] : root;
+}
+
+const clientListKeys: QueryKey[] = [queryRoots.clients];
+
+function clientChange(scope: InvalidationScope): QueryKey[] {
+  return [...clientListKeys, scoped(queryRoots.client, scope.clientId), queryRoots.dashboard];
+}
+
+/**
+ * Manufacturer chips are the `manufacturers` field of the clients list, so
+ * `clients` is the key that refreshes them.
+ * A holding or deal also moves the client card, the holdings list, the deals
+ * list, the dashboard, and every monthly target.
+ */
+export function invalidationKeys(name: MutationName, scope: InvalidationScope = {}): QueryKey[] {
+  switch (name) {
+    case 'saveClient':
+    case 'archiveClient':
+    case 'restoreClient':
+    case 'mergeClients':
+    case 'importClients':
+      return clientChange(scope);
+    case 'saveHolding':
+    case 'saveDeal':
+      return [
+        scoped(queryRoots.client, scope.clientId),
+        scoped(queryRoots.holdings, scope.clientId),
+        queryRoots.deals,
+        queryRoots.dashboard,
+        queryRoots.targets,
+      ];
+    case 'saveExpected':
+    case 'cancelExpected':
+      return [queryRoots.expectedDeals, queryRoots.dashboard, queryRoots.targets];
+    case 'executeExpected':
+      return [
+        queryRoots.expectedDeals,
+        queryRoots.deals,
+        scoped(queryRoots.holdings, scope.clientId),
+        scoped(queryRoots.client, scope.clientId),
+        queryRoots.dashboard,
+        queryRoots.targets,
+      ];
+    case 'completeTask':
+    case 'saveTask':
+      return [
+        queryRoots.tasks,
+        scoped(queryRoots.clientTasks, scope.clientId),
+        scoped(queryRoots.client, scope.clientId),
+        queryRoots.dashboard,
+      ];
+    case 'saveFeedback':
+    case 'setFeedbackStatus':
+      return [queryRoots.feedback];
+    case 'saveTarget':
+      return [scope.month ? ['targets', scope.month] : queryRoots.targets, queryRoots.dashboard];
+    case 'saveSettings':
+      return [queryRoots.settings, queryRoots.rules];
+    case 'saveAgreement':
+      return [queryRoots.rules, queryRoots.dashboard];
+    case 'saveCompany':
+      return [queryRoots.companies, queryRoots.settings];
+    default:
+      return [];
+  }
+}

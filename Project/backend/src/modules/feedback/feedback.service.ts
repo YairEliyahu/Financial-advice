@@ -1,4 +1,5 @@
 import { screenTitleForPath } from '../../../../shared/screenTitle.js';
+import { pageWindow } from '../pagination.js';
 import { DomainError } from '../../domain/errors.js';
 import { withTenantTransaction } from '../../db/transaction.js';
 import * as feedbackModel from './feedback.model.js';
@@ -36,8 +37,20 @@ export async function createNote(
   });
 }
 
-export async function listNotes(tenantId: string, status: FeedbackStatus | null) {
-  return withTenantTransaction(tenantId, async (db) => feedbackModel.listNotes(db, status));
+export async function listNotes(
+  tenantId: string,
+  query: { status: FeedbackStatus | null; q?: string; limit?: number; offset?: number; page?: number; pageSize?: number },
+) {
+  const window = pageWindow(query);
+  return withTenantTransaction(tenantId, async (db) => {
+    const page = await feedbackModel.listNotes(db, {
+      status: query.status,
+      ...(query.q ? { q: query.q } : {}),
+      limit: window.limit,
+      offset: window.offset,
+    });
+    return { notes: page.notes, total: page.total, limit: window.limit, offset: window.offset };
+  });
 }
 
 export async function setStatus(tenantId: string, id: string, status: FeedbackStatus) {

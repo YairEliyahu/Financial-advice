@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { labels } from '../../shared/labels';
 import { api, ApiError } from '../lib/api';
+import { useAppMutation } from '../hooks/useAppMutation';
 import { Drawer } from './Drawer';
 
 type FeedbackKind = 'bug' | 'improvement' | 'question';
@@ -57,6 +58,9 @@ function FeedbackForm({ onSent }: { onSent: () => void }) {
   const [kind, setKind] = useState<'' | FeedbackKind>('');
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const saveFeedback = useAppMutation('saveFeedback', (payload: object) =>
+    api('/api/feedback', { method: 'POST', body: JSON.stringify(payload) }),
+  );
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -68,14 +72,11 @@ function FeedbackForm({ onSent }: { onSent: () => void }) {
     setPending(true);
     setError(null);
     try {
-      await api('/api/feedback', {
-        method: 'POST',
-        body: JSON.stringify({
-          path: `${window.location.pathname}${window.location.search}`,
-          body: text,
-          viewport: `${window.innerWidth}x${window.innerHeight}`,
-          kind: kind || null,
-        }),
+      await saveFeedback.mutateAsync({
+        path: `${window.location.pathname}${window.location.search}`,
+        body: text,
+        viewport: `${window.innerWidth}x${window.innerHeight}`,
+        kind: kind || null,
       });
       onSent();
     } catch (caught) {

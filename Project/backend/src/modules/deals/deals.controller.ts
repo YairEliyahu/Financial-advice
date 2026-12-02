@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { asyncHandler } from '../../app/asyncHandler.js';
 import { listProducts, PRODUCT_TYPES } from '../commission/catalog.js';
 import { monthBounds, yearBounds } from '../dashboard/dates.js';
+import { parsePagination, readQueryValue } from '../pagination.js';
 import * as dealsService from './deals.service.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -111,6 +112,18 @@ dealsRouter.get(
     }
     const month = typeof req.query.month === 'string' ? req.query.month : '';
     const year = typeof req.query.year === 'string' ? req.query.year : '';
+    const pagination = parsePagination(req.query);
+    if (!pagination.ok) {
+      res.status(400).json({ error: 'העימוד לא תקין' });
+      return;
+    }
+    const search = z.string().trim().max(120).optional().safeParse(readQueryValue(req.query.q) ?? undefined);
+    const manufacturer = z.string().uuid().optional().safeParse(readQueryValue(req.query.manufacturerId) ?? undefined);
+    const status = z.enum(['SUBMITTED', 'ABSORBED', 'CHURNED']).optional().safeParse(readQueryValue(req.query.dealStatus) ?? undefined);
+    if (!search.success || !manufacturer.success || !status.success) {
+      res.status(400).json({ error: 'הסינון לא תקין' });
+      return;
+    }
     let range: { start: string; end: string } | undefined;
     if (month !== '') {
       if (!/^\d{4}-\d{2}$/.test(month)) {
@@ -130,9 +143,15 @@ dealsRouter.get(
       }
       range = yearBounds(Number(year));
     }
-    const deals = await dealsService.listDeals(auth.tenantId, range);
+    const page = await dealsService.listDeals(auth.tenantId, {
+      ...(range ? { range } : {}),
+      ...(search.data ? { q: search.data } : {}),
+      ...(manufacturer.data ? { manufacturerId: manufacturer.data } : {}),
+      ...(status.data ? { dealStatus: status.data } : {}),
+      ...pagination.window,
+    });
     const features = await dealsService.clawbackEnabled(auth.tenantId);
-    res.json({ deals, clawbackEnabled: features });
+    res.json({ ...page, clawbackEnabled: features });
   }),
 );
 

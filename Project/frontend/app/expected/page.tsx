@@ -1,6 +1,13 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
+import { Pager } from '../../components/Pager';
+import { RefetchMark } from '../../components/RefetchMark';
+import { TableSkeleton } from '../../components/TableSkeleton';
+import { useClientOptions, useExpectedDeals, useInstitutions, useProducts } from '../../hooks/useAppData';
+import { useAppMutation } from '../../hooks/useAppMutation';
+import { PAGE_SIZE } from '../../lib/endpoints';
 import { labels } from '../../../shared/labels';
 import { DateField } from '../../components/DateField';
 import { Drawer } from '../../components/Drawer';
@@ -36,6 +43,7 @@ interface Estimate {
 
 interface ExpectedDeal {
   id: string;
+  clientId: string;
   clientName: string;
   companyName: string;
   fromCompanyName: string | null;
@@ -84,42 +92,32 @@ export default function ExpectedPage() {
 }
 
 function ExpectedBody() {
-  const [deals, setDeals] = useState<ExpectedDeal[]>([]);
-  const [totals, setTotals] = useState<Total[]>([]);
-  const [clients, setClients] = useState<Client[]>([]);
-  const [companies, setCompanies] = useState<Option[]>([]);
-  const [products, setProducts] = useState<ProductOption[]>([]);
+  const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<(typeof filters)[number]>('all');
+  const pipeline = useExpectedDeals({ page, ...(filter === 'all' ? {} : { status: filter }) });
+  const deals = (pipeline.data?.deals ?? []) as unknown as ExpectedDeal[];
+  const totals = (pipeline.data?.totals ?? []) as unknown as Total[];
+  const clients = useClientOptions().data ?? [];
+  const companies = (useInstitutions().data?.institutions ?? []) as Option[];
+  const products = ((useProducts().data?.products ?? []).filter((product) => product.active)) as ProductOption[];
+  const cancelDeal = useAppMutation('cancelExpected', (id: string) => api(`/api/expected-deals/${id}/cancel`, { method: 'POST' }));
+  const moveDeal = useAppMutation('saveExpected', (input: { id: string; status: string }) =>
+    api(`/api/expected-deals/${input.id}`, { method: 'PATCH', body: JSON.stringify({ status: input.status }) }),
+  );
   const [adding, setAdding] = useState(false);
   const [executeId, setExecuteId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function load() {
-    const [pipeline, clientPayload, companyPayload, productPayload] = await Promise.all([
-      api<{ deals: ExpectedDeal[]; totals: Total[] }>('/api/expected-deals'),
-      api<{ clients: Client[] }>('/api/clients?pageSize=200'),
-      api<{ institutions: Option[] }>('/api/settings/institutions'),
-      api<{ products: ProductOption[] }>('/api/settings/products'),
-    ]);
-    setDeals(pipeline.deals);
-    setTotals(pipeline.totals);
-    setClients(clientPayload.clients);
-    setCompanies(companyPayload.institutions);
-    setProducts(productPayload.products.filter((product) => product.active));
-  }
-
   useEffect(() => {
-    load().catch((caught: Error) => setError(caught.message));
-  }, []);
+    setPage(1);
+  }, [filter]);
 
-  const shown = deals.filter((deal) => filter === 'all' || deal.status === filter);
   const executing = deals.find((deal) => deal.id === executeId) ?? null;
 
-  async function act(task: () => Promise<void>) {
+  async function act(task: () => Promise<unknown>) {
     setError(null);
     try {
       await task();
-      await load();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'השמירה נכשלה');
     }
@@ -129,7 +127,10 @@ function ExpectedBody() {
     <>
       <header className="page-head">
         <div>
-          <h1 className="page-title">{text.title}</h1>
+          <h1 className="page-title">
+            {text.title}
+            <RefetchMark active={pipeline.isFetching && !pipeline.isPending} />
+          </h1>
           <p className="summary">עסקאות שעדיין בדרך, והעמלה המשוערת לפי ההסכם.</p>
         </div>
         <button className="btn btn-primary" type="button" onClick={() => setAdding(true)}>
@@ -159,7 +160,7 @@ function ExpectedBody() {
           </article>
         ))}
       </div>
-      {shown.length === 0 ? <p className="empty">{text.empty}</p> : null}
+      {!pipeline.isPending && deals.length === 0 ? <p className="empty">{text.empty}</p> : null}
       <div className="table-scroll">
         <table className="data-table">
           <thead>
@@ -177,7 +178,15 @@ function ExpectedBody() {
             </tr>
           </thead>
           <tbody>
-            {shown.map((deal) => (
+            {pipeline.isPending ? (
+              <tr>
+                <td colSpan={6}>
+                  <LoadingIndicator />
+                  <TableSkeleton rows={4} />
+                </td>
+              </tr>
+            ) : null}
+            {deals.map((deal) => (
               <tr key={deal.id}>
                 <td data-label="לקוח">{deal.clientName}</td>
                 <td className="expected-date" data-label={text.date}>{formatDate(deal.expectedDate)}</td>
@@ -217,7 +226,7 @@ function ExpectedBody() {
                       <button className="btn btn-primary" type="button" onClick={() => setExecuteId(deal.id)}>
                         {text.execute}
                       </button>
-                      <button className="btn btn-ghost" type="button" onClick={() => void act(() => api(`/api/expected-deals/${deal.id}/cancel`, { method: 'POST' }))}>
+                      <button className="btn btn-ghost" type="button" onClick={() => void act(() => cancelDeal.mutateAsync(deal.id))}>
                         {text.cancelDeal}
                       </button>
                       <button
@@ -225,9 +234,9 @@ function ExpectedBody() {
                         type="button"
                         onClick={() =>
                           void act(() =>
-                            api(`/api/expected-deals/${deal.id}`, {
-                              method: 'PATCH',
-                              body: JSON.stringify({ status: deal.status === 'in_progress' ? 'expected' : 'in_progress' }),
+                            moveDeal.mutateAsync({
+                              id: deal.id,
+                              status: deal.status === 'in_progress' ? 'expected' : 'in_progress',
                             }),
                           )
                         }
@@ -242,6 +251,7 @@ function ExpectedBody() {
           </tbody>
         </table>
       </div>
+      <Pager page={page} pageSize={PAGE_SIZE} total={pipeline.data?.total ?? 0} onPage={setPage} />
       {adding ? (
         <AddExpected
           clients={clients}
@@ -250,7 +260,6 @@ function ExpectedBody() {
           onClose={() => setAdding(false)}
           onSaved={async () => {
             setAdding(false);
-            await load();
           }}
         />
       ) : null}
@@ -260,7 +269,6 @@ function ExpectedBody() {
           onClose={() => setExecuteId(null)}
           onSaved={async () => {
             setExecuteId(null);
-            await load();
           }}
         />
       ) : null}
@@ -290,6 +298,11 @@ function AddExpected({
   const [amount, setAmount] = useState('');
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const createExpected = useAppMutation(
+    'saveExpected',
+    (body: object) => api('/api/expected-deals', { method: 'POST', body: JSON.stringify(body) }),
+    { clientId },
+  );
 
   useEffect(() => {
     if (!companyId || !productId || !expectedDate || !/^\d+(\.\d{1,2})?$/.test(amount)) {
@@ -326,9 +339,7 @@ function AddExpected({
     event.preventDefault();
     setError(null);
     try {
-      await api('/api/expected-deals', {
-        method: 'POST',
-        body: JSON.stringify({
+      await createExpected.mutateAsync({
           clientId,
           companyId,
           fromCompanyId: fromCompanyId || null,
@@ -336,7 +347,6 @@ function AddExpected({
           depositKind,
           amountShekels: amount,
           expectedDate,
-        }),
       });
       await onSaved();
     } catch (caught) {
@@ -431,15 +441,18 @@ function ExecuteExpected({
 }) {
   const [amount, setAmount] = useState(shekelsInput(deal.expectedAmountAgorot));
   const [error, setError] = useState<string | null>(null);
+  const execute = useAppMutation(
+    'executeExpected',
+    (actualAmount: string) =>
+      api(`/api/expected-deals/${deal.id}/execute`, { method: 'POST', body: JSON.stringify({ actualAmount }) }),
+    { clientId: deal.clientId },
+  );
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
     try {
-      await api(`/api/expected-deals/${deal.id}/execute`, {
-        method: 'POST',
-        body: JSON.stringify({ actualAmount: amount }),
-      });
+      await execute.mutateAsync(amount);
       await onSaved();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'הקליטה נכשלה');

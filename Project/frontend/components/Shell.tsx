@@ -1,13 +1,17 @@
 'use client';
 
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { labels } from '../../shared/labels';
 import { api } from '../lib/api';
+import { prefetchHref } from '../lib/prefetch';
+import { queryKeys } from '../lib/queryKeys';
 import type { SessionUser } from '../lib/types';
 import { BrandMark } from './BrandMark';
 import { FeedbackButton, FeedbackProvider } from './FeedbackWidget';
+import { LoadingIndicator } from './LoadingIndicator';
 
 const links = [
   { href: '/dashboard', label: labels.nav.dashboard },
@@ -26,7 +30,13 @@ const moreHrefs = new Set(['/expected', '/targets', '/forecast', '/agreement', '
 export function Shell({ children }: { children: (session: SessionUser) => ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [session, setSession] = useState<SessionUser | null>(null);
+  const queryClient = useQueryClient();
+  const sessionQuery = useQuery({
+    queryKey: queryKeys.session(),
+    queryFn: () => api<SessionUser>('/api/auth/me'),
+    retry: false,
+  });
+  const session = sessionQuery.data ?? null;
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const mainLinks = links.filter((link) => !moreHrefs.has(link.href));
@@ -37,10 +47,8 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
     if ('serviceWorker' in navigator) {
       void navigator.serviceWorker.register('/sw.js');
     }
-    api<SessionUser>('/api/auth/me')
-      .then(setSession)
-      .catch(() => router.replace('/'));
-  }, [router]);
+    if (sessionQuery.isError) router.replace('/');
+  }, [router, sessionQuery.isError]);
 
   useEffect(() => {
     setMoreOpen(false);
@@ -60,11 +68,22 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
   }, [moreOpen]);
 
   function logout() {
-    void api('/api/auth/logout', { method: 'POST' }).finally(() => router.replace('/'));
+    void api('/api/auth/logout', { method: 'POST' }).finally(() => {
+      queryClient.clear();
+      router.replace('/');
+    });
+  }
+
+  function warm(href: string) {
+    prefetchHref(queryClient, href);
   }
 
   if (!session) {
-    return <main className="workspace-inner">טוען…</main>;
+    return (
+      <main className="workspace-inner">
+        <LoadingIndicator />
+      </main>
+    );
   }
 
   return (
@@ -74,7 +93,13 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
         <BrandMark phone={session.phone} />
         <nav className="side-nav" aria-label="ניווט ראשי">
           {links.map((link) => (
-            <Link key={link.href} href={link.href} className={pathname === link.href ? 'side-link active' : 'side-link'}>
+            <Link
+              key={link.href}
+              href={link.href}
+              className={pathname === link.href ? 'side-link active' : 'side-link'}
+              onMouseEnter={() => warm(link.href)}
+              onFocus={() => warm(link.href)}
+            >
               <NavIcon name={link.href} />
               {link.label}
             </Link>
@@ -101,7 +126,13 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
       </div>
       <nav className="bottom-nav" aria-label="ניווט">
         {mainLinks.map((link) => (
-          <Link key={link.href} href={link.href} className={pathname === link.href ? 'active' : undefined}>
+          <Link
+            key={link.href}
+            href={link.href}
+            className={pathname === link.href ? 'active' : undefined}
+            onMouseEnter={() => warm(link.href)}
+            onFocus={() => warm(link.href)}
+          >
             <NavIcon name={link.href} />
             {link.label}
           </Link>
@@ -120,7 +151,13 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
       {moreOpen ? (
         <div id="more-nav" className="more-sheet" ref={moreRef}>
           {moreLinks.map((link) => (
-            <Link key={link.href} href={link.href} className={pathname === link.href ? 'active' : undefined}>
+            <Link
+              key={link.href}
+              href={link.href}
+              className={pathname === link.href ? 'active' : undefined}
+              onMouseEnter={() => warm(link.href)}
+              onFocus={() => warm(link.href)}
+            >
               <NavIcon name={link.href} />
               {link.label}
             </Link>

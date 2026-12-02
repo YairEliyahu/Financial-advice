@@ -1,10 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
 import { labels } from '../../shared/labels';
-import { api, ApiError } from '../lib/api';
+import { LoadingIndicator } from './LoadingIndicator';
+import { Pager } from './Pager';
+import { RefetchMark } from './RefetchMark';
+import { useFeedbackList } from '../hooks/useAppData';
+import { useFeedbackStatus } from '../hooks/useAppMutation';
+import { PAGE_SIZE } from '../lib/endpoints';
 import { formatDate } from '../lib/format';
+import { ApiError } from '../lib/api';
+import { useState } from 'react';
 
 type FeedbackKind = 'bug' | 'improvement' | 'question';
 type FeedbackStatus = 'open' | 'done';
@@ -31,31 +37,19 @@ function safePath(path: string): boolean {
 
 export function FeedbackNotes() {
   const copy = labels.feedback;
-  const [notes, setNotes] = useState<FeedbackNote[]>([]);
+  const [page, setPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
-
-  async function load() {
-    const payload = await api<{ notes: FeedbackNote[] }>('/api/feedback');
-    setNotes(payload.notes);
-    setReady(true);
-  }
-
-  useEffect(() => {
-    load().catch((caught: Error) => setError(caught.message));
-  }, []);
+  const notesQuery = useFeedbackList({ page });
+  const notes = (notesQuery.data?.notes ?? []) as FeedbackNote[];
+  const setStatus = useFeedbackStatus();
 
   async function toggle(note: FeedbackNote) {
     if (pendingId) return;
     setPendingId(note.id);
     setError(null);
     try {
-      const payload = await api<{ note: FeedbackNote }>(`/api/feedback/${note.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: note.status === 'done' ? 'open' : 'done' }),
-      });
-      setNotes((current) => current.map((row) => (row.id === note.id ? payload.note : row)));
+      await setStatus.mutateAsync({ id: note.id, status: note.status === 'done' ? 'open' : 'done' });
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'עדכון ההערה נכשל');
     } finally {
@@ -63,13 +57,17 @@ export function FeedbackNotes() {
     }
   }
 
-  if (!ready && !error) return <p>טוען…</p>;
-
   return (
     <article className="card">
-      <h2>{copy.title}</h2>
-      {error ? <p className="error">{error}</p> : null}
-      {notes.length === 0 ? <p className="empty-card">{copy.empty}</p> : null}
+      <h2>
+        {copy.title}
+        <RefetchMark active={notesQuery.isFetching && !notesQuery.isPending} />
+      </h2>
+      {notesQuery.isPending ? <LoadingIndicator /> : null}
+      {error || notesQuery.error ? (
+        <p className="error">{error ?? (notesQuery.error instanceof Error ? notesQuery.error.message : '')}</p>
+      ) : null}
+      {!notesQuery.isPending && notes.length === 0 ? <p className="empty-card">{copy.empty}</p> : null}
       {notes.length > 0 ? (
         <div className="table-scroll">
           <table className="data-table feedback-notes">
@@ -108,6 +106,7 @@ export function FeedbackNotes() {
           </table>
         </div>
       ) : null}
+      <Pager page={page} pageSize={PAGE_SIZE} total={notesQuery.data?.total ?? 0} onPage={setPage} />
     </article>
   );
 }

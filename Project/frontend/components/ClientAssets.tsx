@@ -1,6 +1,9 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { LoadingIndicator } from './LoadingIndicator';
+import { useHoldings, useInstitutions, useProducts } from '../hooks/useAppData';
+import { useAppMutation } from '../hooks/useAppMutation';
 import { labels } from '../../shared/labels';
 import { DateField } from './DateField';
 import { HelpTip } from './HelpTip';
@@ -55,29 +58,16 @@ function amountFields(balance: string, deposit: string, fee: string) {
 }
 
 export function ClientAssets({ clientId }: { clientId: string }) {
-  const [payload, setPayload] = useState<ClientAssetList | null>(null);
-  const [products, setProducts] = useState<CatalogProduct[]>([]);
-  const [variants, setVariants] = useState<CatalogVariant[]>([]);
-  const [institutions, setInstitutions] = useState<CatalogInstitution[]>([]);
+  const holdings = useHoldings(clientId);
+  const catalog = useProducts();
+  const institutionQuery = useInstitutions();
+  const payload = holdings.data ?? null;
+  const products = (catalog.data?.products ?? []) as CatalogProduct[];
+  const variants = (catalog.data?.variants ?? []) as CatalogVariant[];
+  const institutions = (institutionQuery.data?.institutions ?? []) as CatalogInstitution[];
+  const saveHolding = useAppMutation('saveHolding', (task: () => Promise<void>) => task(), { clientId });
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  async function load() {
-    const [assets, productPayload, institutionPayload] = await Promise.all([
-      api<ClientAssetList>(`/api/clients/${clientId}/assets`),
-      api<{ products: CatalogProduct[]; variants: CatalogVariant[] }>('/api/settings/products'),
-      api<{ institutions: CatalogInstitution[] }>('/api/settings/institutions'),
-    ]);
-    setPayload(assets);
-    setProducts(productPayload.products);
-    setVariants(productPayload.variants);
-    setInstitutions(institutionPayload.institutions);
-  }
-
-  useEffect(() => {
-    load().catch((caught: Error) => setError(caught.message));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clientId]);
 
   const activeProducts = products.filter((product) => product.active);
   const canAdd = activeProducts.length > 0 && institutions.length > 0;
@@ -115,8 +105,9 @@ export function ClientAssets({ clientId }: { clientId: string }) {
           </div>
         </div>
       ) : null}
-      {error ? <p className="error">{error}</p> : null}
-      {!canAdd ? <p className="muted">{text.missingCatalog}</p> : null}
+      {holdings.isPending || catalog.isPending ? <LoadingIndicator /> : null}
+      {error || holdings.error ? <p className="error">{error ?? (holdings.error instanceof Error ? holdings.error.message : '')}</p> : null}
+      {!catalog.isPending && !institutionQuery.isPending && !canAdd ? <p className="muted">{text.missingCatalog}</p> : null}
       {adding && canAdd ? (
         <AssetForm
           products={activeProducts}
@@ -125,9 +116,8 @@ export function ClientAssets({ clientId }: { clientId: string }) {
           submitLabel={text.add}
           onCancel={() => setAdding(false)}
           onSubmit={async (body) => {
-            await api(`/api/clients/${clientId}/assets`, { method: 'POST', body: JSON.stringify(body) });
+            await saveHolding.mutateAsync(() => api(`/api/clients/${clientId}/assets`, { method: 'POST', body: JSON.stringify(body) }).then(() => undefined));
             setAdding(false);
-            await load();
           }}
         />
       ) : null}
@@ -140,7 +130,7 @@ export function ClientAssets({ clientId }: { clientId: string }) {
             products={products.filter((product) => product.active || product.id === asset.productId)}
             variants={variants}
             institutions={institutions}
-            onChange={load}
+            save={(task) => saveHolding.mutateAsync(task)}
           />
         ))}
       </div>
@@ -153,13 +143,13 @@ function AssetCard({
   products,
   variants,
   institutions,
-  onChange,
+  save,
 }: {
   asset: ClientAsset;
   products: CatalogProduct[];
   variants: CatalogVariant[];
   institutions: CatalogInstitution[];
-  onChange: () => Promise<void>;
+  save: (task: () => Promise<void>) => Promise<unknown>;
 }) {
   const [mode, setMode] = useState<'balance' | 'edit' | 'close' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -171,9 +161,8 @@ function AssetCard({
   async function run(task: () => Promise<void>) {
     setError(null);
     try {
-      await task();
+      await save(task);
       setMode(null);
-      await onChange();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'השמירה נכשלה');
     }

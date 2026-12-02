@@ -125,6 +125,8 @@ export interface ClientListFilter {
   archived?: boolean;
   page?: number;
   pageSize?: number;
+  limit?: number;
+  offset?: number;
 }
 
 export interface ManufacturerClientCount {
@@ -185,10 +187,10 @@ export async function listClients(db: Db, filter: ClientListFilter = {}): Promis
   const listParams = [...filtered.params, sort];
   const sortParam = `$${listParams.length}`;
   let limitSql = '';
-  if (filter.page != null && filter.pageSize != null) {
-    const pageSize = filter.pageSize;
-    const offset = (filter.page - 1) * pageSize;
-    listParams.push(pageSize, offset);
+  const limit = filter.limit ?? (filter.page != null && filter.pageSize != null ? filter.pageSize : undefined);
+  const offset = filter.offset ?? (filter.page != null && filter.pageSize != null ? (filter.page - 1) * (filter.pageSize as number) : undefined);
+  if (limit != null && offset != null) {
+    listParams.push(limit, offset);
     limitSql = ` LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`;
   }
   const rows = await queryRows<ClientRow>(
@@ -199,7 +201,8 @@ export async function listClients(db: Db, filter: ClientListFilter = {}): Promis
      ORDER BY
        CASE WHEN ${sortParam} = 'age' THEN c.birth_date END ASC NULLS LAST,
        CASE WHEN ${sortParam} = 'joined' THEN c.joined_on END DESC NULLS LAST,
-       c.full_name ASC${limitSql}`,
+       c.full_name ASC,
+       c.id ASC${limitSql}`,
     listParams,
   );
   const totals = await queryRows<{ count: number }>(

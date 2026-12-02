@@ -1,0 +1,297 @@
+import { api } from './api';
+import type { Agreement, Client, ClientAssetList, ClientDetail, Dashboard, Deal, Manufacturer } from './types';
+
+export const PAGE_SIZE = 25;
+
+export interface PageMeta {
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface ClientListFilter {
+  q?: string;
+  sourceId?: string;
+  statusId?: string;
+  needsReview?: boolean;
+  manufacturerId?: string;
+  sort?: 'name' | 'age' | 'joined';
+  archived?: boolean;
+  page?: number;
+  pageSize?: number;
+  scope?: string;
+}
+
+export interface ClientListPage extends PageMeta {
+  clients: Client[];
+  allCount: number;
+  page: number;
+  pageSize: number;
+  manufacturers: Array<{ id: string; nameHe: string; count: number }>;
+}
+
+export interface DealListFilter {
+  month?: string;
+  year?: string;
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface DealListPage extends PageMeta {
+  deals: Deal[];
+  clawbackEnabled: boolean;
+}
+
+function params(entries: Record<string, string | number | boolean | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(entries)) {
+    if (value == null || value === '' || value === false) continue;
+    search.set(key, String(value));
+  }
+  const text = search.toString();
+  return text ? `?${text}` : '';
+}
+
+export function fetchClientPage(filter: ClientListFilter = {}): Promise<ClientListPage> {
+  return api<ClientListPage>(
+    `/api/clients${params({
+      q: filter.q,
+      sourceId: filter.sourceId,
+      statusId: filter.statusId,
+      needsReview: filter.needsReview ? 'true' : undefined,
+      manufacturerId: filter.manufacturerId,
+      sort: filter.sort,
+      archived: filter.archived ? 'true' : undefined,
+      page: filter.page ?? 1,
+      pageSize: filter.pageSize ?? PAGE_SIZE,
+    })}`,
+  );
+}
+
+export async function fetchAllClients(filter: Omit<ClientListFilter, 'page' | 'pageSize'> = {}): Promise<Client[]> {
+  const first = await fetchClientPage({ ...filter, page: 1, pageSize: 100 });
+  const clients = [...first.clients];
+  const pages = Math.max(1, Math.ceil(first.total / first.pageSize));
+  for (let page = 2; page <= pages; page += 1) {
+    const next = await fetchClientPage({ ...filter, page, pageSize: 100 });
+    clients.push(...next.clients);
+  }
+  return clients;
+}
+
+export function fetchClient(id: string): Promise<{ client: ClientDetail }> {
+  return api<{ client: ClientDetail }>(`/api/clients/${id}`);
+}
+
+export function fetchHoldings(clientId: string): Promise<ClientAssetList> {
+  return api<ClientAssetList>(`/api/clients/${clientId}/assets`);
+}
+
+export function fetchDeals(filter: DealListFilter = {}): Promise<DealListPage> {
+  return api<DealListPage>(
+    `/api/deals${params({
+      month: filter.month,
+      year: filter.year,
+      q: filter.q,
+      page: filter.page ?? 1,
+      pageSize: filter.pageSize ?? PAGE_SIZE,
+    })}`,
+  );
+}
+
+export function fetchExpected(filter: { status?: string; q?: string; page?: number; pageSize?: number } = {}) {
+  return api<{ deals: ExpectedRow[]; totals: ExpectedTotal[] } & PageMeta>(
+    `/api/expected-deals${params({
+      status: filter.status,
+      q: filter.q,
+      page: filter.page ?? 1,
+      pageSize: filter.pageSize ?? PAGE_SIZE,
+    })}`,
+  );
+}
+
+export interface ExpectedRow {
+  id: string;
+  clientId: string;
+  clientName: string;
+  status: 'expected' | 'in_progress' | 'executed' | 'cancelled';
+  [key: string]: unknown;
+}
+
+export interface ExpectedTotal {
+  status: string;
+  [key: string]: unknown;
+}
+
+export function fetchTasks(filter: { due?: string; q?: string; page?: number; pageSize?: number } = {}) {
+  return api<{ today: string; tasks: TaskRow[] } & PageMeta>(
+    `/api/tasks${params({
+      due: filter.due ?? 'today',
+      q: filter.q,
+      page: filter.page ?? 1,
+      pageSize: filter.pageSize ?? PAGE_SIZE,
+    })}`,
+  );
+}
+
+export interface TaskRow {
+  id: string;
+  clientId: string;
+  clientName: string;
+  kindName: string;
+  title: string;
+  dueOn: string;
+  overdue: boolean;
+}
+
+export function fetchClientTasks(clientId: string) {
+  return api<{ today: string; tasks: TaskRow[]; lastContactOn: string | null; nextContactOn: string | null }>(
+    `/api/clients/${clientId}/tasks`,
+  );
+}
+
+export function fetchFeedback(filter: { status?: string; q?: string; page?: number; pageSize?: number } = {}) {
+  return api<{ notes: FeedbackRow[] } & PageMeta>(
+    `/api/feedback${params({
+      status: filter.status,
+      q: filter.q,
+      page: filter.page ?? 1,
+      pageSize: filter.pageSize ?? PAGE_SIZE,
+    })}`,
+  );
+}
+
+export interface FeedbackRow {
+  id: string;
+  path: string;
+  screenTitle: string;
+  kind: 'bug' | 'improvement' | 'question' | null;
+  body: string;
+  status: 'open' | 'done';
+  createdAt: string;
+}
+
+export function fetchDashboard(filter: { range: string; month?: string }) {
+  return api<Dashboard>(`/api/dashboard${params({ range: filter.range, month: filter.month })}`);
+}
+
+export function fetchTargets(month?: string) {
+  return api<TargetsPayload>(`/api/targets${params({ month })}`);
+}
+
+export interface TargetsPayload {
+  monthKey: string;
+  monthLabel: string;
+  isCurrentMonth: boolean;
+  products: Array<{ productType: string; label: string }>;
+  rows: Array<{ productType: string | null; productLabel: string; oneTime: TargetMetric; monthly: TargetMetric; commission: TargetMetric }>;
+  message?: string;
+}
+
+export interface TargetMetric {
+  targetLabel: string;
+  actualLabel: string;
+  pipelineLabel: string;
+  percent: number;
+  bar: number;
+  defined: boolean;
+  explanation: string;
+  targetAgorot: number;
+}
+
+export function fetchForecast(year?: string) {
+  return api<{ forecast: ForecastPayload }>(`/api/forecast${params({ year })}`);
+}
+
+export interface ForecastPayload {
+  year: number;
+  explanation: string;
+  rows: Array<Record<string, string>>;
+  totals: Record<string, string>;
+}
+
+export function fetchProducts() {
+  return api<{ products: CatalogProduct[]; variants: CatalogVariant[] }>('/api/settings/products');
+}
+
+export interface CatalogProduct {
+  id: string;
+  nameHe: string;
+  active: boolean;
+  [key: string]: unknown;
+}
+
+export interface CatalogVariant {
+  id: string;
+  productId: string;
+  nameHe: string;
+  [key: string]: unknown;
+}
+
+export function fetchInstitutions() {
+  return api<{ institutions: InstitutionOption[]; institutionTypes?: Array<{ id: string; nameHe: string }> }>(
+    '/api/settings/institutions',
+  );
+}
+
+export interface InstitutionOption {
+  id: string;
+  nameHe: string;
+  [key: string]: unknown;
+}
+
+export function fetchSources() {
+  return api<{ sources: NamedOption[] }>('/api/settings/sources');
+}
+
+export function fetchStatuses() {
+  return api<{ statuses: NamedOption[] }>('/api/settings/statuses');
+}
+
+export function fetchDealKinds() {
+  return api<{ dealKinds: NamedOption[] }>('/api/settings/deal-kinds');
+}
+
+export function fetchTaskKinds() {
+  return api<{ taskKinds: Array<NamedOption & { active: boolean; sort: number }> }>('/api/settings/task-kinds');
+}
+
+export interface NamedOption {
+  id: string;
+  nameHe: string;
+}
+
+export function fetchVersions() {
+  return api<{ versions: VersionSummary[] }>('/api/settings/versions');
+}
+
+export interface VersionSummary {
+  id: string;
+  validFrom: string;
+  validTo: string | null;
+  [key: string]: unknown;
+}
+
+export function fetchVersion(id: string) {
+  return api<VersionDetail>(`/api/settings/versions/${id}`);
+}
+
+export interface VersionDetail {
+  version: { id: string; validFrom: string; validTo: string | null };
+  [key: string]: unknown;
+}
+
+export function fetchAgreement() {
+  return api<Agreement>('/api/agreements/current');
+}
+
+export function fetchManufacturers() {
+  return api<{ manufacturers: Manufacturer[] }>('/api/manufacturers');
+}
+
+export function currentMonthKey(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit' })
+    .format(new Date())
+    .slice(0, 7);
+}

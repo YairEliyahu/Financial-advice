@@ -6,6 +6,7 @@ import { CALCULATION_BASE_LABELS, PRODUCT_LABELS, type ProductType } from '../co
 import { formatAgorot, shekelsToAgorot } from '../commission/money.js';
 import * as clientsModel from '../clients/clients.model.js';
 import { jerusalemToday } from '../dashboard/dates.js';
+import { pageWindow } from '../pagination.js';
 import * as settingsModel from '../settings/settings.model.js';
 import * as dealsModel from './deals.model.js';
 import { priceDeal, type PricedDeal, type PricingInput } from './deals.pricing.js';
@@ -191,18 +192,6 @@ function clawbackExplanationFor(line: dealsModel.CommissionLineRecord, snapshot:
   });
 }
 
-function sortDeals(deals: dealsModel.DealRecord[]): dealsModel.DealRecord[] {
-  return [...deals].sort((left, right) => {
-    if (left.reconciliationStatus === 'DISCREPANCY' && right.reconciliationStatus !== 'DISCREPANCY') {
-      return -1;
-    }
-    if (right.reconciliationStatus === 'DISCREPANCY' && left.reconciliationStatus !== 'DISCREPANCY') {
-      return 1;
-    }
-    return right.dealDate.localeCompare(left.dealDate);
-  });
-}
-
 function pricingInput(request: QuoteRequest, clientId?: string): PricingInput {
   return {
     ...(request.productId ? { productId: request.productId } : {}),
@@ -308,11 +297,36 @@ export async function clawbackEnabled(tenantId: string): Promise<boolean> {
   });
 }
 
-export async function listDeals(tenantId: string, range?: { start: string; end: string }) {
+export async function listDeals(
+  tenantId: string,
+  filter: {
+    range?: { start: string; end: string };
+    q?: string;
+    manufacturerId?: string;
+    dealStatus?: dealsModel.DealStatus;
+    limit?: number;
+    offset?: number;
+    page?: number;
+    pageSize?: number;
+  } = {},
+) {
+  const window = pageWindow(filter);
   return withTenantTransaction(tenantId, async (db) => {
-    const deals = sortDeals(await dealsModel.listDeals(db, range));
+    const page = await dealsModel.listDealsPage(db, {
+      ...(filter.range ? { range: filter.range } : {}),
+      ...(filter.q ? { q: filter.q } : {}),
+      ...(filter.manufacturerId ? { manufacturerId: filter.manufacturerId } : {}),
+      ...(filter.dealStatus ? { dealStatus: filter.dealStatus } : {}),
+      limit: window.limit,
+      offset: window.offset,
+    });
     const lines = await dealsModel.listCommissionLines(db);
-    return deals.map((deal) => presentDeal(deal, lines.filter((line) => line.dealId === deal.id)));
+    return {
+      deals: page.deals.map((deal) => presentDeal(deal, lines.filter((line) => line.dealId === deal.id))),
+      total: page.total,
+      limit: window.limit,
+      offset: window.offset,
+    };
   });
 }
 

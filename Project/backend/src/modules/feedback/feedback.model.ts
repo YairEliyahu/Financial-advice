@@ -1,4 +1,5 @@
 import { queryRows, type Db } from '../../db/transaction.js';
+import { likePattern } from '../pagination.js';
 import type { FeedbackKind, FeedbackStatus } from './feedback.schema.js';
 
 export interface FeedbackRecord {
@@ -107,17 +108,33 @@ export async function insertNote(
   return mapNote(row);
 }
 
-export async function listNotes(db: Db, status: FeedbackStatus | null): Promise<FeedbackRecord[]> {
+export async function listNotes(
+  db: Db,
+  query: { status: FeedbackStatus | null; q?: string; limit: number | null; offset: number },
+): Promise<{ notes: FeedbackRecord[]; total: number }> {
+  const params: unknown[] = [query.status];
+  let search = '';
+  if (query.q) {
+    params.push(likePattern(query.q));
+    search = `AND (body ILIKE $${params.length} ESCAPE '\\' OR screen_title ILIKE $${params.length} ESCAPE '\\')`;
+  }
+  const where = `${TENANT} AND ($1::text IS NULL OR status = $1) ${search}`;
+  const totals = await queryRows<{ count: number }>(db, `SELECT count(*)::int AS count FROM feedback_notes WHERE ${where}`, params);
+  const listParams = [...params];
+  let limitSql = '';
+  if (query.limit != null) {
+    listParams.push(query.limit, query.offset);
+    limitSql = ` LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`;
+  }
   const rows = await queryRows<FeedbackRow>(
     db,
     `SELECT ${COLUMNS}
      FROM feedback_notes
-     WHERE ${TENANT}
-       AND ($1::text IS NULL OR status = $1)
-     ORDER BY created_at DESC`,
-    [status],
+     WHERE ${where}
+     ORDER BY created_at DESC, id DESC${limitSql}`,
+    listParams,
   );
-  return rows.map(mapNote);
+  return { notes: rows.map(mapNote), total: totals[0]?.count ?? 0 };
 }
 
 export async function setStatus(db: Db, id: string, status: FeedbackStatus): Promise<FeedbackRecord | null> {

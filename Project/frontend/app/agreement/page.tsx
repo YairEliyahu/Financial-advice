@@ -1,8 +1,12 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { DateField } from '../../components/DateField';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
+import { RefetchMark } from '../../components/RefetchMark';
 import { Shell } from '../../components/Shell';
+import { useAgreement, useManufacturers } from '../../hooks/useAppData';
+import { useAppMutation } from '../../hooks/useAppMutation';
 import { api, ApiError } from '../../lib/api';
 import { formatDate, formatIls, formatRate } from '../../lib/format';
 import type { Agreement, Manufacturer } from '../../lib/types';
@@ -13,8 +17,16 @@ export default function AgreementPage() {
 }
 
 function AgreementBody() {
-  const [agreement, setAgreement] = useState<Agreement | null>(null);
-  const [manufacturers, setManufacturers] = useState<Manufacturer[]>([]);
+  const agreementQuery = useAgreement();
+  const manufacturersQuery = useManufacturers();
+  const agreement = agreementQuery.data ?? null;
+  const manufacturers = manufacturersQuery.data?.manufacturers ?? [];
+  const saveAgreement = useAppMutation('saveAgreement', (input: { path: string; body: object }) =>
+    api(input.path, { method: input.path.endsWith('/versions') ? 'POST' : 'PATCH', body: JSON.stringify(input.body) }),
+  );
+  const addCompany = useAppMutation('saveCompany', (body: object) =>
+    api('/api/manufacturers', { method: 'POST', body: JSON.stringify(body) }),
+  );
   const [monthly, setMonthly] = useState('');
   const [annual, setAnnual] = useState('');
   const [nameHe, setNameHe] = useState('');
@@ -26,38 +38,32 @@ function AgreementBody() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
-  async function load() {
-    const [current, makerPayload] = await Promise.all([
-      api<Agreement>('/api/agreements/current'),
-      api<{ manufacturers: Manufacturer[] }>('/api/manufacturers'),
-    ]);
-    setAgreement(current);
-    setManufacturers(makerPayload.manufacturers);
-    setMonthly(String(current.targets.monthlyRecruitmentTarget));
-    setAnnual(String(current.targets.annualRecruitmentTarget));
-    setVatRate(String(current.version.vatRate));
-    setHqRate(String(current.version.hqOverheadRate));
-    setSplitRate(String(current.version.partnerSplitRate));
-  }
-
+  const hydrated = useRef('');
   useEffect(() => {
-    load().catch((caught: Error) => setError(caught.message));
-  }, []);
+    if (!agreement) return;
+    const key = `${agreement.version.id}:${agreement.targets.monthlyRecruitmentTarget}:${agreement.targets.annualRecruitmentTarget}`;
+    if (hydrated.current === key) return;
+    hydrated.current = key;
+    setMonthly(String(agreement.targets.monthlyRecruitmentTarget));
+    setAnnual(String(agreement.targets.annualRecruitmentTarget));
+    setVatRate(String(agreement.version.vatRate));
+    setHqRate(String(agreement.version.hqOverheadRate));
+    setSplitRate(String(agreement.version.partnerSplitRate));
+  }, [agreement]);
 
   async function saveTargets(event: FormEvent) {
     event.preventDefault();
     setError(null);
     setSaved(null);
     try {
-      await api('/api/agreements/targets', {
-        method: 'PATCH',
-        body: JSON.stringify({
+      await saveAgreement.mutateAsync({
+        path: '/api/agreements/targets',
+        body: {
           monthlyRecruitmentTarget: Number(monthly),
           annualRecruitmentTarget: Number(annual),
-        }),
+        },
       });
       setSaved('יעדי הגיוס נשמרו');
-      await load();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'עדכון היעדים נכשל');
     }
@@ -68,13 +74,9 @@ function AgreementBody() {
     setError(null);
     setSaved(null);
     try {
-      await api('/api/manufacturers', {
-        method: 'POST',
-        body: JSON.stringify({ nameHe, manufacturerType }),
-      });
+      await addCompany.mutateAsync({ nameHe, manufacturerType });
       setNameHe('');
       setSaved('היצרן נוסף לרשימה');
-      await load();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'הוספת היצרן נכשלה');
     }
@@ -85,9 +87,9 @@ function AgreementBody() {
     setError(null);
     setSaved(null);
     try {
-      await api('/api/agreements/versions', {
-        method: 'POST',
-        body: JSON.stringify({
+      await saveAgreement.mutateAsync({
+        path: '/api/agreements/versions',
+        body: {
           validFrom,
           vatRate: Number(vatRate),
           hqOverheadRate: Number(hqRate),
@@ -95,18 +97,21 @@ function AgreementBody() {
           meetingQuota: agreement?.version.meetingQuota ?? 10,
           meetingCost: agreement?.version.meetingCost ?? 0,
           vehicleCredit: agreement?.version.vehicleCredit ?? 0,
-        }),
+        },
       });
       setValidFrom('');
       setSaved('נפתחה גרסת הסכם חדשה. עסקאות שנקלטו נשארו על הצילום הקודם.');
-      await load();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'פתיחת הגרסה נכשלה');
     }
   }
 
   if (!agreement) {
-    return <p>{error ?? 'טוען…'}</p>;
+    return error || agreementQuery.error ? (
+      <p className="error">{error ?? (agreementQuery.error instanceof Error ? agreementQuery.error.message : '')}</p>
+    ) : (
+      <LoadingIndicator />
+    );
   }
 
   return (
@@ -114,7 +119,10 @@ function AgreementBody() {
       <header className="page-head">
         <div>
           <p className="kicker">{productName}</p>
-          <h1 className="page-title">גרסת הסכם</h1>
+          <h1 className="page-title">
+            גרסת הסכם
+            <RefetchMark active={agreementQuery.isFetching && !agreementQuery.isPending} />
+          </h1>
           <p className="summary">
             בתוקף מ-<span dir="ltr">{formatDate(agreement.version.validFrom)}{agreement.version.validTo ? ` – ${formatDate(agreement.version.validTo)}` : ''}</span>
           </p>

@@ -1,5 +1,6 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { BrandMark } from '../components/BrandMark';
@@ -7,6 +8,7 @@ import { api, ApiError } from '../lib/api';
 
 export default function LoginPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -27,6 +29,7 @@ export default function LoginPage() {
         method: 'POST',
         body: JSON.stringify({ phone, password }),
       });
+      queryClient.clear();
       router.replace('/dashboard');
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'ההתחברות נכשלה');

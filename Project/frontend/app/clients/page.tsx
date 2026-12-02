@@ -6,8 +6,15 @@ import { ClientAssets } from '../../components/ClientAssets';
 import { ClientTasks } from '../../components/ClientTasks';
 import { DateField } from '../../components/DateField';
 import { Drawer } from '../../components/Drawer';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
+import { Pager } from '../../components/Pager';
+import { RefetchMark } from '../../components/RefetchMark';
 import { Shell } from '../../components/Shell';
+import { TableSkeleton } from '../../components/TableSkeleton';
+import { useClient, useClientsList, usePrefetchClient, useSources, useStatuses } from '../../hooks/useAppData';
+import { useAppMutation } from '../../hooks/useAppMutation';
 import { api, apiForm, ApiError, downloadFile } from '../../lib/api';
+import { PAGE_SIZE } from '../../lib/endpoints';
 import { formatDate } from '../../lib/format';
 import type { Client, ClientDetail, ClientImportSummary } from '../../lib/types';
 
@@ -23,9 +30,6 @@ export default function ClientsPage() {
 }
 
 function ClientsBody() {
-  const [clients, setClients] = useState<Client[]>([]);
-  const [sources, setSources] = useState<Named[]>([]);
-  const [statuses, setStatuses] = useState<Named[]>([]);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [needsReview, setNeedsReview] = useState(false);
@@ -35,17 +39,44 @@ function ClientsBody() {
   const [manufacturerId, setManufacturerId] = useState('');
   const [archived, setArchived] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Client | null>(null);
-  const [manufacturers, setManufacturers] = useState<Array<{ id: string; nameHe: string; count: number }>>([]);
   const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [allCount, setAllCount] = useState(0);
-  const pageSize = 50;
+  const list = useClientsList({
+    q: query,
+    needsReview,
+    sourceId,
+    statusId,
+    manufacturerId,
+    sort,
+    archived,
+    page,
+    pageSize: PAGE_SIZE,
+  });
+  const sources = useSources().data?.sources ?? [];
+  const statuses = useStatuses().data?.statuses ?? [];
+  const clients = list.data?.clients ?? [];
+  const total = list.data?.total ?? 0;
+  const allCount = list.data?.allCount ?? 0;
+  const manufacturers = list.data?.manufacturers ?? [];
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const detail = useClient(detailId).data?.client ?? null;
+  const prefetchClient = usePrefetchClient();
+  const patchClient = useAppMutation(
+    'saveClient',
+    (input: { id: string; body: object }) => api(`/api/clients/${input.id}`, { method: 'PATCH', body: JSON.stringify(input.body) }),
+    (input) => ({ clientId: input.id }),
+  );
+  const archiveClient = useAppMutation('archiveClient', (id: string) => api(`/api/clients/${id}/archive`, { method: 'POST' }), (id) => ({ clientId: id }));
+  const restoreClientAction = useAppMutation(
+    'restoreClient',
+    (id: string) => api(`/api/clients/${id}/restore`, { method: 'POST' }),
+    (id) => ({ clientId: id }),
+  );
+  const importClients = useAppMutation('importClients', (body: FormData) => apiForm<{ summary: ClientImportSummary }>('/api/clients/import', body));
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<ClientImportSummary | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
-  const [detail, setDetail] = useState<ClientDetail | null>(null);
   const [creating, setCreating] = useState(false);
   const [merging, setMerging] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -55,57 +86,17 @@ function ClientsBody() {
     return () => window.clearTimeout(handle);
   }, [search]);
 
-  async function load() {
-    const params = new URLSearchParams();
-    if (query) params.set('q', query);
-    if (needsReview) params.set('needsReview', 'true');
-    if (sourceId) params.set('sourceId', sourceId);
-    if (statusId) params.set('statusId', statusId);
-    if (manufacturerId) params.set('manufacturerId', manufacturerId);
-    if (archived) params.set('archived', 'true');
-    params.set('sort', sort);
-    params.set('page', String(page));
-    params.set('pageSize', String(pageSize));
-    const payload = await api<{
-      clients: Client[];
-      total: number;
-      allCount: number;
-      manufacturers: Array<{ id: string; nameHe: string; count: number }>;
-    }>(`/api/clients?${params.toString()}`);
-    setClients(payload.clients);
-    setTotal(payload.total);
-    setAllCount(payload.allCount);
-    setManufacturers(payload.manufacturers);
-    setSelected((current) => current.filter((id) => payload.clients.some((client) => client.id === id)));
-  }
-
-  useEffect(() => {
-    Promise.all([
-      api<{ sources: Named[] }>('/api/settings/sources'),
-      api<{ statuses: Named[] }>('/api/settings/statuses'),
-    ])
-      .then(([sourcePayload, statusPayload]) => {
-        setSources(sourcePayload.sources);
-        setStatuses(statusPayload.statuses);
-      })
-      .catch((caught: Error) => setError(caught.message));
-  }, []);
-
   useEffect(() => {
     setPage(1);
-  }, [query, needsReview, sourceId, statusId, sort, archived]);
+  }, [query, needsReview, sourceId, statusId, sort, manufacturerId, archived]);
 
   useEffect(() => {
-    load().catch((caught: Error) => setError(caught.message));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, needsReview, sourceId, statusId, sort, manufacturerId, page, archived]);
+    setSelected((current) => current.filter((id) => clients.some((client) => client.id === id)));
+  }, [list.data]);
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('client');
-    if (!id) return;
-    api<ClientDetail>(`/api/clients/${id}`)
-      .then(setDetail)
-      .catch((caught: Error) => setError(caught.message));
+    if (id) setDetailId(id);
   }, []);
 
   function toggleSelected(id: string) {
@@ -122,8 +113,7 @@ function ClientsBody() {
     if (!next || next === client.fullName) return;
     setError(null);
     try {
-      await api(`/api/clients/${client.id}`, { method: 'PATCH', body: JSON.stringify({ fullName: next }) });
-      await load();
+      await patchClient.mutateAsync({ id: client.id, body: { fullName: next } });
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'עדכון השם נכשל');
     }
@@ -136,9 +126,8 @@ function ClientsBody() {
     try {
       const body = new FormData();
       body.set('file', file);
-      const payload = await apiForm<{ summary: ClientImportSummary }>('/api/clients/import', body);
+      const payload = await importClients.mutateAsync(body);
       setSummary(payload.summary);
-      await load();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'הייבוא נכשל');
     } finally {
@@ -166,8 +155,7 @@ function ClientsBody() {
   async function restoreClient(client: Client) {
     setError(null);
     try {
-      await api(`/api/clients/${client.id}/restore`, { method: 'POST' });
-      await load();
+      await restoreClientAction.mutateAsync(client.id);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'השחזור נכשל');
     }
@@ -177,23 +165,17 @@ function ClientsBody() {
     if (!pendingDelete) return;
     setError(null);
     try {
-      await api(`/api/clients/${pendingDelete.id}/archive`, { method: 'POST' });
+      await archiveClient.mutateAsync(pendingDelete.id);
       setPendingDelete(null);
-      setDetail(null);
-      await load();
+      setDetailId(null);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'מחיקת הלקוח נכשלה');
     }
   }
 
-  async function openDetail(client: Client) {
+  function openDetail(client: Client) {
     setError(null);
-    try {
-      const payload = await api<{ client: ClientDetail }>(`/api/clients/${client.id}`);
-      setDetail(payload.client);
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'טעינת הלקוח נכשלה');
-    }
+    setDetailId(client.id);
   }
 
   const picked = selected
@@ -205,7 +187,10 @@ function ClientsBody() {
       <header className="page-head">
         <div>
           <p className="kicker">{productName}</p>
-          <h1 className="page-title">{archived ? text.archived : text.title}</h1>
+          <h1 className="page-title">
+            {archived ? text.archived : text.title}
+            <RefetchMark active={list.isFetching && !list.isPending} />
+          </h1>
           <p className="summary">{total} לקוחות ברשימה</p>
         </div>
         <div className="head-actions">
@@ -319,7 +304,13 @@ function ClientsBody() {
       {picked.length === 1 ? <p className="muted">{text.selectTwo}</p> : null}
 
       <div className="table-scroll card">
-        {clients.length === 0 ? (
+        {list.isPending ? (
+          <>
+            <LoadingIndicator />
+            <TableSkeleton />
+          </>
+        ) : null}
+        {!list.isPending && clients.length === 0 ? (
           <p className="empty">
             {archived && !query && !needsReview && !sourceId && !statusId && !manufacturerId
               ? text.emptyArchived
@@ -343,7 +334,12 @@ function ClientsBody() {
             </thead>
             <tbody>
               {clients.map((client) => (
-                <tr key={client.id} className={selected.includes(client.id) ? 'selected' : undefined}>
+                <tr
+                  key={client.id}
+                  className={selected.includes(client.id) ? 'selected' : undefined}
+                  onMouseEnter={() => prefetchClient(client.id)}
+                  onFocus={() => prefetchClient(client.id)}
+                >
                   <td data-label="בחירה">
                     <input
                       type="checkbox"
@@ -412,24 +408,7 @@ function ClientsBody() {
           </table>
         ) : null}
       </div>
-      {total > pageSize ? (
-        <div className="table-tools">
-          <button className="btn btn-ghost" type="button" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>
-            {text.previousPage}
-          </button>
-          <span>
-            {page} / {Math.max(1, Math.ceil(total / pageSize))}
-          </span>
-          <button
-            className="btn btn-ghost"
-            type="button"
-            disabled={page * pageSize >= total}
-            onClick={() => setPage((current) => current + 1)}
-          >
-            {text.nextPage}
-          </button>
-        </div>
-      ) : null}
+      <Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} />
 
       {creating ? (
         <NewClient
@@ -438,7 +417,6 @@ function ClientsBody() {
           onClose={() => setCreating(false)}
           onSaved={async () => {
             setCreating(false);
-            await load();
           }}
         />
       ) : null}
@@ -447,11 +425,10 @@ function ClientsBody() {
           client={detail}
           sources={sources}
           statuses={statuses}
-          onClose={() => setDetail(null)}
+          onClose={() => setDetailId(null)}
           onDelete={() => setPendingDelete(detail)}
           onSaved={async () => {
-            setDetail(null);
-            await load();
+            setDetailId(null);
           }}
         />
       ) : null}
@@ -463,7 +440,6 @@ function ClientsBody() {
           onMerged={async () => {
             setMerging(false);
             setSelected([]);
-            await load();
           }}
         />
       ) : null}
@@ -516,14 +492,13 @@ function NewClient({
   const [statusId, setStatusId] = useState('');
   const [isBasePortfolio, setIsBasePortfolio] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const createClient = useAppMutation('saveClient', (body: object) => api('/api/clients', { method: 'POST', body: JSON.stringify(body) }));
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
     try {
-      await api('/api/clients', {
-        method: 'POST',
-        body: JSON.stringify({
+      await createClient.mutateAsync({
           fullName,
           idNumber,
           isBasePortfolio,
@@ -532,7 +507,6 @@ function NewClient({
           ...(email ? { email } : {}),
           ...(sourceId ? { sourceId } : {}),
           ...(statusId ? { statusId } : {}),
-        }),
       });
       await onSaved();
     } catch (caught) {
@@ -613,14 +587,17 @@ function EditClient({
   const [isBasePortfolio, setIsBasePortfolio] = useState(client.isBasePortfolio);
   const [idNumber, setIdNumber] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const saveClient = useAppMutation(
+    'saveClient',
+    (body: object) => api(`/api/clients/${client.id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    { clientId: client.id },
+  );
 
   async function save(event: FormEvent) {
     event.preventDefault();
     setError(null);
     try {
-      await api(`/api/clients/${client.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
+      await saveClient.mutateAsync({
           fullName,
           birthDate: birthDate || null,
           phone: phone || null,
@@ -633,7 +610,6 @@ function EditClient({
           nextContactOn: nextContactOn || null,
           isBasePortfolio,
           ...(idNumber.trim() ? { idNumber: idNumber.trim() } : {}),
-        }),
       });
       await onSaved();
     } catch (caught) {
@@ -644,7 +620,7 @@ function EditClient({
   async function markReviewed() {
     setError(null);
     try {
-      await api(`/api/clients/${client.id}`, { method: 'PATCH', body: JSON.stringify({ needsReview: false }) });
+      await saveClient.mutateAsync({ needsReview: false });
       await onSaved();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'עדכון הבדיקה נכשל');
@@ -749,6 +725,12 @@ function MergeDialog({
   const [survivorId, setSurvivorId] = useState(first.id);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const merge = useAppMutation(
+    'mergeClients',
+    (input: { survivorId: string; absorbClientId: string }) =>
+      api(`/api/clients/${input.survivorId}/merge`, { method: 'POST', body: JSON.stringify({ absorbClientId: input.absorbClientId }) }),
+    (input) => ({ clientId: input.survivorId }),
+  );
   const survivor = survivorId === first.id ? first : second;
   const absorb = survivorId === first.id ? second : first;
 
@@ -756,10 +738,7 @@ function MergeDialog({
     setBusy(true);
     setError(null);
     try {
-      await api(`/api/clients/${survivor.id}/merge`, {
-        method: 'POST',
-        body: JSON.stringify({ absorbClientId: absorb.id }),
-      });
+      await merge.mutateAsync({ survivorId: survivor.id, absorbClientId: absorb.id });
       await onMerged();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'המיזוג נכשל');

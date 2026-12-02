@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../../app/asyncHandler.js';
 import { PRODUCT_TYPES } from '../commission/catalog.js';
+import { parsePagination, readQueryValue } from '../pagination.js';
 import * as expectedService from './expected.service.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -42,7 +43,25 @@ expectedRouter.get(
   asyncHandler(async (req, res) => {
     const tenant = tenantId(req, res);
     if (!tenant) return;
-    res.json(await expectedService.listExpectedDeals(tenant));
+    const pagination = parsePagination(req.query);
+    const search = z.string().trim().max(120).optional().safeParse(readQueryValue(req.query.q) ?? undefined);
+    const status = z.enum(['expected', 'in_progress', 'executed', 'cancelled']).optional().safeParse(readQueryValue(req.query.status) ?? undefined);
+    if (!pagination.ok) {
+      res.status(400).json({ error: 'העימוד לא תקין' });
+      return;
+    }
+    if (!search.success || !status.success) {
+      res.status(400).json({ error: 'הסינון לא תקין' });
+      return;
+    }
+    res.json(
+      await expectedService.listExpectedDeals(tenant, {
+        ...(search.data ? { q: search.data } : {}),
+        ...(status.data ? { status: status.data } : {}),
+        limit: pagination.window.limit,
+        offset: pagination.window.offset,
+      }),
+    );
   }),
 );
 

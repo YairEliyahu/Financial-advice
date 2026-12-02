@@ -4,8 +4,15 @@ import Link from 'next/link';
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { labels } from '../../../shared/labels';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
+import { Pager } from '../../components/Pager';
+import { RefetchMark } from '../../components/RefetchMark';
+import { RouteLoading } from '../../components/RouteLoading';
 import { Shell } from '../../components/Shell';
-import { api, ApiError } from '../../lib/api';
+import { TableSkeleton } from '../../components/TableSkeleton';
+import { useTasks } from '../../hooks/useAppData';
+import { useCompleteTask } from '../../hooks/useAppMutation';
+import { PAGE_SIZE } from '../../lib/endpoints';
 import { formatDate } from '../../lib/format';
 
 const text = labels.tasks;
@@ -28,7 +35,7 @@ const DUE = {
 
 export default function TasksPage() {
   return (
-    <Suspense fallback={<main className="workspace-inner">טוען…</main>}>
+    <Suspense fallback={<RouteLoading />}>
       <Shell>{() => <TasksBody />}</Shell>
     </Suspense>
   );
@@ -37,29 +44,22 @@ export default function TasksPage() {
 function TasksBody() {
   const requested = useSearchParams().get('due');
   const due = requested === 'overdue' || requested === 'upcoming' || requested === 'today' ? requested : 'today';
-  const [tasks, setTasks] = useState<TodayTask[]>([]);
+  const [page, setPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
-  const copy = DUE[due];
-
-  async function load() {
-    const payload = await api<{ tasks: TodayTask[] }>(`/api/tasks?due=${due}`);
-    setTasks(payload.tasks);
-  }
-
   useEffect(() => {
-    load().catch((caught: Error) => setError(caught.message));
+    setPage(1);
   }, [due]);
+  const tasksQuery = useTasks({ due, page });
+  const complete = useCompleteTask();
+  const copy = DUE[due];
+  const tasks = tasksQuery.data?.tasks ?? [];
 
   async function markDone(task: TodayTask) {
     setError(null);
     try {
-      await api(`/api/clients/${task.clientId}/tasks/${task.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ done: true }),
-      });
-      await load();
+      await complete.mutateAsync({ clientId: task.clientId, taskId: task.id });
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'עדכון המשימה נכשל');
+      setError(caught instanceof Error ? caught.message : 'עדכון המשימה נכשל');
     }
   }
 
@@ -69,12 +69,22 @@ function TasksBody() {
   return (
     <section>
       <header className="page-head">
-        <h1 className="page-title">{copy.title}</h1>
+        <h1 className="page-title">
+          {copy.title}
+          <RefetchMark active={tasksQuery.isFetching && !tasksQuery.isPending} />
+        </h1>
       </header>
-      {error ? <p className="error">{error}</p> : null}
-      {tasks.length === 0 ? <p className="empty-card">{copy.empty}</p> : null}
+      {error || tasksQuery.error ? <p className="error">{error ?? (tasksQuery.error instanceof Error ? tasksQuery.error.message : '')}</p> : null}
+      {tasksQuery.isPending ? (
+        <>
+          <LoadingIndicator />
+          <TableSkeleton />
+        </>
+      ) : null}
+      {!tasksQuery.isPending && tasks.length === 0 ? <p className="empty-card">{copy.empty}</p> : null}
       <TaskGroup title={text.overdue} tasks={overdue} onDone={markDone} />
       <TaskGroup title={due === 'today' ? text.dueToday : copy.title} tasks={rest} onDone={markDone} />
+      <Pager page={page} pageSize={PAGE_SIZE} total={tasksQuery.data?.total ?? 0} onPage={setPage} />
     </section>
   );
 }
