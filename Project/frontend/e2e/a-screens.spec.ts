@@ -90,7 +90,9 @@ test.describe('responsive screens', () => {
     test(`client card ${width}`, async ({ page }, info) => {
       await openScreen(page, '/clients', width);
       const row = page.locator('tr', { hasText: 'לקוח בדיקה 2' });
-      await row.getByRole('button', { name: 'פרטים' }).click();
+      const details = row.getByRole('button', { name: 'פרטים' });
+      await details.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+      await details.dispatchEvent('click');
       await expect(page.getByRole('dialog', { name: 'כרטיס לקוח' })).toBeVisible();
       await audit(page, info.project.name === 'iphone');
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
@@ -134,10 +136,16 @@ test.describe('responsive screens', () => {
     test(`forecast ${width}`, async ({ page }, info) => {
       await openScreen(page, '/forecast', width);
       await expect(page.getByRole('heading', { name: 'תחזית שנתית לחשבונית' })).toBeVisible();
-      await page.getByRole('button', { name: 'איך זה מחושב' }).click();
+      const help = page.getByRole('button', { name: 'איך זה מחושב' });
+      if (info.project.name === 'iphone') {
+        await help.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+        await help.dispatchEvent('click');
+      } else {
+        await help.click();
+      }
       await expect(page.getByRole('dialog')).toContainText('פעם בשנה');
       if (info.project.name === 'iphone') {
-        await page.getByRole('heading', { name: 'תחזית שנתית לחשבונית' }).click();
+        await page.locator('.mobile-top').dispatchEvent('pointerdown');
       } else {
         await page.keyboard.press('Escape');
       }

@@ -18,6 +18,8 @@ import {
   remainingAgorot,
   type CalculationSnapshot,
   type ClawbackBase,
+  type DepositKind,
+  type StoredDeposit,
 } from './deals.quote.js';
 
 export interface QuoteRequest {
@@ -32,6 +34,9 @@ export interface QuoteRequest {
   calculationBaseAmount?: string | number;
   manualAmount?: string | number;
   clientId?: string;
+  depositType?: DepositKind | null;
+  oneTimeAmount?: string | number | null;
+  monthlyDeposit?: string | number | null;
 }
 
 export interface PreviewResult {
@@ -84,6 +89,25 @@ function readSnapshot(value: unknown): CalculationSnapshot | null {
   return Array.isArray(snapshot.lines) ? snapshot : null;
 }
 
+function readDeposit(value: unknown): StoredDeposit | null {
+  const snapshot = readSnapshot(value);
+  const deposit = snapshot?.deposit;
+  if (!deposit || (deposit.type !== 'monthly' && deposit.type !== 'one_time' && deposit.type !== 'both')) return null;
+  return deposit;
+}
+
+function shekelsFromAgorot(value: string | null): number | null {
+  if (value == null) return null;
+  const shekels = Number(value) / 100;
+  return Number.isFinite(shekels) ? shekels : null;
+}
+
+const DEPOSIT_LABELS: Record<DepositKind, string> = {
+  monthly: labels.deposits.typeMonthly,
+  one_time: labels.deposits.typeOneTime,
+  both: labels.deposits.typeBoth,
+};
+
 function presentDeal(deal: dealsModel.DealRecord, lines: dealsModel.CommissionLineRecord[]) {
   const snapshot = readSnapshot(deal.calculationSnapshot);
   const scopeText = deal.recognizedGrossScopeText ?? deal.expectedGrossScopeText;
@@ -107,6 +131,7 @@ function presentDeal(deal: dealsModel.DealRecord, lines: dealsModel.CommissionLi
       : null;
   const trailingAnnual = snapshot?.amounts.trailingAnnualGrossAgorot ? BigInt(snapshot.amounts.trailingAnnualGrossAgorot) : null;
   const ongoingAnnual = snapshot?.amounts.ongoingAnnualGrossAgorot ? BigInt(snapshot.amounts.ongoingAnnualGrossAgorot) : null;
+  const deposit = readDeposit(deal.calculationSnapshot);
   const balance = explainBalance(scopeAgorot, received);
   const explanations: DealExplanations = snapshot?.explanations
     ? { ...snapshot.explanations, received: balance.received, remaining: balance.remaining }
@@ -132,6 +157,10 @@ function presentDeal(deal: dealsModel.DealRecord, lines: dealsModel.CommissionLi
     receivedLabel: shekelText(received),
     remainingLabel: shekelText(remaining),
     remainingAgorot: remaining.toString(),
+    depositType: deposit?.type ?? null,
+    depositTypeLabel: deposit ? DEPOSIT_LABELS[deposit.type] : null,
+    oneTimeAmount: shekelsFromAgorot(deposit?.oneTimeAgorot ?? null),
+    monthlyDeposit: shekelsFromAgorot(deposit?.monthlyAgorot ?? null),
     explanations,
     lines: lines.map((line) => ({
       ...line,
@@ -186,6 +215,9 @@ function pricingInput(request: QuoteRequest, clientId?: string): PricingInput {
     aumAmount: request.aumAmount,
     calculationBaseAmount: request.calculationBaseAmount ?? null,
     manualAmount: request.manualAmount ?? null,
+    ...(request.depositType != null ? { depositType: request.depositType } : {}),
+    ...(request.oneTimeAmount != null ? { oneTimeAmount: request.oneTimeAmount } : {}),
+    ...(request.monthlyDeposit != null ? { monthlyDeposit: request.monthlyDeposit } : {}),
     ...(clientId ? { clientId } : {}),
   };
 }
@@ -294,8 +326,8 @@ export async function createDeal(
 ) {
   return withTenantTransaction(tenantId, async (db) => {
     const client = await clientsModel.findClient(db, input.clientId);
-    if (!client) {
-      throw new DomainError('CLIENT_NOT_FOUND');
+    if (!client || client.archivedAt) {
+      throw new DomainError(client ? 'CLIENT_ARCHIVED' : 'CLIENT_NOT_FOUND');
     }
     const priced = await priceDeal(db, pricingInput(input, input.clientId));
     if (!priced.quote.ready || !priced.quote.versionId) {
@@ -331,7 +363,14 @@ export async function createDeal(
 export async function absorbDeal(
   tenantId: string,
   dealId: string,
-  input: { actualAmount: string | number; calculationBaseAmount?: string | number; manualAmount?: string | number },
+  input: {
+    actualAmount?: string | number;
+    calculationBaseAmount?: string | number;
+    manualAmount?: string | number;
+    depositType?: DepositKind;
+    oneTimeAmount?: string | number;
+    monthlyDeposit?: string | number;
+  },
 ) {
   return withTenantTransaction(tenantId, async (db) => {
     const existing = await dealsModel.findDealForUpdate(db, dealId);
@@ -342,6 +381,15 @@ export async function absorbDeal(
       throw new DomainError('ALREADY_ABSORBED');
     }
     const absorbedOn = jerusalemToday();
+    const storedDeposit = readDeposit(existing.calculationSnapshot);
+    const depositType = input.depositType ?? storedDeposit?.type;
+    const oneTimeAmount =
+      input.oneTimeAmount ??
+      (depositType && depositType !== 'monthly' ? input.actualAmount : undefined) ??
+      (storedDeposit?.oneTimeAgorot != null ? Number(storedDeposit.oneTimeAgorot) / 100 : undefined);
+    const monthlyDeposit =
+      input.monthlyDeposit ??
+      (storedDeposit?.monthlyAgorot != null && depositType !== 'one_time' ? Number(storedDeposit.monthlyAgorot) / 100 : undefined);
     const priced = await priceDeal(db, {
       ...(existing.productId ? { productId: existing.productId } : { productType: existing.productType }),
       variantId: existing.variantId,
@@ -350,9 +398,12 @@ export async function absorbDeal(
       manufacturerId: existing.manufacturerId,
       clientId: existing.clientId,
       dealDate: intakeQuoteDate(existing.dealDate),
-      aumAmount: input.actualAmount,
+      aumAmount: depositType ? (oneTimeAmount ?? '0') : (input.actualAmount ?? existing.expectedAmount),
       calculationBaseAmount: input.calculationBaseAmount ?? existing.calculationBaseAmount,
       manualAmount: input.manualAmount ?? existing.manualAmount,
+      ...(depositType ? { depositType } : {}),
+      ...(oneTimeAmount != null && depositType && depositType !== 'monthly' ? { oneTimeAmount } : {}),
+      ...(monthlyDeposit != null && depositType && depositType !== 'one_time' ? { monthlyDeposit } : {}),
     });
     if (!priced.quote.ready || !priced.quote.versionId) {
       throw new DomainError('QUOTE_BLOCKED', priced.quote.message ?? labels.quoteBlocked);
@@ -393,6 +444,9 @@ export interface DealPatch {
   expectedAmount?: string | number;
   calculationBaseAmount?: string | number | null;
   manualAmount?: string | number | null;
+  depositType?: DepositKind | null;
+  oneTimeAmount?: string | number | null;
+  monthlyDeposit?: string | number | null;
   reconciliationStatus?: 'PENDING_REVIEW' | 'MATCHED' | 'DISCREPANCY';
   note?: string | null;
   actualAmount?: string | number;
@@ -427,7 +481,10 @@ export async function updateDeal(tenantId: string, dealId: string, input: DealPa
         input.dealDate != null ||
         input.expectedAmount != null ||
         hasOwn(input, 'calculationBaseAmount') ||
-        hasOwn(input, 'manualAmount');
+        hasOwn(input, 'manualAmount') ||
+        input.depositType != null ||
+        input.oneTimeAmount != null ||
+        input.monthlyDeposit != null;
       const clientId = input.clientId ?? existing.clientId;
       if (input.clientId != null) {
         const client = await clientsModel.findClient(db, input.clientId);
@@ -456,9 +513,12 @@ export async function updateDeal(tenantId: string, dealId: string, input: DealPa
         manufacturerId,
         clientId,
         dealDate,
-        aumAmount: expectedAmount,
+        aumAmount: input.oneTimeAmount ?? expectedAmount,
         calculationBaseAmount,
         manualAmount,
+        ...(input.depositType != null ? { depositType: input.depositType } : {}),
+        ...(input.oneTimeAmount != null ? { oneTimeAmount: input.oneTimeAmount } : {}),
+        ...(input.monthlyDeposit != null ? { monthlyDeposit: input.monthlyDeposit } : {}),
       });
       if (!priced.quote.ready || !priced.quote.versionId) {
         throw new DomainError('QUOTE_BLOCKED', priced.quote.message ?? labels.quoteBlocked);

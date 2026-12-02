@@ -26,6 +26,8 @@ export interface ClientRecord {
   needsReview: boolean;
   reviewReason: string | null;
   mergedIntoClientId: string | null;
+  archivedAt: string | null;
+  isArchived: boolean;
   dealCount: number;
   importLineCount: number;
 }
@@ -54,6 +56,8 @@ interface ClientRow {
   needs_review: boolean;
   review_reason: string | null;
   merged_into_client_id: string | null;
+  archived_at: string | null;
+  is_archived: boolean;
   deal_count?: number | string | null;
   import_line_count?: number | string | null;
 }
@@ -62,7 +66,8 @@ const CLIENT_SELECT = `
   c.id, c.full_name, c.normalized_name, c.id_number_iv, c.id_number_ciphertext, c.id_number_auth_tag, c.id_number_hash,
   c.birth_date, c.is_base_portfolio, c.status, c.phone, c.email, c.joined_on,
   c.source_id, src.name_he AS source_name, c.status_id, st.name_he AS status_name,
-  c.notes, c.last_contact_on, c.next_contact_on, c.needs_review, c.review_reason, c.merged_into_client_id
+  c.notes, c.last_contact_on, c.next_contact_on, c.needs_review, c.review_reason, c.merged_into_client_id,
+  c.archived_at, c.is_archived
 `;
 
 const CLIENT_FROM = `
@@ -102,6 +107,8 @@ function mapClient(row: ClientRow): ClientRecord {
     needsReview: row.needs_review,
     reviewReason: row.review_reason,
     mergedIntoClientId: row.merged_into_client_id,
+    archivedAt: row.archived_at,
+    isArchived: row.is_archived === true || row.archived_at != null,
     dealCount: countValue(row.deal_count),
     importLineCount: countValue(row.import_line_count),
   };
@@ -115,6 +122,7 @@ export interface ClientListFilter {
   needsReview?: boolean;
   manufacturerId?: string;
   sort?: 'name' | 'age' | 'joined';
+  archived?: boolean;
   page?: number;
   pageSize?: number;
 }
@@ -134,7 +142,11 @@ export interface ClientListPage {
 
 function listWhere(filter: ClientListFilter, includeManufacturer: boolean): { where: string[]; params: unknown[] } {
   const params: unknown[] = [];
-  const where = ['c.merged_into_client_id IS NULL'];
+  const where = [
+    `c.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`,
+    'c.merged_into_client_id IS NULL',
+    filter.archived ? 'c.archived_at IS NOT NULL' : 'c.archived_at IS NULL',
+  ];
   if (filter.q) {
     const pattern = `%${filter.q.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
     params.push(pattern);
@@ -372,7 +384,9 @@ export async function listActiveNames(
     db,
     `SELECT id, normalized_name, needs_review, review_reason
      FROM clients
-     WHERE merged_into_client_id IS NULL`,
+     WHERE tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       AND merged_into_client_id IS NULL
+       AND archived_at IS NULL`,
   );
   return rows.map((row) => ({
     id: row.id,
@@ -513,11 +527,37 @@ export async function setReview(
 export async function findByNormalizedName(db: Db, normalizedName: string): Promise<ClientRecord | null> {
   const rows = await queryRows<{ id: string }>(
     db,
-    `SELECT id FROM clients WHERE normalized_name = $1 AND merged_into_client_id IS NULL`,
+    `SELECT id FROM clients WHERE normalized_name = $1 AND merged_into_client_id IS NULL AND archived_at IS NULL`,
     [normalizedName],
   );
   const id = rows[0]?.id;
   return id ? findClient(db, id) : null;
+}
+
+export async function archiveClient(db: Db, clientId: string): Promise<ClientRecord | null> {
+  const rows = await queryRows<{ id: string }>(
+    db,
+    `UPDATE clients
+     SET archived_at = COALESCE(archived_at, now())
+     WHERE id = $1 AND merged_into_client_id IS NULL
+     RETURNING id`,
+    [clientId],
+  );
+  if (!rows[0]) return null;
+  return findClient(db, clientId);
+}
+
+export async function restoreClient(db: Db, clientId: string): Promise<ClientRecord | null> {
+  const rows = await queryRows<{ id: string }>(
+    db,
+    `UPDATE clients
+     SET archived_at = NULL
+     WHERE id = $1 AND merged_into_client_id IS NULL
+     RETURNING id`,
+    [clientId],
+  );
+  if (!rows[0]) return null;
+  return findClient(db, clientId);
 }
 
 export async function mergeClientsSql(db: Db, survivorId: string, absorbId: string): Promise<void> {

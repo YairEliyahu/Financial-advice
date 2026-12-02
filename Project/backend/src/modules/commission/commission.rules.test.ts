@@ -10,7 +10,11 @@ const rates: WaterfallRates = { vatRate: 0.18, hqOverheadRate: 0.1, partnerSplit
 
 describe('calculateNetCommission', () => {
   it('applies VAT, headquarters overhead, and the partner split', () => {
-    expect(calculateNetCommission(14000, rates)).toBe(5338.98);
+    expect(calculateNetCommission(14000 * 100, rates)).toBe(533898);
+  });
+
+  it('returns 305085 agorot for 8,000 shekels of gross', () => {
+    expect(calculateNetCommission(8000 * 100, rates)).toBe(305085);
   });
 
   it('returns 0 when the gross amount is 0', () => {

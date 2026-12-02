@@ -142,8 +142,8 @@ export function calculateDealCommission(input: CommissionInput): CommissionQuote
   }
 
   const grossMonthlyOngoing = roundMoney(ongoingAnnual / 12);
-  const netScope = calculateNetCommission(grossScope, input.rates);
-  const netMonthlyOngoing = calculateNetCommission(grossMonthlyOngoing, input.rates);
+  const netScope = netShekels(grossScope, input.rates);
+  const netMonthlyOngoing = netShekels(grossMonthlyOngoing, input.rates);
 
   return {
     grossScope,
@@ -163,6 +163,10 @@ export function calculateDealCommission(input: CommissionInput): CommissionQuote
     paymentFrequency: rule.paymentFrequency,
     rule,
   };
+}
+
+function netShekels(grossShekels: number, rates: WaterfallRates): number {
+  return calculateNetCommission(Math.round(grossShekels * 100), rates) / 100;
 }
 
 function formatShekels(amount: number): string {

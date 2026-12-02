@@ -33,6 +33,8 @@ function ClientsBody() {
   const [statusId, setStatusId] = useState('');
   const [sort, setSort] = useState<'name' | 'age' | 'joined'>('name');
   const [manufacturerId, setManufacturerId] = useState('');
+  const [archived, setArchived] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<Client | null>(null);
   const [manufacturers, setManufacturers] = useState<Array<{ id: string; nameHe: string; count: number }>>([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -60,6 +62,7 @@ function ClientsBody() {
     if (sourceId) params.set('sourceId', sourceId);
     if (statusId) params.set('statusId', statusId);
     if (manufacturerId) params.set('manufacturerId', manufacturerId);
+    if (archived) params.set('archived', 'true');
     params.set('sort', sort);
     params.set('page', String(page));
     params.set('pageSize', String(pageSize));
@@ -90,12 +93,12 @@ function ClientsBody() {
 
   useEffect(() => {
     setPage(1);
-  }, [query, needsReview, sourceId, statusId, sort]);
+  }, [query, needsReview, sourceId, statusId, sort, archived]);
 
   useEffect(() => {
     load().catch((caught: Error) => setError(caught.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, needsReview, sourceId, statusId, sort, manufacturerId, page]);
+  }, [query, needsReview, sourceId, statusId, sort, manufacturerId, page, archived]);
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('client');
@@ -150,12 +153,36 @@ function ClientsBody() {
     if (sourceId) params.set('sourceId', sourceId);
     if (statusId) params.set('statusId', statusId);
     if (manufacturerId) params.set('manufacturerId', manufacturerId);
+    if (archived) params.set('archived', 'true');
     params.set('sort', sort);
     setError(null);
     try {
       await downloadFile(`/api/clients/export?${params.toString()}`, 'לקוחות.xlsx');
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'הייצוא נכשל');
+    }
+  }
+
+  async function restoreClient(client: Client) {
+    setError(null);
+    try {
+      await api(`/api/clients/${client.id}/restore`, { method: 'POST' });
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'השחזור נכשל');
+    }
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setError(null);
+    try {
+      await api(`/api/clients/${pendingDelete.id}/archive`, { method: 'POST' });
+      setPendingDelete(null);
+      setDetail(null);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'מחיקת הלקוח נכשלה');
     }
   }
 
@@ -178,10 +205,18 @@ function ClientsBody() {
       <header className="page-head">
         <div>
           <p className="kicker">{productName}</p>
-          <h1 className="page-title">{text.title}</h1>
+          <h1 className="page-title">{archived ? text.archived : text.title}</h1>
           <p className="summary">{total} לקוחות ברשימה</p>
         </div>
         <div className="head-actions">
+          <button
+            className={archived ? 'btn btn-primary' : 'btn btn-ghost'}
+            type="button"
+            aria-pressed={archived}
+            onClick={() => setArchived((value) => !value)}
+          >
+            {text.archived}
+          </button>
           <button className="btn btn-secondary" type="button" onClick={() => setCreating(true)}>
             {text.newClient}
           </button>
@@ -275,15 +310,23 @@ function ClientsBody() {
         >
           {text.needsReview}
         </button>
-        <button className="btn btn-secondary" type="button" disabled={picked.length !== 2} onClick={() => setMerging(true)}>
-          {text.merge}
-        </button>
+        {archived ? null : (
+          <button className="btn btn-secondary" type="button" disabled={picked.length !== 2} onClick={() => setMerging(true)}>
+            {text.merge}
+          </button>
+        )}
       </div>
       {picked.length === 1 ? <p className="muted">{text.selectTwo}</p> : null}
 
       <div className="table-scroll card">
         {clients.length === 0 ? (
-          <p className="empty">{query || needsReview || sourceId || statusId || manufacturerId ? text.emptyFilter : text.empty}</p>
+          <p className="empty">
+            {archived && !query && !needsReview && !sourceId && !statusId && !manufacturerId
+              ? text.emptyArchived
+              : query || needsReview || sourceId || statusId || manufacturerId
+                ? text.emptyFilter
+                : text.empty}
+          </p>
         ) : null}
         {clients.length > 0 ? (
           <table className="data-table">
@@ -346,9 +389,22 @@ function ClientsBody() {
                     {client.needsReview ? <span className="chip review">{text.needsReview}</span> : <span className="muted">{text.no}</span>}
                   </td>
                   <td data-label="פעולות">
-                    <button className="btn btn-ghost" type="button" onClick={() => void openDetail(client)}>
-                      {text.details}
-                    </button>
+                    <div className="actions">
+                      {archived ? (
+                        <button className="btn btn-primary" type="button" onClick={() => void restoreClient(client)}>
+                          {text.restore}
+                        </button>
+                      ) : (
+                        <>
+                          <button className="btn btn-ghost" type="button" onClick={() => void openDetail(client)}>
+                            {text.details}
+                          </button>
+                          <button className="btn btn-danger" type="button" onClick={() => setPendingDelete(client)}>
+                            {text.deleteClient}
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -392,6 +448,7 @@ function ClientsBody() {
           sources={sources}
           statuses={statuses}
           onClose={() => setDetail(null)}
+          onDelete={() => setPendingDelete(detail)}
           onSaved={async () => {
             setDetail(null);
             await load();
@@ -409,6 +466,19 @@ function ClientsBody() {
             await load();
           }}
         />
+      ) : null}
+      {pendingDelete ? (
+        <Drawer title={text.deleteClient} onClose={() => setPendingDelete(null)}>
+          <p>{text.deleteConfirm}</p>
+          <div className="actions">
+            <button className="btn btn-ghost" type="button" onClick={() => setPendingDelete(null)}>
+              {text.cancel}
+            </button>
+            <button className="btn btn-danger" type="button" onClick={() => void confirmDelete()}>
+              {text.confirmDelete}
+            </button>
+          </div>
+        </Drawer>
       ) : null}
     </>
   );
@@ -521,12 +591,14 @@ function EditClient({
   statuses,
   onClose,
   onSaved,
+  onDelete,
 }: {
   client: ClientDetail;
   sources: Named[];
   statuses: Named[];
   onClose: () => void;
   onSaved: () => Promise<void>;
+  onDelete: () => void;
 }) {
   const [fullName, setFullName] = useState(client.fullName);
   const [birthDate, setBirthDate] = useState(client.birthDate ?? '');
@@ -653,6 +725,9 @@ function EditClient({
           ) : null}
           <button className="btn btn-primary" type="submit">
             {labels.save}
+          </button>
+          <button className="btn btn-danger" type="button" onClick={onDelete}>
+            {text.deleteClient}
           </button>
         </div>
       </form>

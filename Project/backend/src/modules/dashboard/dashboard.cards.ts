@@ -91,6 +91,7 @@ export async function loadCards(
          FROM clients c
          WHERE c.tenant_id = ${TENANT}
            AND c.merged_into_client_id IS NULL
+           AND c.archived_at IS NULL
        )::text AS client_count,
        (
          SELECT COALESCE(SUM(d.actual_amount) FILTER (WHERE ${RAISE_FILTER}), 0)

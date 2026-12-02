@@ -76,7 +76,16 @@ describe.skipIf(!databaseUrl)('login under forced row level security', () => {
     const lock = await owner.connect();
     try {
       await lock.query('SELECT pg_advisory_lock(842111)');
-      await lock.query(migration);
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        try {
+          await lock.query(migration);
+          break;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : '';
+          if (!message.includes('tuple concurrently updated') || attempt === 5) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+        }
+      }
       const role = await owner.query<{ rolbypassrls: boolean; rolcanlogin: boolean }>(
         `SELECT rolbypassrls, rolcanlogin FROM pg_roles WHERE rolname = 'shadow_app'`,
       );

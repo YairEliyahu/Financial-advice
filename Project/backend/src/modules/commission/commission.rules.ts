@@ -8,11 +8,31 @@ export function roundMoney(amount: number): number {
   return Math.round(amount * 100) / 100;
 }
 
-export function calculateNetCommission(grossAmount: number, rates: WaterfallRates): number {
-  const afterVat = grossAmount / (1 + rates.vatRate);
-  const afterHq = afterVat * (1 - rates.hqOverheadRate);
-  const advisorShare = afterHq * rates.partnerSplitRate;
-  return roundMoney(advisorShare);
+function rateParts(rate: number): { num: bigint; den: bigint } {
+  const text = String(rate);
+  if (!/^\d+(\.\d+)?$/.test(text)) {
+    throw new Error('BAD_RATE');
+  }
+  const [whole, fraction = ''] = text.split('.');
+  const digits = `${whole}${fraction}`.replace(/^0+(?=\d)/, '');
+  return { num: BigInt(digits === '' ? '0' : digits), den: 10n ** BigInt(fraction.length) };
+}
+
+function roundDiv(numerator: bigint, denominator: bigint): bigint {
+  const quotient = numerator / denominator;
+  const remainder = numerator % denominator;
+  return remainder * 2n >= denominator ? quotient + 1n : quotient;
+}
+
+// Gross is integer agorot. Net is round(gross × (1 − HQ) × split / (1 + VAT)), also in agorot.
+export function calculateNetCommission(grossAgorot: number, rates: WaterfallRates): number {
+  const gross = BigInt(Math.round(grossAgorot));
+  const vat = rateParts(rates.vatRate);
+  const hq = rateParts(rates.hqOverheadRate);
+  const split = rateParts(rates.partnerSplitRate);
+  const numerator = gross * (hq.den - hq.num) * split.num * vat.den;
+  const denominator = hq.den * split.den * (vat.den + vat.num);
+  return Number(roundDiv(numerator, denominator));
 }
 
 export type ScopeRateType = 'FIXED' | 'PERCENT' | 'PER_MILLION';

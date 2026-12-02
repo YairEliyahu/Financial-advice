@@ -66,6 +66,10 @@ describe('API', () => {
       .post('/api/clients/00000000-0000-4000-8000-000000000001/merge')
       .send({ absorbClientId: '00000000-0000-4000-8000-000000000002' });
     expect(clientMerge.status).toBe(401);
+    const clientArchive = await request(app).post('/api/clients/00000000-0000-4000-8000-000000000001/archive');
+    expect(clientArchive.status).toBe(401);
+    const clientRestore = await request(app).post('/api/clients/00000000-0000-4000-8000-000000000001/restore');
+    expect(clientRestore.status).toBe(401);
     const dealUpdate = await request(app)
       .patch('/api/deals/00000000-0000-4000-8000-000000000002')
       .send({ reconciliationStatus: 'PENDING_REVIEW' });

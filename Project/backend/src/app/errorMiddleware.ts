@@ -43,6 +43,8 @@ const messages: Record<string, { status: number; error: string }> = {
   RATE_LIMIT: { status: 429, error: 'אפשר לשלוח עד 20 הערות בשעה' },
   FEEDBACK_NOT_FOUND: { status: 404, error: 'ההערה לא נמצאה' },
   QUOTE_BLOCKED: { status: 422, error: 'אי אפשר לשמור את העסקה לפני שהחישוב נסגר' },
+  DEPOSIT_REQUIRED: { status: 422, error: 'צריך להזין סכום הפקדה' },
+  CLIENT_ARCHIVED: { status: 409, error: 'הלקוח נמחק. אפשר לשחזר אותו מתוך לקוחות שנמחקו' },
 };
 
 export function errorMiddleware(error: unknown, _req: Request, res: Response, _next: NextFunction): void {

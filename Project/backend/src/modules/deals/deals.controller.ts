@@ -9,6 +9,8 @@ const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const money = z.union([z.number().finite().nonnegative(), z.string().regex(/^\d+(\.\d{1,2})?$/)]);
 const agorot = z.union([z.number().int().nonnegative(), z.string().regex(/^\d+$/)]);
 
+const depositType = z.enum(['monthly', 'one_time', 'both']);
+
 const previewObject = z.object({
   manufacturerId: z.string().uuid(),
   productType: z.enum(PRODUCT_TYPES).optional(),
@@ -17,25 +19,36 @@ const previewObject = z.object({
   dealKindId: z.string().uuid().optional(),
   assetId: z.string().uuid().nullable().optional(),
   dealDate: dateSchema,
-  expectedAmount: money,
+  expectedAmount: money.optional(),
   calculationBaseAmount: money.optional(),
   manualAmount: money.optional(),
   clientId: z.string().uuid().optional(),
+  depositType: depositType.optional(),
+  oneTimeAmount: money.optional(),
+  monthlyDeposit: money.optional(),
 });
 
-const previewSchema = previewObject.refine((value) => value.productId != null || value.productType != null, {
-  message: 'product',
-});
+const previewSchema = previewObject
+  .refine((value) => value.productId != null || value.productType != null, {
+    message: 'product',
+  })
+  .refine((value) => value.expectedAmount != null || value.depositType != null, { message: 'amount' });
 
 const createSchema = previewObject
   .extend({ clientId: z.string().uuid() })
-  .refine((value) => value.productId != null || value.productType != null, { message: 'product' });
+  .refine((value) => value.productId != null || value.productType != null, { message: 'product' })
+  .refine((value) => value.expectedAmount != null || value.depositType != null, { message: 'amount' });
 
-const absorbSchema = z.object({
-  actualAmount: money,
-  calculationBaseAmount: money.optional(),
-  manualAmount: money.optional(),
-});
+const absorbSchema = z
+  .object({
+    actualAmount: money.optional(),
+    calculationBaseAmount: money.optional(),
+    manualAmount: money.optional(),
+    depositType: depositType.optional(),
+    oneTimeAmount: money.optional(),
+    monthlyDeposit: money.optional(),
+  })
+  .refine((value) => value.actualAmount != null || value.depositType != null, { message: 'amount' });
 
 const reconcileSchema = z.object({
   status: z.enum(['MATCHED', 'DISCREPANCY']),
@@ -55,6 +68,9 @@ const patchSchema = z
     expectedAmount: money.optional(),
     calculationBaseAmount: money.nullable().optional(),
     manualAmount: money.nullable().optional(),
+    depositType: depositType.optional(),
+    oneTimeAmount: money.nullable().optional(),
+    monthlyDeposit: money.nullable().optional(),
     reconciliationStatus: z.enum(['PENDING_REVIEW', 'MATCHED', 'DISCREPANCY']).optional(),
     note: z.string().trim().max(2000).nullable().optional(),
     actualAmount: money.optional(),
@@ -74,9 +90,12 @@ function quoteFrom(data: z.infer<typeof previewSchema>): dealsService.QuoteReque
     ...(data.clientId != null ? { clientId: data.clientId } : {}),
     manufacturerId: data.manufacturerId,
     dealDate: data.dealDate,
-    aumAmount: data.expectedAmount,
+    aumAmount: data.expectedAmount ?? data.oneTimeAmount ?? '0',
     ...(data.calculationBaseAmount != null ? { calculationBaseAmount: data.calculationBaseAmount } : {}),
     ...(data.manualAmount != null ? { manualAmount: data.manualAmount } : {}),
+    ...(data.depositType != null ? { depositType: data.depositType } : {}),
+    ...(data.oneTimeAmount != null ? { oneTimeAmount: data.oneTimeAmount } : {}),
+    ...(data.monthlyDeposit != null ? { monthlyDeposit: data.monthlyDeposit } : {}),
   };
 }
 
@@ -165,6 +184,9 @@ dealsRouter.patch(
       ...(data.expectedAmount != null ? { expectedAmount: data.expectedAmount } : {}),
       ...(data.calculationBaseAmount !== undefined ? { calculationBaseAmount: data.calculationBaseAmount } : {}),
       ...(data.manualAmount !== undefined ? { manualAmount: data.manualAmount } : {}),
+      ...(data.depositType != null ? { depositType: data.depositType } : {}),
+      ...(data.oneTimeAmount !== undefined ? { oneTimeAmount: data.oneTimeAmount } : {}),
+      ...(data.monthlyDeposit !== undefined ? { monthlyDeposit: data.monthlyDeposit } : {}),
       ...(data.reconciliationStatus != null ? { reconciliationStatus: data.reconciliationStatus } : {}),
       ...(data.note !== undefined ? { note: data.note } : {}),
       ...(data.actualAmount != null ? { actualAmount: data.actualAmount } : {}),
@@ -188,11 +210,14 @@ dealsRouter.post(
       return;
     }
     const deal = await dealsService.absorbDeal(auth.tenantId, id.data, {
-      actualAmount: parsed.data.actualAmount,
+      ...(parsed.data.actualAmount != null ? { actualAmount: parsed.data.actualAmount } : {}),
       ...(parsed.data.calculationBaseAmount != null
         ? { calculationBaseAmount: parsed.data.calculationBaseAmount }
         : {}),
       ...(parsed.data.manualAmount != null ? { manualAmount: parsed.data.manualAmount } : {}),
+      ...(parsed.data.depositType != null ? { depositType: parsed.data.depositType } : {}),
+      ...(parsed.data.oneTimeAmount != null ? { oneTimeAmount: parsed.data.oneTimeAmount } : {}),
+      ...(parsed.data.monthlyDeposit != null ? { monthlyDeposit: parsed.data.monthlyDeposit } : {}),
     });
     res.json({ deal });
   }),

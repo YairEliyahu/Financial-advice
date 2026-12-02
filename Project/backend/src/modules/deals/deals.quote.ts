@@ -44,6 +44,29 @@ import {
 
 export type ClawbackBase = 'gross_incl_vat' | 'agent_net';
 
+export type DepositKind = 'monthly' | 'one_time' | 'both';
+
+export interface DealDeposit {
+  type: DepositKind;
+  oneTimeAgorot: bigint | null;
+  monthlyAgorot: bigint | null;
+}
+
+export interface StoredDeposit {
+  type: DepositKind;
+  oneTimeAgorot: string | null;
+  monthlyAgorot: string | null;
+}
+
+export function storeDeposit(deposit: DealDeposit | null | undefined): StoredDeposit | null {
+  if (!deposit) return null;
+  return {
+    type: deposit.type,
+    oneTimeAgorot: deposit.oneTimeAgorot?.toString() ?? null,
+    monthlyAgorot: deposit.monthlyAgorot?.toString() ?? null,
+  };
+}
+
 export interface DealQuoteRequest {
   productId: string;
   productName: string;
@@ -56,6 +79,8 @@ export interface DealQuoteRequest {
   manualGrossAgorot: bigint | null;
   countsAsRaise: boolean;
   dealKindId: string;
+  deposit?: DealDeposit | null;
+  monthlyVariantId?: string | null;
   versions: SettingsVersion[];
   rules: SettingsRateRule[];
   splits: SettingsSplitRule[];
@@ -106,6 +131,7 @@ export interface DealQuote {
     annualGross: string;
     annualNet: string;
   };
+  deposit: StoredDeposit | null;
 }
 
 const SEPARATE = new Set(['annual_deposits', 'premium']);
@@ -156,6 +182,38 @@ function descriptive(lines: QuoteLine[]): QuoteLine[] {
 
 function moneyLine(label: string, agorot: bigint): QuoteLine {
   return { text: `${label}: ${formatAgorot(agorot)} ₪` };
+}
+
+function depositLines(deposit: DealDeposit | null | undefined): QuoteLine[] {
+  if (!deposit) return [];
+  const lines: QuoteLine[] = [];
+  if (deposit.type !== 'monthly' && deposit.oneTimeAgorot != null) {
+    lines.push({ text: `${labels.deposits.oneTime}: ${formatAgorot(deposit.oneTimeAgorot)} ₪` });
+  }
+  if (deposit.type !== 'one_time' && deposit.monthlyAgorot != null) {
+    const annual = deposit.monthlyAgorot * 12n;
+    lines.push({
+      text: `${labels.deposits.monthly}: ${formatAgorot(deposit.monthlyAgorot)} ₪ לחודש, ${formatAgorot(annual)} ₪ בשנה`,
+    });
+  }
+  return lines;
+}
+
+function skippedQuote(): SettingsQuote {
+  return {
+    noRule: true,
+    blocked: false,
+    manualRequired: false,
+    versionId: null,
+    versionValidFrom: null,
+    ruleId: null,
+    unusedRuleId: null,
+    grossAgorot: null,
+    netAgorot: null,
+    monthlyGrossAgorot: null,
+    monthlyNetAgorot: null,
+    lines: [],
+  };
 }
 
 export function scopeWaterfallLines(gross: bigint, hqRate: string, splitRate: string, vatRate: string): QuoteLine[] {
@@ -316,6 +374,7 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
       figures: emptyFigures(),
       explanations: emptyExplanations(),
       legacy: zeroLegacy(),
+      deposit: storeDeposit(input.deposit),
       ...partial,
     };
     merged.explanations = version
@@ -351,8 +410,47 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     ]),
   ) as Record<(typeof kinds)[number], SettingsRateRule | null>;
 
+  const deposit = input.deposit ?? null;
+  if (deposit) {
+    const monthlyVariantId = input.monthlyVariantId ?? null;
+    const productLevel =
+      input.variantId == null || (monthlyVariantId != null && input.variantId === monthlyVariantId);
+    if (deposit.type === 'monthly') {
+      matched.scope = null;
+      matched.trailing = null;
+    } else if (productLevel) {
+      if (!matched.scope) {
+        matched.scope = matchedRule(input.rules, version.id, input.productId, null, input.institutionId, input.institutionTypeId, 'scope');
+      }
+      if (!matched.trailing) {
+        matched.trailing = matchedRule(
+          input.rules,
+          version.id,
+          input.productId,
+          null,
+          input.institutionId,
+          input.institutionTypeId,
+          'trailing',
+        );
+      }
+    }
+    if (deposit.type === 'one_time') {
+      matched.ongoing_deposits = null;
+    } else if (!matched.ongoing_deposits && input.variantId == null && monthlyVariantId) {
+      matched.ongoing_deposits = matchedRule(
+        input.rules,
+        version.id,
+        input.productId,
+        monthlyVariantId,
+        input.institutionId,
+        input.institutionTypeId,
+        'ongoing_deposits',
+      );
+    }
+  }
+
   const separateRule = kinds.map((kind) => matched[kind]).find((rule) => needsSeparate(rule)) ?? null;
-  const showSeparateBase = separateRule != null;
+  const showSeparateBase = separateRule != null && deposit == null;
   const calculationBaseLabel =
     separateRule?.calculationBase === 'premium' ? 'פרמיה' : separateRule ? 'הפקדות שנתיות' : null;
   if (showSeparateBase && input.separateBaseAgorot == null) {
@@ -366,10 +464,10 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     });
   }
 
-  const quoteKind = (kind: (typeof kinds)[number], baseAgorot: bigint): SettingsQuote =>
+  const quoteKind = (kind: (typeof kinds)[number], baseAgorot: bigint, variantId: string | null = input.variantId): SettingsQuote =>
     quoteSettings({
       productId: input.productId,
-      variantId: input.variantId,
+      variantId,
       institutionId: input.institutionId,
       institutionTypeId: input.institutionTypeId,
       kind,
@@ -381,15 +479,22 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
       decisions: input.decisions,
     });
 
-  const lines: QuoteLine[] = [];
+  const lines: QuoteLine[] = depositLines(deposit);
   const figures = emptyFigures();
   const risks = input.productName === 'סיכונים';
   let scopeGross: bigint | null = null;
   let scopeNet: bigint | null = null;
 
-  const scopeBase = needsSeparate(matched.scope) ? input.separateBaseAgorot : input.aumAgorot;
-  const scopeQuote = quoteKind('scope', scopeBase ?? 0n);
-  const manualRequired = scopeQuote.manualRequired || (risks && scopeQuote.noRule);
+  const scopeBase = deposit
+    ? deposit.type === 'monthly'
+      ? null
+      : deposit.oneTimeAgorot
+    : needsSeparate(matched.scope)
+      ? input.separateBaseAgorot
+      : input.aumAgorot;
+  const scopeQuote =
+    scopeBase == null ? skippedQuote() : quoteKind('scope', scopeBase, matched.scope?.variantId ?? input.variantId);
+  const manualRequired = scopeBase != null && (scopeQuote.manualRequired || (risks && scopeQuote.noRule));
   if (manualRequired && input.manualGrossAgorot == null) {
     return baseResult({
       blocked: true,
@@ -429,8 +534,17 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     lines.push(...descriptive(scopeQuote.lines), ...scopeWaterfallLines(scopeGross, version.hqOverheadRate, split, version.vatRate));
   }
 
-  const trailingBase = needsSeparate(matched.trailing) ? input.separateBaseAgorot : input.aumAgorot;
-  const trailingQuote = matched.trailing ? quoteKind('trailing', trailingBase ?? 0n) : null;
+  const trailingBase = deposit
+    ? deposit.type === 'monthly'
+      ? null
+      : deposit.oneTimeAgorot
+    : needsSeparate(matched.trailing)
+      ? input.separateBaseAgorot
+      : input.aumAgorot;
+  const trailingQuote =
+    matched.trailing && trailingBase != null
+      ? quoteKind('trailing', trailingBase, matched.trailing.variantId)
+      : null;
   if (trailingQuote && !trailingQuote.blocked && trailingQuote.grossAgorot != null) {
     const annual = BigInt(trailingQuote.grossAgorot);
     const monthly = roundDiv(annual, 12n);
@@ -446,8 +560,17 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     );
   }
 
-  const ongoingBase = needsSeparate(matched.ongoing_deposits) ? input.separateBaseAgorot : input.aumAgorot;
-  const ongoingQuote = matched.ongoing_deposits ? quoteKind('ongoing_deposits', ongoingBase ?? 0n) : null;
+  const ongoingBase = deposit
+    ? deposit.type === 'one_time' || deposit.monthlyAgorot == null
+      ? null
+      : deposit.monthlyAgorot * 12n
+    : needsSeparate(matched.ongoing_deposits)
+      ? input.separateBaseAgorot
+      : input.aumAgorot;
+  const ongoingQuote =
+    matched.ongoing_deposits && ongoingBase != null
+      ? quoteKind('ongoing_deposits', ongoingBase, matched.ongoing_deposits.variantId)
+      : null;
   if (ongoingQuote && !ongoingQuote.blocked && ongoingQuote.grossAgorot != null) {
     figures.ongoingAnnualGrossAgorot = ongoingQuote.grossAgorot;
     lines.push({ text: labels.kind.ongoing_deposits }, ...descriptive(ongoingQuote.lines));
@@ -465,7 +588,19 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     }
   }
 
-  const successQuote = matched.success_fee ? quoteKind('success_fee', input.aumAgorot) : null;
+  const warnings: string[] = [];
+  if (deposit && deposit.type !== 'monthly' && figures.scopeGrossAgorot == null && !manualRequired) {
+    warnings.push(labels.deposits.noOneTimeRule);
+  }
+  if (deposit && deposit.type !== 'one_time' && figures.ongoingAnnualGrossAgorot == null) {
+    warnings.push(labels.deposits.noMonthlyRule);
+  }
+  if (warnings.length > 0) {
+    lines.push(...warnings.map((text) => ({ text })));
+  }
+
+  const successBase = deposit ? (deposit.oneTimeAgorot ?? input.aumAgorot) : input.aumAgorot;
+  const successQuote = matched.success_fee ? quoteKind('success_fee', successBase, matched.success_fee.variantId) : null;
   if (successQuote?.blocked) {
     const reason =
       successQuote.lines.find((line) => line.text.includes(labels.waiting))?.text ??
@@ -496,8 +631,8 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
       blocked: true,
       manualRequired,
       showSeparateBase,
-      message: manualRequired ? labels.manualRequired : labels.noRule,
-      lines: lines.length > 0 ? lines : [{ text: labels.noRule }],
+      message: warnings[0] ?? (manualRequired ? labels.manualRequired : labels.noRule),
+      lines: lines.length > 0 ? lines : [{ text: warnings[0] ?? labels.noRule }],
     });
   }
 
@@ -515,8 +650,12 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     blocked: false,
     manualRequired,
     showSeparateBase,
-    message: null,
-    calculationBase: separateRule?.calculationBase ?? matched.scope?.calculationBase ?? 'aum',
+    message: warnings.length > 0 ? warnings.join(' ') : null,
+    calculationBase: deposit
+      ? deposit.type === 'monthly'
+        ? 'annual_deposits'
+        : 'aum'
+      : (separateRule?.calculationBase ?? matched.scope?.calculationBase ?? 'aum'),
     calculationBaseLabel,
     lines,
     figures,
@@ -628,6 +767,7 @@ export interface CalculationSnapshot {
   dealKindId: string;
   productId: string;
   variantId: string | null;
+  deposit: StoredDeposit | null;
 }
 
 export function intakeQuoteDate(dealDate: string): string {
@@ -654,6 +794,7 @@ export function snapshotFrom(
     dealKindId: quote.dealKindId,
     productId,
     variantId,
+    deposit: quote.deposit,
   };
 }
 

@@ -35,6 +35,7 @@ describe.skipIf(!databaseUrl)('Lior answers on a tenant database', () => {
     for (const tenant of [tenantId, otherTenant]) {
       await withTenantTransaction(tenant, async (db) => {
         await db.query(`DELETE FROM manufacturer_aliases WHERE tenant_id = $1`, [tenant]);
+        await db.query(`DELETE FROM tasks WHERE tenant_id = $1`, [tenant]);
         await db.query(`DELETE FROM client_asset_balances WHERE tenant_id = $1`, [tenant]);
         await db.query(`DELETE FROM client_assets WHERE tenant_id = $1`, [tenant]);
         await db.query(`DELETE FROM commission_lines WHERE tenant_id = $1`, [tenant]);
@@ -53,6 +54,7 @@ describe.skipIf(!databaseUrl)('Lior answers on a tenant database', () => {
         await db.query(`DELETE FROM institution_types WHERE tenant_id = $1`, [tenant]);
         await db.query(`DELETE FROM agreement_versions WHERE tenant_id = $1`, [tenant]);
         await db.query(`DELETE FROM manufacturers WHERE tenant_id = $1`, [tenant]);
+        await db.query(`DELETE FROM task_kinds WHERE tenant_id = $1`, [tenant]);
         await db.query(`DELETE FROM tenants WHERE id = $1`, [tenant]);
       }).catch(() => undefined);
     }

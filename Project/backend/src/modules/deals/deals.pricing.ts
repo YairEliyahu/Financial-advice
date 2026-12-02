@@ -5,7 +5,14 @@ import { agorotToNumeric, jsonMoneyToAgorot, shekelsToAgorot } from '../commissi
 import type { CommissionKind, DecisionKey } from '../../../../shared/labels.js';
 import type { SettingsRateRule } from '../commission/settings.resolver.js';
 import * as settingsModel from '../settings/settings.model.js';
-import { buildDealQuote, snapshotFrom, type CalculationSnapshot, type DealQuote } from './deals.quote.js';
+import {
+  buildDealQuote,
+  snapshotFrom,
+  type CalculationSnapshot,
+  type DealDeposit,
+  type DealQuote,
+  type DepositKind,
+} from './deals.quote.js';
 
 const DEFAULT_LEGACY: Record<string, ProductType> = {
   'גמל והשתלמות': 'STUDY_FUND',
@@ -35,6 +42,9 @@ export interface PricingInput {
   aumAmount: string | number;
   calculationBaseAmount?: string | number | null;
   manualAmount?: string | number | null;
+  depositType?: DepositKind | null;
+  oneTimeAmount?: string | number | null;
+  monthlyDeposit?: string | number | null;
 }
 
 export interface PricedDeal {
@@ -58,6 +68,27 @@ function toAgorot(value: string | number): bigint {
 function optionalAgorot(value: string | number | null | undefined): bigint | null {
   if (value == null || value === '') return null;
   return toAgorot(value);
+}
+
+export function depositSelection(input: {
+  depositType?: DepositKind | null;
+  oneTimeAmount?: string | number | null;
+  monthlyDeposit?: string | number | null;
+}): DealDeposit | null {
+  if (!input.depositType) return null;
+  const oneTime = optionalAgorot(input.oneTimeAmount);
+  const monthly = optionalAgorot(input.monthlyDeposit);
+  if ((input.depositType === 'one_time' || input.depositType === 'both') && (oneTime == null || oneTime <= 0n)) {
+    throw new DomainError('DEPOSIT_REQUIRED', 'צריך להזין סכום להפקדה חד-פעמית');
+  }
+  if ((input.depositType === 'monthly' || input.depositType === 'both') && (monthly == null || monthly <= 0n)) {
+    throw new DomainError('DEPOSIT_REQUIRED', 'צריך להזין סכום להפקדה חודשית');
+  }
+  return {
+    type: input.depositType,
+    oneTimeAgorot: input.depositType === 'monthly' ? null : oneTime,
+    monthlyAgorot: input.depositType === 'one_time' ? null : monthly,
+  };
 }
 
 function legacyProductType(productName: string, variantName: string | null): ProductType {
@@ -165,7 +196,10 @@ export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal
     ];
   });
 
-  const aum = toAgorot(input.aumAmount);
+  const deposit = depositSelection(input);
+  const monthlyVariant = variants.find((item) => item.productId === product.id && item.nameHe === 'הפקדות שוטפות') ?? null;
+  const aum = deposit ? (deposit.oneTimeAgorot ?? 0n) : toAgorot(input.aumAmount);
+  const annualFromMonthly = deposit?.monthlyAgorot != null ? deposit.monthlyAgorot * 12n : null;
   const quote = buildDealQuote({
     productId: product.id,
     productName: product.nameHe,
@@ -174,8 +208,10 @@ export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal
     institutionTypeId: institution.institutionTypeId,
     dealDate: input.dealDate,
     aumAgorot: aum,
-    separateBaseAgorot: optionalAgorot(input.calculationBaseAmount),
+    separateBaseAgorot: annualFromMonthly ?? optionalAgorot(input.calculationBaseAmount),
     manualGrossAgorot: optionalAgorot(input.manualAmount),
+    deposit,
+    monthlyVariantId: monthlyVariant?.id ?? null,
     countsAsRaise: kind.countsAsRaise,
     dealKindId: kind.id,
     versions: context.versions.map((version) => ({
@@ -214,7 +250,12 @@ export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal
     assetId: input.assetId ?? null,
     productType: legacyProductType(product.nameHe, variant?.nameHe ?? null),
     aumText: agorotToNumeric(aum),
-    baseText: input.calculationBaseAmount == null || input.calculationBaseAmount === '' ? null : agorotToNumeric(toAgorot(input.calculationBaseAmount)),
+    baseText:
+      annualFromMonthly != null
+        ? agorotToNumeric(annualFromMonthly)
+        : input.calculationBaseAmount == null || input.calculationBaseAmount === ''
+          ? null
+          : agorotToNumeric(toAgorot(input.calculationBaseAmount)),
     manualText: input.manualAmount == null || input.manualAmount === '' ? null : agorotToNumeric(toAgorot(input.manualAmount)),
     calculationBase: legacyBase(quote.calculationBase),
   };

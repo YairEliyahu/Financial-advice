@@ -67,7 +67,7 @@ describe('calculateDealCommission', () => {
     );
 
     expect(hachshara.grossScope).toBe(8000);
-    expect(hachshara.netScope).toBe(calculateNetCommission(8000, rates));
+    expect(hachshara.netScope).toBe(calculateNetCommission(8000 * 100, rates) / 100);
     expect(hachshara.ruleId).toBe(exception?.id);
     expect(clal.grossScope).toBe(10000);
     expect(clal.ruleId).toBe(general?.id);
@@ -148,7 +148,7 @@ describe('calculateDealCommission', () => {
 
     expect(result.calculationBase).toBe('PREMIUM');
     expect(result.grossScope).toBe(8000);
-    expect(result.netScope).toBe(calculateNetCommission(8000, rates));
+    expect(result.netScope).toBe(calculateNetCommission(8000 * 100, rates) / 100);
     expect(result.entersAum).toBe(false);
     expect(result.grossMonthlyOngoing).toBe(0);
   });
@@ -191,7 +191,7 @@ describe('calculateDealCommission', () => {
     });
 
     expect(manual.grossScope).toBe(4000);
-    expect(manual.netScope).toBe(calculateNetCommission(4000, rates));
+    expect(manual.netScope).toBe(calculateNetCommission(4000 * 100, rates) / 100);
     expect(manual.showManualAmount).toBe(true);
     expect(general.grossScope).toBe(3000);
     expect(general.showManualAmount).toBe(false);

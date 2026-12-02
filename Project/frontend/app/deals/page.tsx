@@ -34,6 +34,53 @@ interface DealKindOption {
   countsAsRaise: boolean;
 }
 
+function depositBody(oneTime: string, monthly: string): Record<string, unknown> {
+  const one = oneTime.trim();
+  const month = monthly.trim();
+  if (!one && !month) return {};
+  const depositType = one && month ? 'both' : one ? 'one_time' : 'monthly';
+  return {
+    depositType,
+    expectedAmount: one || '0',
+    ...(one ? { oneTimeAmount: one } : {}),
+    ...(month ? { monthlyDeposit: month } : {}),
+  };
+}
+
+function DepositFields({
+  oneTime,
+  monthly,
+  onOneTime,
+  onMonthly,
+  oneTimeId,
+  monthlyId,
+}: {
+  oneTime: string;
+  monthly: string;
+  onOneTime: (value: string) => void;
+  onMonthly: (value: string) => void;
+  oneTimeId: string;
+  monthlyId: string;
+}) {
+  return (
+    <>
+      <div>
+        <label htmlFor={oneTimeId}>
+          {labels.deposits.oneTime} <HelpTip text={labels.deposits.oneTimeHelp} />
+        </label>
+        <p className="muted">{labels.deposits.oneTimeHint}</p>
+        <input id={oneTimeId} inputMode="decimal" value={oneTime} onChange={(event) => onOneTime(event.target.value)} />
+      </div>
+      <div>
+        <label htmlFor={monthlyId}>
+          {labels.deposits.monthly} <HelpTip text={labels.deposits.monthlyHelp} />
+        </label>
+        <input id={monthlyId} inputMode="decimal" value={monthly} onChange={(event) => onMonthly(event.target.value)} />
+      </div>
+    </>
+  );
+}
+
 export default function DealsPage() {
   return (
     <Suspense fallback={<main className="workspace-inner">טוען…</main>}>
@@ -62,6 +109,7 @@ function DealsBody({ today }: { today: string }) {
   const [dealKindId, setDealKindId] = useState('');
   const [dealDate, setDealDate] = useState(today);
   const [expectedAmount, setExpectedAmount] = useState('');
+  const [monthlyDeposit, setMonthlyDeposit] = useState('');
   const [calculationBaseAmount, setCalculationBaseAmount] = useState('');
   const [manualAmount, setManualAmount] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -98,7 +146,7 @@ function DealsBody({ today }: { today: string }) {
   }, [focus, deals]);
 
   useEffect(() => {
-    if (!manufacturerId || !productId || expectedAmount === '' || !dealKindId) {
+    if (!manufacturerId || !productId || (expectedAmount === '' && monthlyDeposit === '') || !dealKindId) {
       setPreview(null);
       return;
     }
@@ -109,8 +157,8 @@ function DealsBody({ today }: { today: string }) {
         variantId: variantId || null,
         dealKindId,
         dealDate,
-        expectedAmount,
         clientId: clientId || undefined,
+        ...depositBody(expectedAmount, monthlyDeposit),
       };
       if (calculationBaseAmount !== '') body.calculationBaseAmount = calculationBaseAmount;
       if (manualAmount !== '') body.manualAmount = manualAmount;
@@ -122,7 +170,7 @@ function DealsBody({ today }: { today: string }) {
         });
     }, 250);
     return () => window.clearTimeout(handle);
-  }, [manufacturerId, productId, variantId, dealKindId, dealDate, expectedAmount, calculationBaseAmount, manualAmount, clientId]);
+  }, [manufacturerId, productId, variantId, dealKindId, dealDate, expectedAmount, monthlyDeposit, calculationBaseAmount, manualAmount, clientId]);
 
   async function createDeal(event: FormEvent) {
     event.preventDefault();
@@ -137,12 +185,13 @@ function DealsBody({ today }: { today: string }) {
           variantId: variantId || null,
           dealKindId,
           dealDate,
-          expectedAmount,
+          ...depositBody(expectedAmount, monthlyDeposit),
           ...(calculationBaseAmount !== '' ? { calculationBaseAmount } : {}),
           ...(manualAmount !== '' ? { manualAmount } : {}),
         }),
       });
       setExpectedAmount('');
+      setMonthlyDeposit('');
       setCalculationBaseAmount('');
       setManualAmount('');
       setPreview(null);
@@ -232,10 +281,14 @@ function DealsBody({ today }: { today: string }) {
                 </select>
               </div>
             ) : null}
-            <div>
-              <label htmlFor="expectedAmount">{labels.amount}</label>
-              <input id="expectedAmount" inputMode="decimal" value={expectedAmount} onChange={(event) => setExpectedAmount(event.target.value)} required />
-            </div>
+            <DepositFields
+              oneTime={expectedAmount}
+              monthly={monthlyDeposit}
+              onOneTime={setExpectedAmount}
+              onMonthly={setMonthlyDeposit}
+              oneTimeId="expectedAmount"
+              monthlyId="monthlyDeposit"
+            />
           </div>
           {preview?.showSeparateBase ? (
             <>
@@ -328,11 +381,13 @@ function PreviewCard({ preview }: { preview: Preview }) {
         ]}
       />
       {preview.raiseLabel ? <p className="meta">{preview.raiseLabel}</p> : null}
-      {preview.breakdown.length > 0 ? (
+      {preview.breakdown.some((line) => line.text !== preview.message) ? (
         <div className="preview">
-          {preview.breakdown.map((line) => (
-            <p key={line.text}>{line.text}</p>
-          ))}
+          {preview.breakdown
+            .filter((line) => line.text !== preview.message)
+            .map((line) => (
+              <p key={line.text}>{line.text}</p>
+            ))}
         </div>
       ) : null}
       {preview.entersAum ? null : <p>הסכום לא נכנס לשווי התיק</p>}
@@ -356,6 +411,8 @@ function DealCard({
   onEdit: () => void;
 }) {
   const [actualAmount, setActualAmount] = useState(deal.expectedAmount ? String(deal.expectedAmount) : '');
+  const [oneTimeAmount, setOneTimeAmount] = useState(deal.oneTimeAmount != null ? String(deal.oneTimeAmount) : '');
+  const [monthlyDeposit, setMonthlyDeposit] = useState(deal.monthlyDeposit != null ? String(deal.monthlyDeposit) : '');
   const [calculationBaseAmount, setCalculationBaseAmount] = useState(deal.calculationBaseAmount != null ? String(deal.calculationBaseAmount) : '');
   const [manualAmount, setManualAmount] = useState(deal.manualAmount != null ? String(deal.manualAmount) : '');
   const [note, setNote] = useState(deal.note ?? '');
@@ -367,7 +424,8 @@ function DealCard({
   const clawback = deal.lines.find((line) => line.kind === 'clawback');
 
   useEffect(() => {
-    if (deal.dealStatus !== 'SUBMITTED' || actualAmount === '' || !deal.productId) return;
+    const quotedAmount = deal.depositType ? oneTimeAmount || monthlyDeposit : actualAmount;
+    if (deal.dealStatus !== 'SUBMITTED' || quotedAmount === '' || !deal.productId) return;
     const handle = window.setTimeout(() => {
       const body: Record<string, unknown> = {
         manufacturerId: deal.manufacturerId,
@@ -375,7 +433,7 @@ function DealCard({
         variantId: deal.variantId,
         ...(deal.dealKindId ? { dealKindId: deal.dealKindId } : {}),
         dealDate: deal.dealDate,
-        expectedAmount: actualAmount,
+        ...(deal.depositType ? depositBody(oneTimeAmount, monthlyDeposit) : { expectedAmount: actualAmount }),
       };
       if (calculationBaseAmount !== '') body.calculationBaseAmount = calculationBaseAmount;
       if (manualAmount !== '') body.manualAmount = manualAmount;
@@ -384,7 +442,7 @@ function DealCard({
         .catch(() => setPreview(null));
     }, 250);
     return () => window.clearTimeout(handle);
-  }, [actualAmount, calculationBaseAmount, deal, manualAmount]);
+  }, [actualAmount, calculationBaseAmount, deal, manualAmount, monthlyDeposit, oneTimeAmount]);
 
   async function absorb() {
     setError(null);
@@ -392,7 +450,7 @@ function DealCard({
       await api(`/api/deals/${deal.id}/absorb`, {
         method: 'POST',
         body: JSON.stringify({
-          actualAmount,
+          ...(deal.depositType ? depositBody(oneTimeAmount, monthlyDeposit) : { actualAmount }),
           ...(calculationBaseAmount !== '' ? { calculationBaseAmount } : {}),
           ...(manualAmount !== '' ? { manualAmount } : {}),
         }),
@@ -457,7 +515,15 @@ function DealCard({
         {deal.manufacturerName} · {deal.productLabel}
         {deal.variantLabel ? ` · ${deal.variantLabel}` : ''}
         {deal.dealKindLabel ? ` · ${deal.dealKindLabel}` : ''}
-        <strong>{deal.actualAmount != null ? formatIls(deal.actualAmount) : formatIls(deal.expectedAmount)}</strong>
+        {deal.depositTypeLabel ? (
+          <strong>
+            {deal.depositTypeLabel}
+            {deal.oneTimeAmount != null ? ` ${formatIls(deal.oneTimeAmount)}` : ''}
+            {deal.monthlyDeposit != null ? ` · ${formatIls(deal.monthlyDeposit)} ${labels.deposits.monthlyPerMonth}` : ''}
+          </strong>
+        ) : (
+          <strong>{deal.actualAmount != null ? formatIls(deal.actualAmount) : formatIls(deal.expectedAmount)}</strong>
+        )}
       </p>
       <div className="chips">
         <span className="chip">{deal.dealStatusLabel}</span>
@@ -499,8 +565,21 @@ function DealCard({
       ) : null}
       {deal.dealStatus === 'SUBMITTED' ? (
         <>
-          <label htmlFor={`actual-${deal.id}`}>סכום סופי שנקלט בתיק</label>
-          <input id={`actual-${deal.id}`} inputMode="decimal" value={actualAmount} onChange={(event) => setActualAmount(event.target.value)} />
+          {deal.depositType ? (
+            <DepositFields
+              oneTime={oneTimeAmount}
+              monthly={monthlyDeposit}
+              onOneTime={setOneTimeAmount}
+              onMonthly={setMonthlyDeposit}
+              oneTimeId={`one-time-${deal.id}`}
+              monthlyId={`monthly-${deal.id}`}
+            />
+          ) : (
+            <>
+              <label htmlFor={`actual-${deal.id}`}>סכום סופי שנקלט בתיק</label>
+              <input id={`actual-${deal.id}`} inputMode="decimal" value={actualAmount} onChange={(event) => setActualAmount(event.target.value)} />
+            </>
+          )}
           {deal.showSeparateBase || preview?.showSeparateBase ? (
             <>
               <label htmlFor={`base-${deal.id}`}>{preview?.calculationBaseLabel ?? deal.calculationBaseLabel ?? labels.separateBase}</label>
@@ -515,7 +594,7 @@ function DealCard({
           ) : null}
           {preview ? <PreviewCard preview={preview} /> : null}
           <button className="btn btn-primary" type="button" onClick={() => void absorb()} disabled={preview ? !preview.ready : false}>
-            אשר וקלוט בתיק · {formatIls(Number(actualAmount || 0))}
+            אשר וקלוט בתיק · {formatIls(Number((deal.depositType ? oneTimeAmount || monthlyDeposit : actualAmount) || 0))}
           </button>
         </>
       ) : null}
@@ -584,7 +663,8 @@ function EditDeal({
   const [variantId, setVariantId] = useState(deal.variantId ?? '');
   const [dealKindId, setDealKindId] = useState(deal.dealKindId ?? '');
   const [dealDate, setDealDate] = useState(deal.dealDate);
-  const [expectedAmount, setExpectedAmount] = useState(String(deal.expectedAmount));
+  const [expectedAmount, setExpectedAmount] = useState(deal.depositType ? (deal.oneTimeAmount != null ? String(deal.oneTimeAmount) : '') : String(deal.expectedAmount));
+  const [monthlyDeposit, setMonthlyDeposit] = useState(deal.monthlyDeposit != null ? String(deal.monthlyDeposit) : '');
   const [calculationBaseAmount, setCalculationBaseAmount] = useState(deal.calculationBaseAmount != null ? String(deal.calculationBaseAmount) : '');
   const [manualAmount, setManualAmount] = useState(deal.manualAmount != null ? String(deal.manualAmount) : '');
   const [actualAmount, setActualAmount] = useState(deal.actualAmount != null ? String(deal.actualAmount) : '');
@@ -604,7 +684,8 @@ function EditDeal({
     variantId === (deal.variantId ?? '') &&
     dealKindId === (deal.dealKindId ?? '') &&
     dealDate === deal.dealDate &&
-    expectedAmount === String(deal.expectedAmount) &&
+    expectedAmount === (deal.depositType ? (deal.oneTimeAmount != null ? String(deal.oneTimeAmount) : '') : String(deal.expectedAmount)) &&
+    monthlyDeposit === (deal.monthlyDeposit != null ? String(deal.monthlyDeposit) : '') &&
     calculationBaseAmount === (deal.calculationBaseAmount != null ? String(deal.calculationBaseAmount) : '') &&
     manualAmount === (deal.manualAmount != null ? String(deal.manualAmount) : '');
 
@@ -613,7 +694,8 @@ function EditDeal({
       setPreview(null);
       return;
     }
-    if (quoteAmount === '' || !manufacturerId || (!productId && !deal.productType)) {
+    const hasQuoteAmount = deal.depositType ? expectedAmount !== '' || monthlyDeposit !== '' : quoteAmount !== '';
+    if (!hasQuoteAmount || !manufacturerId || (!productId && !deal.productType)) {
       setPreview(null);
       return;
     }
@@ -625,7 +707,7 @@ function EditDeal({
       const body: Record<string, unknown> = {
         manufacturerId,
         dealDate: quoteDate,
-        expectedAmount: quoteAmount,
+        ...(deal.depositType ? depositBody(expectedAmount, monthlyDeposit) : { expectedAmount: quoteAmount }),
         ...(productId ? { productId, variantId: variantId || null } : { productType: deal.productType }),
         ...(dealKindId ? { dealKindId } : {}),
       };
@@ -636,7 +718,7 @@ function EditDeal({
         .catch(() => setPreview(null));
     }, 250);
     return () => window.clearTimeout(handle);
-  }, [calculationBaseAmount, deal.productType, deal.reconciliationStatus, dealKindId, legacyUntouched, manualAmount, manufacturerId, productId, quoteAmount, quoteDate, submitted, variantId]);
+  }, [calculationBaseAmount, deal.depositType, deal.productType, deal.reconciliationStatus, dealKindId, expectedAmount, legacyUntouched, manualAmount, manufacturerId, monthlyDeposit, productId, quoteAmount, quoteDate, submitted, variantId]);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -649,7 +731,7 @@ function EditDeal({
             ...(productId ? { productId, variantId: variantId || null } : { productType: deal.productType }),
             ...(dealKindId ? { dealKindId } : {}),
             dealDate,
-            expectedAmount,
+            ...(deal.depositType ? depositBody(expectedAmount, monthlyDeposit) : { expectedAmount }),
             calculationBaseAmount: calculationBaseAmount === '' ? null : calculationBaseAmount,
             manualAmount: manualAmount === '' ? null : manualAmount,
           }
@@ -727,8 +809,21 @@ function EditDeal({
             ) : null}
             <label htmlFor="edit-date">תאריך</label>
             <input id="edit-date" type="date" value={dealDate} onChange={(event) => setDealDate(event.target.value)} required />
-            <label htmlFor="edit-expected">{labels.amount}</label>
-            <input id="edit-expected" inputMode="decimal" value={expectedAmount} onChange={(event) => setExpectedAmount(event.target.value)} required />
+            {deal.depositType ? (
+              <DepositFields
+                oneTime={expectedAmount}
+                monthly={monthlyDeposit}
+                onOneTime={setExpectedAmount}
+                onMonthly={setMonthlyDeposit}
+                oneTimeId="edit-expected"
+                monthlyId="edit-monthly"
+              />
+            ) : (
+              <>
+                <label htmlFor="edit-expected">{labels.amount}</label>
+                <input id="edit-expected" inputMode="decimal" value={expectedAmount} onChange={(event) => setExpectedAmount(event.target.value)} required />
+              </>
+            )}
           </>
         ) : (
           <>

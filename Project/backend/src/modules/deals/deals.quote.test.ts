@@ -15,6 +15,7 @@ import {
   planClientLeft,
   remainingAgorot,
   scopeWaterfallLines,
+  snapshotFrom,
   type DealQuoteRequest,
 } from './deals.quote.js';
 
@@ -845,11 +846,117 @@ describe('phase 4 deal quotes', () => {
   });
 
   it('keeps the legacy scope oracle at 5,338.98', () => {
-    expect(calculateNetCommission(14000, { vatRate: 0.18, hqOverheadRate: 0.1, partnerSplitRate: 0.5 })).toBe(5338.98);
+    expect(calculateNetCommission(14000 * 100, { vatRate: 0.18, hqOverheadRate: 0.1, partnerSplitRate: 0.5 })).toBe(533898);
+    expect(formatAgorot(533898n)).toBe('5,338.98');
     expect(formatAgorot(shekelsToAgorot('5338.98'))).toBe('5,338.98');
   });
 
   it.skip('sheet simulation stays unasserted until the rows are transcribed: monthly scope 54,237 and monthly trailing 1,436', () => {
     expect('54,237').toBe('1,436');
+  });
+
+  it('prices a one-time deposit with the scope per-million rule and records the deposit type', () => {
+    const quote = buildDealQuote(
+      request({
+        productId: savings,
+        productName: 'חיסכון',
+        institutionId: phoenix,
+        institutionTypeId: insurance,
+        aumAgorot: 0n,
+        deposit: { type: 'one_time', oneTimeAgorot: shekelsToAgorot('1000000'), monthlyAgorot: null },
+      }),
+    );
+    expect(quote.ready).toBe(true);
+    expect(quote.message).toBeNull();
+    expect(quote.figures.scopeGrossAgorot).toBe(shekelsToAgorot('10000').toString());
+    expect(quote.figures.ongoingAnnualGrossAgorot).toBeNull();
+    expect(quote.deposit).toEqual({
+      type: 'one_time',
+      oneTimeAgorot: shekelsToAgorot('1000000').toString(),
+      monthlyAgorot: null,
+    });
+    const snapshot = snapshotFrom(quote, savings, null, '2020-01-01', {
+      vatRate: '0.18',
+      hqOverheadRate: '0.10',
+      partnerSplitRate: '0.50',
+    });
+    expect(snapshot.deposit?.type).toBe('one_time');
+  });
+
+  it('prices a monthly deposit as annual ongoing percent with the existing cap, not as scope', () => {
+    const quote = buildDealQuote(
+      request({
+        productId: savings,
+        productName: 'חיסכון',
+        institutionId: hachshara,
+        institutionTypeId: insurance,
+        aumAgorot: shekelsToAgorot('1000000'),
+        monthlyVariantId: ongoing,
+        deposit: { type: 'monthly', oneTimeAgorot: null, monthlyAgorot: shekelsToAgorot('10000') },
+      }),
+    );
+    expect(quote.ready).toBe(true);
+    expect(quote.figures.scopeGrossAgorot).toBeNull();
+    expect(quote.figures.trailingAnnualGrossAgorot).toBeNull();
+    expect(quote.figures.ongoingAnnualGrossAgorot).toBe(shekelsToAgorot('2000').toString());
+    expect(quote.deposit?.type).toBe('monthly');
+  });
+
+  it('prices a one-time amount and a monthly deposit with their own rules', () => {
+    const quote = buildDealQuote(
+      request({
+        productId: savings,
+        productName: 'חיסכון',
+        institutionId: hachshara,
+        institutionTypeId: insurance,
+        monthlyVariantId: ongoing,
+        deposit: {
+          type: 'both',
+          oneTimeAgorot: shekelsToAgorot('1000000'),
+          monthlyAgorot: shekelsToAgorot('1000'),
+        },
+      }),
+    );
+    expect(quote.ready).toBe(true);
+    expect(quote.message).toBeNull();
+    expect(quote.figures.scopeGrossAgorot).toBe(shekelsToAgorot('9000').toString());
+    expect(quote.figures.ongoingAnnualGrossAgorot).toBe(shekelsToAgorot('480').toString());
+    expect(quote.deposit?.type).toBe('both');
+  });
+
+  it('warns instead of inventing a scope rate for a one-time amount with no scope rule', () => {
+    const quote = buildDealQuote(
+      request({
+        productId: investment,
+        productName: 'גמל להשקעה',
+        institutionId: altshuler,
+        institutionTypeId: house,
+        variantId: ongoing,
+        monthlyVariantId: ongoing,
+        deposit: { type: 'one_time', oneTimeAgorot: shekelsToAgorot('100000'), monthlyAgorot: null },
+      }),
+    );
+    expect(quote.ready).toBe(false);
+    expect(quote.figures.scopeGrossAgorot).toBeNull();
+    expect(quote.figures.ongoingAnnualGrossAgorot).toBeNull();
+    expect(quote.message).toBe(labels.deposits.noOneTimeRule);
+    expect(quote.lines.map((line) => line.text).join('\n')).not.toContain('5,000');
+  });
+
+  it('warns instead of applying the scope per-million rate to a monthly deposit', () => {
+    const quote = buildDealQuote(
+      request({
+        productId: study,
+        productName: 'גמל והשתלמות',
+        institutionId: altshuler,
+        institutionTypeId: house,
+        deposit: { type: 'monthly', oneTimeAgorot: null, monthlyAgorot: shekelsToAgorot('1000') },
+      }),
+    );
+    expect(quote.ready).toBe(false);
+    expect(quote.figures.scopeGrossAgorot).toBeNull();
+    expect(quote.figures.ongoingAnnualGrossAgorot).toBeNull();
+    expect(quote.message).toBe(labels.deposits.noMonthlyRule);
+    expect(quote.lines.map((line) => line.text).join('\n')).not.toContain('84');
   });
 });

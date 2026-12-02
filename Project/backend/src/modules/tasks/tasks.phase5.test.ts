@@ -51,7 +51,7 @@ async function applyTasksMigration(): Promise<void> {
       return;
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
-      if (!message.includes('deadlock') || attempt === 7) throw error;
+      if ((!message.includes('deadlock') && !message.includes('tuple concurrently updated')) || attempt === 7) throw error;
       await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
     }
   }

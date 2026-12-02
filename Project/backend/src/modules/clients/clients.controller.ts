@@ -40,6 +40,7 @@ const listQuerySchema = z.object({
   needsReview: z.enum(['true', 'false']).optional(),
   manufacturerId: z.string().uuid().optional(),
   sort: z.enum(['name', 'age', 'joined']).optional(),
+  archived: z.enum(['true', 'false']).optional(),
   page: z.string().regex(/^\d+$/).optional(),
   pageSize: z.string().regex(/^\d+$/).optional(),
 });
@@ -61,6 +62,7 @@ function listFilter(query: z.infer<typeof listQuerySchema>): clientsService.Clie
   if (query.needsReview != null) filter.needsReview = query.needsReview === 'true';
   if (query.manufacturerId) filter.manufacturerId = query.manufacturerId;
   if (query.sort) filter.sort = query.sort;
+  if (query.archived === 'true') filter.archived = true;
   if (query.page) {
     const page = Number(query.page);
     if (page >= 1) filter.page = page;
@@ -95,6 +97,7 @@ clientsRouter.get(
       needsReview: queryValue(req.query.needsReview),
       manufacturerId: queryValue(req.query.manufacturerId),
       sort: queryValue(req.query.sort),
+      archived: queryValue(req.query.archived),
     });
     if (!parsed.success) {
       res.status(400).json({ error: 'הסינון לא תקין' });
@@ -138,6 +141,7 @@ clientsRouter.get(
       needsReview: queryValue(req.query.needsReview),
       manufacturerId: queryValue(req.query.manufacturerId),
       sort: queryValue(req.query.sort),
+      archived: queryValue(req.query.archived),
       page: queryValue(req.query.page),
       pageSize: queryValue(req.query.pageSize),
     });
@@ -190,6 +194,36 @@ clientsRouter.get(
       return;
     }
     const client = await clientsService.getClient(tenantId, id.data);
+    res.json({ client });
+  }),
+);
+
+clientsRouter.post(
+  '/:id/archive',
+  asyncHandler(async (req, res) => {
+    const tenantId = requireUser(req, res);
+    if (!tenantId) return;
+    const id = z.string().uuid().safeParse(req.params.id);
+    if (!id.success) {
+      res.status(400).json({ error: 'פרטי הלקוח לא תקינים' });
+      return;
+    }
+    const client = await clientsService.archiveClient(tenantId, id.data);
+    res.json({ client });
+  }),
+);
+
+clientsRouter.post(
+  '/:id/restore',
+  asyncHandler(async (req, res) => {
+    const tenantId = requireUser(req, res);
+    if (!tenantId) return;
+    const id = z.string().uuid().safeParse(req.params.id);
+    if (!id.success) {
+      res.status(400).json({ error: 'פרטי הלקוח לא תקינים' });
+      return;
+    }
+    const client = await clientsService.restoreClient(tenantId, id.data);
     res.json({ client });
   }),
 );

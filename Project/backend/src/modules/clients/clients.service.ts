@@ -44,6 +44,7 @@ export interface ClientListQuery {
   needsReview?: boolean;
   manufacturerId?: string;
   sort?: 'name' | 'age' | 'joined';
+  archived?: boolean;
   page?: number;
   pageSize?: number;
 }
@@ -382,6 +383,23 @@ export async function updateClient(
   });
 }
 
+export async function archiveClient(tenantId: string, clientId: string): Promise<ClientDetail> {
+  const client = await withTenantTransaction(tenantId, (db) => clientsModel.archiveClient(db, clientId));
+  if (!client) throw new DomainError('CLIENT_NOT_FOUND');
+  return presentDetail(client);
+}
+
+export async function restoreClient(tenantId: string, clientId: string): Promise<ClientDetail> {
+  try {
+    const client = await withTenantTransaction(tenantId, (db) => clientsModel.restoreClient(db, clientId));
+    if (!client) throw new DomainError('CLIENT_NOT_FOUND');
+    return presentDetail(client);
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new DomainError('DUPLICATE_CLIENT_NAME');
+    throw error;
+  }
+}
+
 export async function requireClient(tenantId: string, clientId: string): Promise<clientsModel.ClientRecord> {
   const client = await withTenantTransaction(tenantId, (db) => clientsModel.findClient(db, clientId));
   if (!client) {
@@ -496,6 +514,9 @@ export async function mergeClients(tenantId: string, survivorId: string, absorbI
   return withTenantTransaction(tenantId, async (db) => {
     const survivor = await clientsModel.findClient(db, survivorId);
     const absorb = await clientsModel.findClient(db, absorbId);
+    if (survivor?.archivedAt || absorb?.archivedAt) {
+      throw new DomainError('CLIENT_ARCHIVED');
+    }
     applyClientMerge(
       {
         clients: [survivor, absorb]

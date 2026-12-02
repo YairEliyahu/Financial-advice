@@ -200,6 +200,10 @@ export interface Deal {
   receivedLabel: string | null;
   remainingLabel: string | null;
   explanations: AmountExplanations;
+  depositType: 'monthly' | 'one_time' | 'both' | null;
+  depositTypeLabel: string | null;
+  oneTimeAmount: number | null;
+  monthlyDeposit: number | null;
   lines: CommissionLine[];
 }
 

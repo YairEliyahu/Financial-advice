@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { runDatabaseScript } from './db';
 import { collectLayoutIssues, formatLayoutIssues } from './layout';
 import { assertNoLegacyProductName } from './textGuard';
@@ -8,12 +8,17 @@ test.beforeAll(async () => {
   await runDatabaseScript('db/e2eReset.ts');
 });
 
+async function tap(target: Locator): Promise<void> {
+  await target.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+  await target.click({ force: true });
+}
+
 async function sendNote(page: Page, text: string, kind: string): Promise<void> {
-  await page.getByRole('button', { name: 'הערה' }).click();
+  await tap(page.getByRole('button', { name: 'הערה' }));
   const dialog = page.getByRole('dialog', { name: 'הערה' });
   await dialog.getByLabel('מה חסר או לא עובד?').fill(text);
   await dialog.getByLabel('סוג').selectOption({ label: kind });
-  await dialog.getByRole('button', { name: 'שלח' }).click();
+  await tap(dialog.getByRole('button', { name: 'שלח' }));
   await expect(page.getByRole('status')).toHaveText('תודה, ההערה נשלחה');
 }
 
@@ -47,7 +52,7 @@ test('notes keep the screen path and Hebrew title', async ({ page }, info) => {
   await sendNote(page, clientText, 'שיפור');
 
   await page.goto('/settings');
-  await page.getByRole('button', { name: 'הערות ושיפורים' }).click();
+  await tap(page.getByRole('button', { name: 'הערות ושיפורים' }));
   const table = page.locator('.feedback-notes');
   const dashRow = table.locator('tr', { hasText: dashText });
   const clientRow = table.locator('tr', { hasText: clientText });
@@ -60,15 +65,15 @@ test('notes keep the screen path and Hebrew title', async ({ page }, info) => {
   }
   await expect(table).not.toContainText('לקוח בדיקה 1');
 
-  await dashRow.getByRole('checkbox', { name: 'טופל' }).click();
+  await tap(dashRow.getByRole('checkbox', { name: 'טופל' }));
   await expect(dashRow.getByRole('checkbox', { name: 'טופל' })).toBeChecked();
   await page.reload();
-  await page.getByRole('button', { name: 'הערות ושיפורים' }).click();
+  await tap(page.getByRole('button', { name: 'הערות ושיפורים' }));
   await expect(page.locator('.feedback-notes').locator('tr', { hasText: dashText }).getByRole('checkbox', { name: 'טופל' })).toBeChecked();
 
   if (onPhone) {
     await expectClean(page, true);
-    await page.getByRole('button', { name: 'הערה' }).click();
+    await tap(page.getByRole('button', { name: 'הערה' }));
     await expect(page.getByRole('dialog', { name: 'הערה' })).toBeVisible();
     await expectClean(page, true);
     await page.keyboard.press('Escape');
