@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { labels } from '../../shared/labels';
 import { DateField } from './DateField';
 import { HelpTip } from './HelpTip';
@@ -86,7 +86,14 @@ export function ClientAssets({ clientId }: { clientId: string }) {
     <section className="asset-section" aria-labelledby="client-assets-title">
       <div className="asset-head">
         <h3 id="client-assets-title">{text.section}</h3>
-        <button className="btn btn-secondary" type="button" disabled={!canAdd} onClick={() => setAdding((value) => !value)}>
+        <button
+          className="btn btn-secondary"
+          type="button"
+          disabled={!canAdd}
+          aria-expanded={adding}
+          aria-controls="new-asset-form"
+          onClick={() => setAdding((value) => !value)}
+        >
           {text.add}
         </button>
       </div>
@@ -294,6 +301,10 @@ function AssetForm({
   onCancel: () => void;
   onSubmit: (body: Record<string, unknown>) => Promise<void>;
 }) {
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!asset) formRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [asset]);
   const [productId, setProductId] = useState(asset?.productId ?? '');
   const [variantId, setVariantId] = useState(asset?.variantId ?? '');
   const [institutionId, setInstitutionId] = useState(asset?.institutionId ?? '');
@@ -346,7 +357,12 @@ function AssetForm({
   }
 
   return (
-    <form className="asset-form" onSubmit={(event) => void submit(event)}>
+    <form
+      id={asset ? undefined : 'new-asset-form'}
+      ref={asset ? undefined : formRef}
+      className="asset-form"
+      onSubmit={(event) => void submit(event)}
+    >
       <label htmlFor={`product-${asset?.id ?? 'new'}`}>{text.product}</label>
       <select
         id={`product-${asset?.id ?? 'new'}`}

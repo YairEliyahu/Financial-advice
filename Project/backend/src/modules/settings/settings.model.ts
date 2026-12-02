@@ -328,6 +328,7 @@ export async function listVersions(db: Db): Promise<VersionRow[]> {
     db,
     `SELECT id, valid_from, valid_to, vat_rate, hq_overhead_rate, partner_split_rate
      FROM agreement_versions
+     WHERE tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
      ORDER BY valid_from DESC`,
   );
   return rows.map(mapVersion);

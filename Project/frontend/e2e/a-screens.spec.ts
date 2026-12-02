@@ -61,7 +61,12 @@ test.describe('responsive screens', () => {
       await expect(page.getByRole('link', { name: 'גיוסים החודש' })).toBeVisible();
       await audit(page, info.project.name === 'iphone');
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
-        await expect(page).toHaveScreenshot('dashboard.png', { fullPage: true, mask: masks(page), animations: 'disabled', caret: 'hide' });
+        await expect(page).toHaveScreenshot('dashboard.png', {
+          fullPage: true,
+          mask: [...masks(page), page.locator('.page-head .summary')],
+          animations: 'disabled',
+          caret: 'hide',
+        });
       }
     });
 
@@ -73,7 +78,12 @@ test.describe('responsive screens', () => {
       await expect(page.getByRole('link', { name: 'תחזית שנתית' })).toContainText('0');
       await audit(page, info.project.name === 'iphone');
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
-        await expect(page).toHaveScreenshot('dashboard-empty.png', { fullPage: true, mask: masks(page), animations: 'disabled', caret: 'hide' });
+        await expect(page).toHaveScreenshot('dashboard-empty.png', {
+          fullPage: true,
+          mask: [...masks(page), page.locator('.page-head .summary')],
+          animations: 'disabled',
+          caret: 'hide',
+        });
       }
     });
 

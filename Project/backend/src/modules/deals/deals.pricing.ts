@@ -114,7 +114,8 @@ export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal
   const context = await settingsModel.loadQuoteContext(db);
   const legacyCodes = await queryRows<{ product_id: string; legacy_code: string }>(
     db,
-    `SELECT product_id, legacy_code FROM product_legacy_codes`,
+    `SELECT product_id, legacy_code FROM product_legacy_codes
+     WHERE tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`,
   );
 
   let product = input.productId ? products.find((item) => item.id === input.productId) : undefined;

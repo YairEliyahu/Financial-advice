@@ -320,47 +320,54 @@ async function shown(db: Db, deal: dealsModel.DealRecord) {
   return presentDeal(deal, await dealsModel.listCommissionLines(db, deal.id));
 }
 
+export async function createDealOn(
+  db: Db,
+  tenantId: string,
+  input: QuoteRequest & { clientId: string },
+) {
+  const client = await clientsModel.findClient(db, input.clientId);
+  if (!client || client.archivedAt) {
+    throw new DomainError(client ? 'CLIENT_ARCHIVED' : 'CLIENT_NOT_FOUND');
+  }
+  const priced = await priceDeal(db, pricingInput(input, input.clientId));
+  if (!priced.quote.ready || !priced.quote.versionId) {
+    throw new DomainError('QUOTE_BLOCKED', priced.quote.message ?? labels.quoteBlocked);
+  }
+  const deal = await dealsModel.insertDeal(db, {
+    tenantId,
+    clientId: input.clientId,
+    manufacturerId: input.manufacturerId,
+    productType: priced.productType,
+    dealDate: input.dealDate,
+    expectedAmount: priced.aumText,
+    calculationBaseAmount: priced.baseText,
+    manualAmount: priced.manualText,
+    expectedGrossScope: priced.quote.legacy.grossScope,
+    expectedNetScope: priced.quote.legacy.netScope,
+    expectedGrossMonthlyOngoing: priced.quote.legacy.grossMonthly,
+    expectedNetMonthlyOngoing: priced.quote.legacy.netMonthly,
+    expectedAnnualPaceGross: priced.quote.legacy.annualGross,
+    expectedAnnualPaceNet: priced.quote.legacy.annualNet,
+    entersAum: priced.quote.entersAum,
+    showSeparateBase: priced.quote.showSeparateBase,
+    requiresManualAmount: priced.quote.manualRequired,
+    calculationBase: priced.calculationBase,
+    agreementVersionId: priced.quote.versionId,
+    ruleSnapshot: priced.snapshot,
+  });
+  await savePriced(db, deal.id, priced, tenantId);
+  return shown(db, (await dealsModel.findDealForUpdate(db, deal.id)) ?? deal);
+}
+
 export async function createDeal(
   tenantId: string,
   input: QuoteRequest & { clientId: string },
 ) {
-  return withTenantTransaction(tenantId, async (db) => {
-    const client = await clientsModel.findClient(db, input.clientId);
-    if (!client || client.archivedAt) {
-      throw new DomainError(client ? 'CLIENT_ARCHIVED' : 'CLIENT_NOT_FOUND');
-    }
-    const priced = await priceDeal(db, pricingInput(input, input.clientId));
-    if (!priced.quote.ready || !priced.quote.versionId) {
-      throw new DomainError('QUOTE_BLOCKED', priced.quote.message ?? labels.quoteBlocked);
-    }
-    const deal = await dealsModel.insertDeal(db, {
-      tenantId,
-      clientId: input.clientId,
-      manufacturerId: input.manufacturerId,
-      productType: priced.productType,
-      dealDate: input.dealDate,
-      expectedAmount: priced.aumText,
-      calculationBaseAmount: priced.baseText,
-      manualAmount: priced.manualText,
-      expectedGrossScope: priced.quote.legacy.grossScope,
-      expectedNetScope: priced.quote.legacy.netScope,
-      expectedGrossMonthlyOngoing: priced.quote.legacy.grossMonthly,
-      expectedNetMonthlyOngoing: priced.quote.legacy.netMonthly,
-      expectedAnnualPaceGross: priced.quote.legacy.annualGross,
-      expectedAnnualPaceNet: priced.quote.legacy.annualNet,
-      entersAum: priced.quote.entersAum,
-      showSeparateBase: priced.quote.showSeparateBase,
-      requiresManualAmount: priced.quote.manualRequired,
-      calculationBase: priced.calculationBase,
-      agreementVersionId: priced.quote.versionId,
-      ruleSnapshot: priced.snapshot,
-    });
-    await savePriced(db, deal.id, priced, tenantId);
-    return shown(db, (await dealsModel.findDealForUpdate(db, deal.id)) ?? deal);
-  });
+  return withTenantTransaction(tenantId, (db) => createDealOn(db, tenantId, input));
 }
 
-export async function absorbDeal(
+export async function absorbDealOn(
+  db: Db,
   tenantId: string,
   dealId: string,
   input: {
@@ -372,7 +379,6 @@ export async function absorbDeal(
     monthlyDeposit?: string | number;
   },
 ) {
-  return withTenantTransaction(tenantId, async (db) => {
     const existing = await dealsModel.findDealForUpdate(db, dealId);
     if (!existing) {
       throw new DomainError('DEAL_NOT_FOUND');
@@ -429,7 +435,21 @@ export async function absorbDeal(
     });
     await savePriced(db, deal.id, priced, tenantId);
     return shown(db, (await dealsModel.findDealForUpdate(db, deal.id)) ?? deal);
-  });
+}
+
+export async function absorbDeal(
+  tenantId: string,
+  dealId: string,
+  input: {
+    actualAmount?: string | number;
+    calculationBaseAmount?: string | number;
+    manualAmount?: string | number;
+    depositType?: DepositKind;
+    oneTimeAmount?: string | number;
+    monthlyDeposit?: string | number;
+  },
+) {
+  return withTenantTransaction(tenantId, (db) => absorbDealOn(db, tenantId, dealId, input));
 }
 
 export interface DealPatch {

@@ -220,7 +220,7 @@ export interface TargetPeriod {
 export type DashboardRange = 'month' | 'quarter' | 'year';
 
 export interface DashboardCard {
-  id: 'aum' | 'clients' | 'raisesMonth' | 'raisesYear' | 'netRaise' | 'scopeIncome' | 'annualForecast' | 'tasksToday';
+  id: 'aum' | 'clients' | 'raisesMonth' | 'raisesYear' | 'netRaise' | 'scopeIncome' | 'annualForecast' | 'tasksToday' | 'monthlyTargets';
   label: string;
   value: number;
   unit: 'money' | 'count';

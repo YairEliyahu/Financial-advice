@@ -329,6 +329,10 @@ a.kpi-value {
 .meter, .track { height: 0.5rem; background: #f2f2f4; border-radius: 999px; overflow: hidden; }
 .meter { margin: 0.45rem 0 0.2rem; }
 .meter span, .track span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.totals-grid, .target-grid { display: grid; gap: 0.75rem; margin: 0.8rem 0 1rem; }
+@media (min-width: 800px) {
+  .totals-grid { grid-template-columns: 1fr 1fr; }
+}
 .track span.danger { background: var(--danger); }
 .goal-block + .goal-block { margin-top: 0.9rem; }
 .goal-head { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.86rem; }

@@ -9,6 +9,8 @@ const TITLES: Record<string, string> = {
   '/deals': 'עסקאות והלימה',
   '/clients': labels.clientsPage.title,
   '/forecast': labels.forecast.title,
+  '/expected': labels.expectedDeals.title,
+  '/targets': labels.monthlyTargets.title,
   '/agreement': 'גרסת הסכם',
   '/settings': labels.settingsTitle,
 };

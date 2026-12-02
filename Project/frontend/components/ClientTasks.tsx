@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { labels } from '../../shared/labels';
 import { api, ApiError } from '../lib/api';
 import { formatDate, jerusalemToday } from '../lib/format';
@@ -51,6 +51,7 @@ export function ClientTasks({
   const [dueOn, setDueOn] = useState(jerusalemToday());
   const [assetId, setAssetId] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   async function load() {
     const [taskPayload, kindPayload, assetPayload] = await Promise.all([
@@ -71,6 +72,10 @@ export function ClientTasks({
     load().catch((caught: Error) => setError(caught.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientId]);
+
+  useEffect(() => {
+    if (adding) formRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [adding]);
 
   async function addTask(event: FormEvent) {
     event.preventDefault();
@@ -107,7 +112,13 @@ export function ClientTasks({
     <section className="task-section">
       <div className="asset-head">
         <h3>{text.section}</h3>
-        <button className="btn btn-secondary" type="button" onClick={() => setAdding((open) => !open)}>
+        <button
+          className="btn btn-secondary"
+          type="button"
+          aria-expanded={adding}
+          aria-controls="new-task-form"
+          onClick={() => setAdding((open) => !open)}
+        >
           {text.add}
         </button>
       </div>
@@ -140,7 +151,7 @@ export function ClientTasks({
         ))}
       </div>
       {adding ? (
-        <form className="task-form" onSubmit={addTask}>
+        <form id="new-task-form" className="task-form" ref={formRef} onSubmit={addTask}>
           <label htmlFor="task-kind">{text.kind}</label>
           <select id="task-kind" value={kindId} onChange={(event) => setKindId(event.target.value)} required>
             <option value="">{text.chooseKind}</option>

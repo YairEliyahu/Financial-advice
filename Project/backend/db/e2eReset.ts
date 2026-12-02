@@ -26,6 +26,8 @@ async function main(): Promise<void> {
 
   await withTenantTransaction(seed.tenantId, async (db) => {
     await db.query(`DELETE FROM feedback_notes`);
+    await db.query(`DELETE FROM expected_deals`);
+    await db.query(`DELETE FROM monthly_targets`);
     await db.query(`DELETE FROM commission_lines WHERE kind = 'clawback'`);
     await db.query(`DELETE FROM commission_lines`);
     await db.query(`DELETE FROM financial_events`);

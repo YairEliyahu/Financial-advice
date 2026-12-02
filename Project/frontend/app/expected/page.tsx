@@ -1,0 +1,464 @@
+'use client';
+
+import { useEffect, useState, type FormEvent } from 'react';
+import { labels } from '../../../shared/labels';
+import { DateField } from '../../components/DateField';
+import { Drawer } from '../../components/Drawer';
+import { HelpTip } from '../../components/HelpTip';
+import { Shell } from '../../components/Shell';
+import { api, ApiError } from '../../lib/api';
+import { formatDate, jerusalemToday } from '../../lib/format';
+import type { Client } from '../../lib/types';
+
+const text = labels.expectedDeals;
+
+interface Option {
+  id: string;
+  nameHe: string;
+}
+
+interface ProductOption {
+  id: string;
+  nameHe: string;
+  active: boolean;
+}
+
+interface Estimate {
+  ready: boolean;
+  warning: string | null;
+  scopeLabel: string | null;
+  ongoingLabel: string | null;
+  commissionLabel: string;
+  scopeExplanation: string;
+  ongoingExplanation: string;
+  commissionExplanation: string;
+}
+
+interface ExpectedDeal {
+  id: string;
+  clientName: string;
+  companyName: string;
+  fromCompanyName: string | null;
+  productLabel: string;
+  depositLabel: string;
+  expectedDate: string;
+  expectedAmountAgorot: number;
+  expectedAmountLabel: string;
+  amountExplanation: string;
+  status: 'expected' | 'in_progress' | 'executed' | 'cancelled';
+  statusLabel: string;
+  readOnly: boolean;
+  commissionLabel: string;
+  commissionExplanation: string;
+  scopeLabel: string | null;
+  scopeExplanation: string;
+  ongoingLabel: string | null;
+  ongoingExplanation: string;
+  warning: string | null;
+}
+
+interface Total {
+  status: ExpectedDeal['status'];
+  label: string;
+  count: number;
+  amountLabel: string;
+  amountExplanation: string;
+  commissionLabel: string;
+  commissionExplanation: string;
+}
+
+const filters: Array<ExpectedDeal['status'] | 'all'> = ['all', 'expected', 'in_progress', 'executed', 'cancelled'];
+
+function shekelsInput(agorot: number): string {
+  const whole = Math.trunc(agorot / 100);
+  const fraction = String(Math.abs(agorot % 100)).padStart(2, '0');
+  return `${whole}.${fraction}`;
+}
+
+export default function ExpectedPage() {
+  return (
+    <Shell>
+      {() => <ExpectedBody />}
+    </Shell>
+  );
+}
+
+function ExpectedBody() {
+  const [deals, setDeals] = useState<ExpectedDeal[]>([]);
+  const [totals, setTotals] = useState<Total[]>([]);
+  const [clients, setClients] = useState<Client[]>([]);
+  const [companies, setCompanies] = useState<Option[]>([]);
+  const [products, setProducts] = useState<ProductOption[]>([]);
+  const [filter, setFilter] = useState<(typeof filters)[number]>('all');
+  const [adding, setAdding] = useState(false);
+  const [executeId, setExecuteId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    const [pipeline, clientPayload, companyPayload, productPayload] = await Promise.all([
+      api<{ deals: ExpectedDeal[]; totals: Total[] }>('/api/expected-deals'),
+      api<{ clients: Client[] }>('/api/clients?pageSize=200'),
+      api<{ institutions: Option[] }>('/api/settings/institutions'),
+      api<{ products: ProductOption[] }>('/api/settings/products'),
+    ]);
+    setDeals(pipeline.deals);
+    setTotals(pipeline.totals);
+    setClients(clientPayload.clients);
+    setCompanies(companyPayload.institutions);
+    setProducts(productPayload.products.filter((product) => product.active));
+  }
+
+  useEffect(() => {
+    load().catch((caught: Error) => setError(caught.message));
+  }, []);
+
+  const shown = deals.filter((deal) => filter === 'all' || deal.status === filter);
+  const executing = deals.find((deal) => deal.id === executeId) ?? null;
+
+  async function act(task: () => Promise<void>) {
+    setError(null);
+    try {
+      await task();
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'השמירה נכשלה');
+    }
+  }
+
+  return (
+    <>
+      <header className="page-head">
+        <div>
+          <h1 className="page-title">{text.title}</h1>
+          <p className="summary">עסקאות שעדיין בדרך, והעמלה המשוערת לפי ההסכם.</p>
+        </div>
+        <button className="btn btn-primary" type="button" onClick={() => setAdding(true)}>
+          {text.add}
+        </button>
+      </header>
+      {error ? <p className="error">{error}</p> : null}
+      <div className="tabs" role="group" aria-label="סינון סטטוס">
+        {filters.map((item) => (
+          <button key={item} type="button" className={filter === item ? 'active' : undefined} onClick={() => setFilter(item)}>
+            {item === 'all' ? text.all : text.status[item]}
+          </button>
+        ))}
+      </div>
+      <div className="totals-grid">
+        {totals.map((total) => (
+          <article key={total.status} className="panel">
+            <h2>{total.label}</h2>
+            <p>
+              {text.amountTotal} {total.amountLabel}
+              <HelpTip text={total.amountExplanation} />
+            </p>
+            <p>
+              {text.commissionTotal} {total.commissionLabel}
+              <HelpTip text={total.commissionExplanation} />
+            </p>
+          </article>
+        ))}
+      </div>
+      {shown.length === 0 ? <p className="empty">{text.empty}</p> : null}
+      <div className="table-scroll">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>לקוח</th>
+              <th>{text.date}</th>
+              <th>{text.fromCompany}</th>
+              <th>{text.targetCompany}</th>
+              <th>{text.product}</th>
+              <th>{text.deposit}</th>
+              <th>{text.amount}</th>
+              <th>{text.commission}</th>
+              <th>סטטוס</th>
+              <th>פעולות</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((deal) => (
+              <tr key={deal.id}>
+                <td data-label="לקוח">{deal.clientName}</td>
+                <td className="expected-date" data-label={text.date}>{formatDate(deal.expectedDate)}</td>
+                <td data-label={text.fromCompany}>{deal.fromCompanyName ?? text.noFromCompany}</td>
+                <td data-label={text.targetCompany}>{deal.companyName}</td>
+                <td data-label={text.product}>{deal.productLabel}</td>
+                <td data-label={text.deposit}>{deal.depositLabel}</td>
+                <td data-label={text.amount}>
+                  {deal.expectedAmountLabel}
+                  <HelpTip text={deal.amountExplanation} />
+                </td>
+                <td data-label={text.commission}>
+                  {deal.commissionLabel}
+                  <HelpTip text={deal.commissionExplanation} />
+                  {deal.scopeLabel ? (
+                    <span className="meta">
+                      {' '}
+                      {text.scope} {deal.scopeLabel}
+                      <HelpTip text={deal.scopeExplanation} />
+                    </span>
+                  ) : null}
+                  {deal.ongoingLabel ? (
+                    <span className="meta">
+                      {' '}
+                      {text.ongoing} {deal.ongoingLabel}
+                      <HelpTip text={deal.ongoingExplanation} />
+                    </span>
+                  ) : null}
+                  {deal.warning ? <span className="error">{deal.warning}</span> : null}
+                </td>
+                <td data-label="סטטוס">{deal.statusLabel}</td>
+                <td data-label="פעולות">
+                  {deal.readOnly ? (
+                    <span className="muted">{deal.status === 'executed' ? text.readOnly : deal.statusLabel}</span>
+                  ) : (
+                    <div className="actions">
+                      <button className="btn btn-primary" type="button" onClick={() => setExecuteId(deal.id)}>
+                        {text.execute}
+                      </button>
+                      <button className="btn btn-ghost" type="button" onClick={() => void act(() => api(`/api/expected-deals/${deal.id}/cancel`, { method: 'POST' }))}>
+                        {text.cancelDeal}
+                      </button>
+                      <button
+                        className="btn btn-ghost"
+                        type="button"
+                        onClick={() =>
+                          void act(() =>
+                            api(`/api/expected-deals/${deal.id}`, {
+                              method: 'PATCH',
+                              body: JSON.stringify({ status: deal.status === 'in_progress' ? 'expected' : 'in_progress' }),
+                            }),
+                          )
+                        }
+                      >
+                        {deal.status === 'in_progress' ? text.backToExpected : text.inProgress}
+                      </button>
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {adding ? (
+        <AddExpected
+          clients={clients}
+          companies={companies}
+          products={products}
+          onClose={() => setAdding(false)}
+          onSaved={async () => {
+            setAdding(false);
+            await load();
+          }}
+        />
+      ) : null}
+      {executing ? (
+        <ExecuteExpected
+          deal={executing}
+          onClose={() => setExecuteId(null)}
+          onSaved={async () => {
+            setExecuteId(null);
+            await load();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function AddExpected({
+  clients,
+  companies,
+  products,
+  onClose,
+  onSaved,
+}: {
+  clients: Client[];
+  companies: Option[];
+  products: ProductOption[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [clientId, setClientId] = useState('');
+  const [expectedDate, setExpectedDate] = useState(jerusalemToday());
+  const [fromCompanyId, setFromCompanyId] = useState('');
+  const [companyId, setCompanyId] = useState('');
+  const [productId, setProductId] = useState('');
+  const [depositKind, setDepositKind] = useState<'one_time' | 'monthly'>('one_time');
+  const [amount, setAmount] = useState('');
+  const [estimate, setEstimate] = useState<Estimate | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!companyId || !productId || !expectedDate || !/^\d+(\.\d{1,2})?$/.test(amount)) {
+      setEstimate(null);
+      return;
+    }
+    let cancelled = false;
+    api<Estimate>('/api/expected-deals/estimate', {
+      method: 'POST',
+      body: JSON.stringify({
+        companyId,
+        productId,
+        depositKind,
+        amountShekels: amount,
+        expectedDate,
+        ...(clientId ? { clientId } : {}),
+      }),
+    })
+      .then((next) => {
+        if (!cancelled) setEstimate(next);
+      })
+      .catch((caught: Error) => {
+        if (!cancelled) {
+          setEstimate(null);
+          setError(caught.message);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [companyId, productId, depositKind, amount, expectedDate, clientId]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    try {
+      await api('/api/expected-deals', {
+        method: 'POST',
+        body: JSON.stringify({
+          clientId,
+          companyId,
+          fromCompanyId: fromCompanyId || null,
+          productId,
+          depositKind,
+          amountShekels: amount,
+          expectedDate,
+        }),
+      });
+      await onSaved();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'השמירה נכשלה');
+    }
+  }
+
+  return (
+    <Drawer title={text.add} onClose={onClose}>
+      <form onSubmit={(event) => void submit(event)}>
+        <label htmlFor="expected-client">{text.client}</label>
+        <select id="expected-client" value={clientId} required onChange={(event) => setClientId(event.target.value)}>
+          <option value="">{text.chooseClient}</option>
+          {clients.map((client) => (
+            <option key={client.id} value={client.id}>
+              {client.fullName}
+            </option>
+          ))}
+        </select>
+        <label htmlFor="expected-date">{text.date}</label>
+        <DateField id="expected-date" value={expectedDate} required onChange={setExpectedDate} ariaLabel={text.date} />
+        <label htmlFor="expected-from">{text.fromCompany}</label>
+        <select id="expected-from" value={fromCompanyId} onChange={(event) => setFromCompanyId(event.target.value)}>
+          <option value="">{text.noFromCompany}</option>
+          {companies.map((company) => (
+            <option key={company.id} value={company.id}>
+              {company.nameHe}
+            </option>
+          ))}
+        </select>
+        <label htmlFor="expected-company">{text.targetCompany}</label>
+        <select id="expected-company" value={companyId} required onChange={(event) => setCompanyId(event.target.value)}>
+          <option value="">{text.chooseCompany}</option>
+          {companies.map((company) => (
+            <option key={company.id} value={company.id}>
+              {company.nameHe}
+            </option>
+          ))}
+        </select>
+        <label htmlFor="expected-product">{text.product}</label>
+        <select id="expected-product" value={productId} required onChange={(event) => setProductId(event.target.value)}>
+          <option value="">{text.chooseProduct}</option>
+          {products.map((product) => (
+            <option key={product.id} value={product.id}>
+              {product.nameHe}
+            </option>
+          ))}
+        </select>
+        <label htmlFor="expected-deposit">{text.deposit}</label>
+        <select id="expected-deposit" value={depositKind} onChange={(event) => setDepositKind(event.target.value as 'one_time' | 'monthly')}>
+          <option value="one_time">{labels.deposits.typeOneTime}</option>
+          <option value="monthly">{labels.deposits.typeMonthly}</option>
+        </select>
+        <label htmlFor="expected-amount">{text.amount}</label>
+        <input id="expected-amount" inputMode="decimal" value={amount} required onChange={(event) => setAmount(event.target.value)} />
+        {estimate ? (
+          <div className="preview">
+            <p>
+              {text.scope} {estimate.scopeLabel ?? '—'}
+              <HelpTip text={estimate.scopeExplanation} />
+            </p>
+            <p>
+              {text.ongoing} {estimate.ongoingLabel ?? '—'}
+              <HelpTip text={estimate.ongoingExplanation} />
+            </p>
+            <p>
+              <strong>
+                {text.commission} {estimate.commissionLabel}
+              </strong>
+              <HelpTip text={estimate.commissionExplanation} />
+            </p>
+            {estimate.warning ? <p className="error">{estimate.warning}</p> : null}
+          </div>
+        ) : null}
+        {error ? <p className="error">{error}</p> : null}
+        <button className="btn btn-primary" type="submit">
+          {text.save}
+        </button>
+      </form>
+    </Drawer>
+  );
+}
+
+function ExecuteExpected({
+  deal,
+  onClose,
+  onSaved,
+}: {
+  deal: ExpectedDeal;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [amount, setAmount] = useState(shekelsInput(deal.expectedAmountAgorot));
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    try {
+      await api(`/api/expected-deals/${deal.id}/execute`, {
+        method: 'POST',
+        body: JSON.stringify({ actualAmount: amount }),
+      });
+      await onSaved();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'הקליטה נכשלה');
+    }
+  }
+
+  return (
+    <Drawer title={text.executeTitle} onClose={onClose}>
+      <form onSubmit={(event) => void submit(event)}>
+        <p>
+          {deal.clientName} · {deal.productLabel} · {deal.companyName}
+        </p>
+        <label htmlFor="actual-amount">{text.actualAmount}</label>
+        <input id="actual-amount" inputMode="decimal" value={amount} required onChange={(event) => setAmount(event.target.value)} />
+        {error ? <p className="error">{error}</p> : null}
+        <button className="btn btn-primary" type="submit">
+          {text.confirmExecute}
+        </button>
+      </form>
+    </Drawer>
+  );
+}

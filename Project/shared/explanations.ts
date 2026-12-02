@@ -153,6 +153,45 @@ export function todayTasksExplanation(count: number): string {
   return `יש ${count} משימות פתוחות להיום, כולל משימות שעבר מועדן.`;
 }
 
+export function pipelineCommissionExplanation(input: { scope: string | null; ongoing: string | null; warning: string | null }): string {
+  if (!input.scope && !input.ongoing) {
+    return input.warning ?? 'אין כלל עמלה למוצר ולמוסד שנבחרו. לא חושב תעריף.';
+  }
+  const parts: string[] = [];
+  if (input.scope) parts.push(`עמלת היקף נטו ${input.scope}`);
+  if (input.ongoing) parts.push(`עמלת הפקדות ${input.ongoing}`);
+  return `${parts.join('. ')}. זה אותו חישוב של עסקה שנשמרת, לפי ההסכם שבתוקף.`;
+}
+
+export function pipelineAmountExplanation(amount: string): string {
+  return `הסכום הצפוי הוא ${amount}.`;
+}
+
+export function pipelineTotalAmountExplanation(amount: string, status: string): string {
+  return `סכום העסקאות בסטטוס ${status} הוא ${amount}. עסקה של לקוח שנמחק לא נכללת.`;
+}
+
+export function pipelineTotalCommissionExplanation(amount: string, status: string): string {
+  return `העמלה הצפויה בסטטוס ${status} היא ${amount}: עמלת היקף נטו, ובנוסף עמלת ההפקדות כשהכלל קיים. עסקה של לקוח שנמחק לא נכללת.`;
+}
+
+export function targetMetricExplanation(input: {
+  name: string;
+  actual: string;
+  target: string;
+  pipeline: string;
+  defined: boolean;
+  period: string;
+}): string {
+  const goal = input.defined ? `היעד ל${input.period} הוא ${input.target}` : `יעד ל${input.period} ${notConfigured}`;
+  return `${input.name} בפועל ${input.actual}. ${goal}. מהעסקאות שבדרך בחודש הזה צפוי עוד ${input.pipeline}. בפועל נספר רק ממה שכבר נקלט, בלי לקוח שנמחק.`;
+}
+
+export function recruitmentCardExplanation(input: { actual: string; target: string; pipeline: string; defined: boolean }): string {
+  const goal = input.defined ? `מתוך יעד ${input.target}` : `יעד חודשי ${notConfigured}`;
+  return `גיוס חד-פעמי שנקלט החודש הוא ${input.actual} ${goal}. בצנרת של החודש צפוי עוד ${input.pipeline}.`;
+}
+
 export const netRaiseWithoutWithdrawalsNote = 'אין משיכות רשומות בחודש, ולכן הגיוס הנטו שווה לגיוסים.';
 
 export function legacyExplanations(): DealExplanations {

@@ -45,6 +45,10 @@ const messages: Record<string, { status: number; error: string }> = {
   QUOTE_BLOCKED: { status: 422, error: 'אי אפשר לשמור את העסקה לפני שהחישוב נסגר' },
   DEPOSIT_REQUIRED: { status: 422, error: 'צריך להזין סכום הפקדה' },
   CLIENT_ARCHIVED: { status: 409, error: 'הלקוח נמחק. אפשר לשחזר אותו מתוך לקוחות שנמחקו' },
+  EXPECTED_NOT_FOUND: { status: 404, error: 'העסקה הצפויה לא נמצאה' },
+  EXPECTED_LOCKED: { status: 409, error: 'העסקה נקלטה ואי אפשר לערוך אותה' },
+  EXPECTED_CANCELLED: { status: 409, error: 'העסקה הצפויה בוטלה' },
+  BAD_MONTH: { status: 400, error: 'חודש לא תקין' },
 };
 
 export function errorMiddleware(error: unknown, _req: Request, res: Response, _next: NextFunction): void {

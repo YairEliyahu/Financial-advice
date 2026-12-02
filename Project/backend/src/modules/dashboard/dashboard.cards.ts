@@ -12,6 +12,7 @@ import { queryRows, type Db } from '../../db/transaction.js';
 import { formatAgorotWords, jsonMoneyToAgorot } from '../commission/money.js';
 import { toNumber } from '../../db/numbers.js';
 import { forecastShekels, loadAnnualForecast } from '../forecast/forecast.js';
+import { recruitmentSummary } from '../targets/targets.service.js';
 
 const TENANT = `NULLIF(current_setting('app.tenant_id', true), '')::uuid`;
 
@@ -37,7 +38,7 @@ const RAISE_FILTER = `
 `;
 
 export interface DashboardCard {
-  id: 'aum' | 'clients' | 'raisesMonth' | 'raisesYear' | 'netRaise' | 'scopeIncome' | 'annualForecast' | 'tasksToday';
+  id: 'aum' | 'clients' | 'raisesMonth' | 'raisesYear' | 'netRaise' | 'scopeIncome' | 'annualForecast' | 'tasksToday' | 'monthlyTargets';
   label: string;
   value: number;
   unit: 'money' | 'count';
@@ -217,6 +218,7 @@ export async function loadCards(
   const forecastNet = forecastShekels(forecast.totals.totalNetAgorot);
   const tasks = Number(row.tasks_today);
   const yearLabel = String(input.year);
+  const recruitment = await recruitmentSummary(db, input.monthStart, input.monthEnd);
 
   return [
     {
@@ -285,6 +287,15 @@ export async function loadCards(
       href: `/forecast?year=${input.year}`,
       explanation: annualForecastExplanation(money(forecastNet), yearLabel),
       note: null,
+    },
+    {
+      id: 'monthlyTargets',
+      label: 'יעדים חודשיים',
+      value: recruitment.valueShekels,
+      unit: 'money',
+      href: `/targets?month=${monthKey}`,
+      explanation: recruitment.explanation,
+      note: recruitment.note,
     },
     {
       id: 'tasksToday',

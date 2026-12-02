@@ -46,6 +46,17 @@ async function openClient(page: Page, name: string): Promise<void> {
   await expect(page.getByRole('dialog', { name: 'כרטיס לקוח' })).toBeVisible();
 }
 
+async function openClientForm(page: Page, buttonName: string, formSelector: string): Promise<Locator> {
+  const dialog = page.getByRole('dialog', { name: 'כרטיס לקוח' });
+  await expect(dialog).toBeVisible();
+  const button = dialog.locator('.asset-head').getByRole('button', { name: buttonName, exact: true });
+  await expect(button).toBeEnabled();
+  await button.click();
+  const form = dialog.locator(formSelector);
+  await expect(form).toBeVisible();
+  return form;
+}
+
 async function saveSavingsDeal(page: Page, date: string): Promise<Locator> {
   await page.goto('/deals');
   await page.locator('#dealDate').fill(date);
@@ -65,8 +76,7 @@ async function saveSavingsDeal(page: Page, date: string): Promise<Locator> {
 test('client assets update totals and exclude a closed asset', async ({ page }) => {
   await runDatabaseScript('db/e2eReset.ts');
   await openClient(page, 'לקוח בדיקה 1');
-  await tap(page.getByRole('button', { name: 'הוספת נכס' }));
-  const form = page.locator('form.asset-form');
+  const form = await openClientForm(page, 'הוספת נכס', '#new-asset-form');
   await form.locator('#product-new').selectOption({ label: 'חיסכון' });
   await form.locator('#company-new').selectOption({ label: 'הפניקס' });
   await fillDateById(page, 'opened-new', '2026-01-10');
@@ -86,8 +96,7 @@ test('client assets update totals and exclude a closed asset', async ({ page }) 
   await expect(managed).toContainText('250,000.00');
   await expect(managed).toContainText('100,000.00');
 
-  await tap(page.getByRole('button', { name: 'הוספת נכס' }));
-  const externalForm = page.locator('form.asset-form');
+  const externalForm = await openClientForm(page, 'הוספת נכס', '#new-asset-form');
   await externalForm.locator('#product-new').selectOption({ label: 'גמל להשקעה' });
   await externalForm.locator('#company-new').selectOption({ label: 'כלל' });
   const managedBox = externalForm.getByRole('checkbox', { name: 'בניהולי' });
@@ -189,8 +198,8 @@ test('a call due today appears on the today list and marks last contact', async 
   const [year, month, day] = today.split('-');
   const shown = `${day}/${month}/${year}`;
   await openClient(page, 'לקוח בדיקה 1');
-  await tap(page.getByRole('button', { name: 'משימה חדשה' }));
-  const form = page.locator('form.task-form');
+  const form = await openClientForm(page, 'משימה חדשה', '#new-task-form');
+  await expect(form.locator('#task-kind option', { hasText: 'שיחה' })).toHaveCount(1);
   await form.locator('#task-kind').selectOption({ label: 'שיחה' });
   await form.locator('#task-title').fill('שיחת בוקר');
   await fillDateById(page, 'task-due', today);
