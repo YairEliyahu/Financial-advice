@@ -48,6 +48,22 @@ export async function collectLayoutIssues(page: Page, options: { tapTargets: boo
       return rect.bottom > 0 && rect.top < window.innerHeight && rect.right > 0 && rect.left < window.innerWidth;
     }
 
+    function visibleInScrollParent(el: HTMLElement, rect: DOMRect): boolean {
+      let node = el.parentElement;
+      while (node && node !== document.body) {
+        const style = getComputedStyle(node);
+        const clips = ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowY) || ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflow);
+        if (clips) {
+          const parent = node.getBoundingClientRect();
+          const visibleY = Math.min(rect.bottom, parent.bottom) - Math.max(rect.top, parent.top);
+          const visibleX = Math.min(rect.right, parent.right) - Math.max(rect.left, parent.left);
+          if (visibleY < 8 || visibleX < 8) return false;
+        }
+        node = node.parentElement;
+      }
+      return true;
+    }
+
     const scrolling = document.scrollingElement ?? document.documentElement;
     if (scrolling.scrollWidth > window.innerWidth + 1) {
       issues.push({
@@ -120,6 +136,7 @@ export async function collectLayoutIssues(page: Page, options: { tapTargets: boo
     for (let i = 0; i < interactive.length; i += 1) {
       const left = interactive[i]!;
       const a = left.getBoundingClientRect();
+      if (!visibleInScrollParent(left, a)) continue;
       if (tapTargets && (a.width < 40 || a.height < 40)) {
         issues.push({
           kind: 'tap-target',
@@ -131,6 +148,7 @@ export async function collectLayoutIssues(page: Page, options: { tapTargets: boo
         const right = interactive[j]!;
         if (left.contains(right) || right.contains(left)) continue;
         const b = right.getBoundingClientRect();
+        if (!visibleInScrollParent(right, b)) continue;
         const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
         const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
         if (overlapX > 2 && overlapY > 2) {
