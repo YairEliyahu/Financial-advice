@@ -6,7 +6,7 @@ All application code lives in this directory. The product specification stays at
 
 Nothing under `frontend/` or `backend/` is scaffolded yet. This file only fixes the layout so the boundary is visible before the first line of application code.
 
-The frontend is Next.js, React, and TypeScript. The API is a separate Node.js service on Express and TypeScript. Data access is SQL through `pg` on Neon. Controllers validate with Zod. Vitest covers the commission engine, and Supertest covers the API.
+The frontend is Next.js, React, and TypeScript. The API is a separate Node.js service on Express and TypeScript. Data access is SQL through `pg` on Neon. Controllers validate with Zod. Vitest covers the commission engine, and Supertest covers the API./
 
 עדיין אין תשתית תחת `frontend/` או `backend/`. הקובץ הזה קובע את המבנה לפני שורת הקוד הראשונה.
 
