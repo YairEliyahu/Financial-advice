@@ -141,4 +141,28 @@ describe.skipIf(!databaseUrl)('client archive', () => {
     );
     expect(stillThere[0]?.count).toBe(1);
   });
+
+  it('keeps only clients with no contact in 3 or 6 months', async () => {
+    const recentId = randomUUID();
+    const oldId = randomUUID();
+    const noneId = randomUUID();
+    await withTenantTransaction(tenantA, async (db) => {
+      await db.query(
+        `INSERT INTO tenants (id, name) VALUES ($1, 'בדיקת מחיקה') ON CONFLICT (id) DO NOTHING`,
+        [tenantA],
+      );
+      await db.query(
+        `INSERT INTO clients (id, tenant_id, full_name, normalized_name, status, last_contact_on)
+         VALUES
+           ($1, $4, 'לקוח שקט חדש', 'לקוח שקט חדש', 'ACTIVE', CURRENT_DATE),
+           ($2, $4, 'לקוח שקט ישן', 'לקוח שקט ישן', 'ACTIVE', CURRENT_DATE - interval '7 months'),
+           ($3, $4, 'לקוח שקט בלי', 'לקוח שקט בלי', 'ACTIVE', NULL)`,
+        [recentId, oldId, noneId, tenantA],
+      );
+    });
+    const three = await clientsService.listClients(tenantA, { quietMonths: 3, q: 'לקוח שקט' });
+    const six = await clientsService.listClients(tenantA, { quietMonths: 6, q: 'לקוח שקט' });
+    expect(three.clients.map((client) => client.fullName).sort()).toEqual(['לקוח שקט בלי', 'לקוח שקט ישן']);
+    expect(six.clients.map((client) => client.fullName).sort()).toEqual(['לקוח שקט בלי', 'לקוח שקט ישן']);
+  });
 });

@@ -82,7 +82,7 @@ const HOLDING_SQL = `
     rule.rate_value::text AS rate_value,
     version.vat_rate,
     version.hq_overhead_rate,
-    COALESCE(split.rate, version.partner_split_rate, 0.50)::text AS split_rate
+    COALESCE(split.rate::text, version.partner_split_rate, '0.50') AS split_rate
   FROM client_assets a
   JOIN clients c ON c.id = a.client_id
     AND c.archived_at IS NULL

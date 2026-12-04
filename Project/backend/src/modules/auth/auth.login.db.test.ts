@@ -167,11 +167,13 @@ describe.skipIf(!databaseUrl)('login under forced row level security', () => {
       expect(wrong.headers['set-cookie']).toBeUndefined();
 
       const national = phoneA.slice(1);
+      let sessionCookie = '';
       for (const phone of [phoneA, `+972${national}`, national]) {
         const login = await request(app).post('/api/auth/login').send({ phone, password });
         expect(login.status).toBe(200);
         expect(login.body.phone).toBe(phoneA);
         const cookie = String(login.headers['set-cookie']?.[0] ?? '').split(';')[0] ?? '';
+        sessionCookie = cookie;
         const me = await request(app).get('/api/auth/me').set('Cookie', cookie);
         expect(me.status).toBe(200);
         expect(me.body.userId).toBe(userA);
@@ -181,6 +183,44 @@ describe.skipIf(!databaseUrl)('login under forced row level security', () => {
         const names = (clients.body.clients as Array<{ fullName: string }>).map((client) => client.fullName);
         expect(names).toContain(markerA);
         expect(names).not.toContain(markerB);
+      }
+
+      const runtimePool = new pg.Pool({ connectionString: runtime.toString(), max: 1 });
+      try {
+        const loginRow = await runtimePool.query<{ id: string; tenant_id: string; active: boolean }>(
+          `SELECT id, tenant_id, active FROM app_login_user($1)`,
+          [phoneA],
+        );
+        expect(loginRow.rows).toEqual([{ id: userA, tenant_id: tenantA, active: true }]);
+        const sessionId = sessionCookie.split('=')[1] ?? '';
+        const sessionRow = await runtimePool.query<{ user_id: string; tenant_id: string }>(
+          `SELECT user_id, tenant_id FROM app_session_lookup($1::uuid)`,
+          [sessionId],
+        );
+        expect(sessionRow.rows).toEqual([{ user_id: userA, tenant_id: tenantA }]);
+
+        const bare = await runtimePool.connect();
+        try {
+          const users = await bare.query<{ n: number }>(`SELECT count(*)::int AS n FROM users`);
+          const clients = await bare.query<{ n: number }>(`SELECT count(*)::int AS n FROM clients`);
+          expect(users.rows[0]?.n).toBe(0);
+          expect(clients.rows[0]?.n).toBe(0);
+          await bare.query(`SELECT set_config('app.tenant_id', $1, false)`, [tenantB]);
+          const cross = await bare.query<{ n: number }>(
+            `SELECT count(*)::int AS n FROM clients WHERE full_name = $1`,
+            [markerA],
+          );
+          const own = await bare.query<{ n: number }>(
+            `SELECT count(*)::int AS n FROM clients WHERE full_name = $1`,
+            [markerB],
+          );
+          expect(cross.rows[0]?.n).toBe(0);
+          expect(own.rows[0]?.n).toBe(1);
+        } finally {
+          bare.release();
+        }
+      } finally {
+        await runtimePool.end();
       }
     } finally {
       process.env.DATABASE_URL = originalDatabaseUrl;
