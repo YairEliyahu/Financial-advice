@@ -335,6 +335,17 @@ function PilotCard({ card }: { card: DashboardCard }) {
       <Link id={valueId} href={card.href} className="kpi-value" aria-labelledby={`${labelId} ${valueId}`}>
         {shown}
       </Link>
+      {card.annualValue != null ? (
+        <p className="kpi-sub">
+          {labels.baseSalary.annual} {formatIls(card.annualValue)}
+        </p>
+      ) : null}
+      {card.deltaValue != null ? (
+        <p className="kpi-sub">
+          {labels.baseSalary.delta} {card.deltaValue > 0 ? '+' : ''}
+          {formatIls(card.deltaValue)}
+        </p>
+      ) : null}
       {card.note ? <p className="kpi-sub">{card.note}</p> : null}
     </article>
   );

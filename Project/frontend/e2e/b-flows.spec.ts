@@ -141,7 +141,7 @@ test('savings scope deal shows the net and the waterfall explanation', async ({ 
 test('trailing net extracts VAT only and is shown as an annual amount', async ({ page }) => {
   const card = await saveSavingsDeal(page, '2024-03-16');
   const figures = card.locator('.preview').first();
-  const annualRow = figures.locator('p').filter({ has: page.locator('span', { hasText: /^נפרעים לשנה$/ }) });
+  const annualRow = figures.locator('p').filter({ has: page.locator('span', { hasText: /^שכר בסיס \(נפרעים\) לשנה$/ }) });
   await expect(annualRow).toContainText('4,000.00');
   await expect(figures).not.toContainText('חלקי 12');
 

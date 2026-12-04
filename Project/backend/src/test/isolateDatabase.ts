@@ -13,6 +13,9 @@ if (testDatabaseUrl) {
   const expectedSql = await readFile(path.join(migrationsDir, '011_expected_deals.sql'), 'utf8');
   const targetsSql = await readFile(path.join(migrationsDir, '012_monthly_targets.sql'), 'utf8');
   const birthDateSql = await readFile(path.join(migrationsDir, '013_client_birth_date.sql'), 'utf8');
+  const authSql = await readFile(path.join(migrationsDir, '014_auth_definer.sql'), 'utf8');
+  const holdingOneTimeSql = await readFile(path.join(migrationsDir, '015_holding_one_time.sql'), 'utf8');
+  const activitySql = await readFile(path.join(migrationsDir, '016_client_activity.sql'), 'utf8');
   const pool = new pg.Pool({ connectionString: testDatabaseUrl, connectionTimeoutMillis: 2000 });
   try {
     const client = await pool.connect();
@@ -38,6 +41,21 @@ if (testDatabaseUrl) {
          ) AS ok`,
       );
       if (!birthDate.rows[0]?.ok) await client.query(birthDateSql);
+      const oneTime = await client.query<{ ok: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'client_asset_balances' AND column_name = 'one_time_deposit_agorot'
+         ) AS ok`,
+      );
+      if (!oneTime.rows[0]?.ok) await client.query(holdingOneTimeSql);
+      const loginFn = await client.query<{ ok: boolean }>(
+        `SELECT to_regprocedure('public.app_login_user(text)') IS NOT NULL AS ok`,
+      );
+      if (!loginFn.rows[0]?.ok) await client.query(authSql);
+      const activity = await client.query<{ ok: boolean }>(
+        `SELECT to_regclass('public.client_activity') IS NOT NULL AS ok`,
+      );
+      if (!activity.rows[0]?.ok) await client.query(activitySql);
       await client.query('SELECT pg_advisory_unlock(842010)');
     } catch (error) {
       await client.query('SELECT pg_advisory_unlock(842010)').catch(() => undefined);

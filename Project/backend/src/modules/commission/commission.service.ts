@@ -12,6 +12,7 @@ import {
   roundMoney,
   type WaterfallRates,
 } from './commission.rules.js';
+import { labels } from '../../../../shared/labels.js';
 import type { CommissionRuleRecord } from './rule.types.js';
 
 export interface CommissionManufacturer {
@@ -204,7 +205,7 @@ export function describeCommissionRule(rule: CommissionRuleRecord): string {
   if (rule.ongoingRate > 0) {
     const cap = rule.annualCap != null ? `, תקרה ${formatShekels(rule.annualCap)} ₪ לשנה` : '';
     const cadence = rule.paymentFrequency === 'ANNUAL' ? ', תשלום שנתי' : '';
-    parts.push(`נפרעים ${formatPercent(rule.ongoingRate)} מ${baseLabel}${cap}${cadence}`);
+    parts.push(`${labels.kind.trailing} ${formatPercent(rule.ongoingRate)} מ${baseLabel}${cap}${cadence}`);
   }
   if (!rule.entersAum) {
     parts.push('לא נכנס לשווי התיק');

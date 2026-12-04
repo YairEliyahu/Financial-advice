@@ -43,6 +43,7 @@ const listQuerySchema = z.object({
   productId: z.string().uuid().optional(),
   sort: z.enum(['name', 'age', 'joined']).optional(),
   archived: z.enum(['true', 'false']).optional(),
+  quietMonths: z.enum(['3', '6']).optional(),
 });
 
 const upload = multer({
@@ -64,6 +65,7 @@ function listFilter(query: z.infer<typeof listQuerySchema>): clientsService.Clie
   if (query.productId) filter.productId = query.productId;
   if (query.sort) filter.sort = query.sort;
   if (query.archived === 'true') filter.archived = true;
+  if (query.quietMonths === '3' || query.quietMonths === '6') filter.quietMonths = Number(query.quietMonths) as 3 | 6;
   return filter;
 }
 
@@ -92,6 +94,7 @@ clientsRouter.get(
       productId: queryValue(req.query.productId),
       sort: queryValue(req.query.sort),
       archived: queryValue(req.query.archived),
+      quietMonths: queryValue(req.query.quietMonths),
     });
     if (!parsed.success) {
       res.status(400).json({ error: 'הסינון לא תקין' });
@@ -137,6 +140,7 @@ clientsRouter.get(
       productId: queryValue(req.query.productId),
       sort: queryValue(req.query.sort),
       archived: queryValue(req.query.archived),
+      quietMonths: queryValue(req.query.quietMonths),
     });
     const pagination = parsePagination(req.query);
     if (!parsed.success) {
@@ -178,6 +182,20 @@ clientsRouter.post(
       ...(parsed.data.nextContactOn !== undefined ? { nextContactOn: parsed.data.nextContactOn } : {}),
     });
     res.status(201).json({ client });
+  }),
+);
+
+clientsRouter.get(
+  '/:id/activity',
+  asyncHandler(async (req, res) => {
+    const tenantId = requireUser(req, res);
+    if (!tenantId) return;
+    const id = z.string().uuid().safeParse(req.params.id);
+    if (!id.success) {
+      res.status(400).json({ error: 'פרטי הלקוח לא תקינים' });
+      return;
+    }
+    res.json({ events: await clientsService.clientActivity(tenantId, id.data) });
   }),
 );
 

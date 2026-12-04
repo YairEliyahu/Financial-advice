@@ -32,6 +32,7 @@ function openingFrom(data: z.infer<typeof createAssetSchema>): assetsService.Cre
     data.asOf !== undefined ||
     data.balanceAgorot !== undefined ||
     data.monthlyDepositAgorot !== undefined ||
+    data.oneTimeDepositAgorot !== undefined ||
     data.managementFeeRate !== undefined;
   if (!hasOpening) {
     return null;
@@ -40,6 +41,7 @@ function openingFrom(data: z.infer<typeof createAssetSchema>): assetsService.Cre
     asOf: data.asOf ?? data.openedOn,
     ...(data.balanceAgorot !== undefined ? { balanceAgorot: data.balanceAgorot } : {}),
     ...(data.monthlyDepositAgorot !== undefined ? { monthlyDepositAgorot: data.monthlyDepositAgorot } : {}),
+    ...(data.oneTimeDepositAgorot !== undefined ? { oneTimeDepositAgorot: data.oneTimeDepositAgorot } : {}),
     ...(data.managementFeeRate !== undefined ? { managementFeeRate: data.managementFeeRate } : {}),
   });
 }
@@ -130,6 +132,7 @@ assetsRouter.post(
         asOf: parsed.data.asOf,
         ...(parsed.data.balanceAgorot !== undefined ? { balanceAgorot: parsed.data.balanceAgorot } : {}),
         ...(parsed.data.monthlyDepositAgorot !== undefined ? { monthlyDepositAgorot: parsed.data.monthlyDepositAgorot } : {}),
+        ...(parsed.data.oneTimeDepositAgorot !== undefined ? { oneTimeDepositAgorot: parsed.data.oneTimeDepositAgorot } : {}),
         ...(parsed.data.managementFeeRate !== undefined ? { managementFeeRate: parsed.data.managementFeeRate } : {}),
       }),
     );

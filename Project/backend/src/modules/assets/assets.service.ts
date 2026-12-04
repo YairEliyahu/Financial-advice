@@ -29,6 +29,8 @@ export interface BalanceView {
   balanceLabel: string | null;
   monthlyDepositAgorot: number | null;
   monthlyDepositLabel: string | null;
+  oneTimeDepositAgorot: number | null;
+  oneTimeDepositLabel: string | null;
   managementFeeRate: string | null;
   managementFeeLabel: string | null;
 }
@@ -119,6 +121,8 @@ function presentReading(reading: assetsModel.StoredReading): BalanceView {
     balanceLabel: moneyLabel(reading.balanceAgorot),
     monthlyDepositAgorot: reading.monthlyDepositAgorot,
     monthlyDepositLabel: moneyLabel(reading.monthlyDepositAgorot),
+    oneTimeDepositAgorot: reading.oneTimeDepositAgorot ?? null,
+    oneTimeDepositLabel: moneyLabel(reading.oneTimeDepositAgorot ?? null),
     managementFeeRate: reading.managementFeeRate,
     managementFeeLabel: feeLabel(reading.managementFeeRate),
   };
@@ -188,6 +192,7 @@ export function toBalanceInput(input: {
   asOf: string;
   balanceAgorot?: number | null;
   monthlyDepositAgorot?: number | null;
+  oneTimeDepositAgorot?: number | null;
   managementFeeRate?: number | null;
 }): BalanceInput {
   const next: BalanceInput = { asOf: input.asOf };
@@ -196,6 +201,9 @@ export function toBalanceInput(input: {
   }
   if (input.monthlyDepositAgorot !== undefined) {
     next.monthlyDepositAgorot = input.monthlyDepositAgorot;
+  }
+  if (input.oneTimeDepositAgorot !== undefined) {
+    next.oneTimeDepositAgorot = input.oneTimeDepositAgorot;
   }
   if (input.managementFeeRate !== undefined) {
     next.managementFeeRate = input.managementFeeRate === null ? null : feeToDb(input.managementFeeRate);

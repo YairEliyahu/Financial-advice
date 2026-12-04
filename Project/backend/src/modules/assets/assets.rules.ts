@@ -8,6 +8,7 @@ export interface BalanceReading {
   asOf: string;
   balanceAgorot: number | null;
   monthlyDepositAgorot: number | null;
+  oneTimeDepositAgorot?: number | null;
   managementFeeRate: string | null;
 }
 
@@ -15,6 +16,7 @@ export interface BalanceInput {
   asOf: string;
   balanceAgorot?: number | null;
   monthlyDepositAgorot?: number | null;
+  oneTimeDepositAgorot?: number | null;
   managementFeeRate?: string | null;
 }
 
@@ -123,11 +125,14 @@ export function appendReading(
   const balanceAgorot = input.balanceAgorot !== undefined ? input.balanceAgorot : (prior?.balanceAgorot ?? null);
   const monthlyDepositAgorot =
     input.monthlyDepositAgorot !== undefined ? input.monthlyDepositAgorot : (prior?.monthlyDepositAgorot ?? null);
+  const oneTimeDepositAgorot =
+    input.oneTimeDepositAgorot !== undefined ? input.oneTimeDepositAgorot : (prior?.oneTimeDepositAgorot ?? null);
   const managementFeeRate =
     input.managementFeeRate !== undefined ? input.managementFeeRate : (prior?.managementFeeRate ?? null);
   const provided =
     input.balanceAgorot !== undefined ||
     input.monthlyDepositAgorot !== undefined ||
+    input.oneTimeDepositAgorot !== undefined ||
     input.managementFeeRate !== undefined;
   if (!provided) {
     throw new DomainError('AMOUNT_REQUIRED');
@@ -135,7 +140,7 @@ export function appendReading(
   if (!options.amountOptional && balanceAgorot == null) {
     throw new DomainError('AMOUNT_REQUIRED');
   }
-  const added: BalanceReading = { asOf: input.asOf, balanceAgorot, monthlyDepositAgorot, managementFeeRate };
+  const added: BalanceReading = { asOf: input.asOf, balanceAgorot, monthlyDepositAgorot, oneTimeDepositAgorot, managementFeeRate };
   return { readings: [...readings, added], added };
 }
 

@@ -124,6 +124,7 @@ export interface ClientListFilter {
   productId?: string;
   sort?: 'name' | 'age' | 'joined';
   archived?: boolean;
+  quietMonths?: 3 | 6;
   page?: number;
   pageSize?: number;
   limit?: number;
@@ -183,6 +184,12 @@ function listWhere(filter: ClientListFilter, includeManufacturer: boolean): { wh
            AND asset.closed_on IS NULL
            AND COALESCE(inst.merged_into_manufacturer_id, inst.id) = $${params.length}
        )`,
+    );
+  }
+  if (filter.quietMonths === 3 || filter.quietMonths === 6) {
+    params.push(filter.quietMonths);
+    where.push(
+      `(c.last_contact_on IS NULL OR c.last_contact_on < (CURRENT_DATE - make_interval(months => $${params.length}::int)))`,
     );
   }
   if (filter.productId) {
@@ -550,6 +557,46 @@ export async function setReview(
   ]);
 }
 
+export async function listClientActivity(
+  db: Db,
+  clientId: string,
+): Promise<Array<{ happenedAt: string; labelHe: string }>> {
+  const rows = await queryRows<{ happened_at: Date; label_he: string }>(
+    db,
+    `SELECT happened_at, label_he
+     FROM (
+       SELECT COALESCE(d.absorbed_on, d.deal_date)::timestamptz AS happened_at,
+              CASE WHEN d.deal_status = 'ABSORBED' THEN 'עסקה נקלטה' ELSE 'עסקה נרשמה' END AS label_he
+       FROM deals d
+       WHERE d.client_id = $1
+       UNION ALL
+       SELECT e.updated_at, 'עסקה צפויה שנקלטה'
+       FROM expected_deals e
+       WHERE e.client_id = $1 AND e.status = 'executed'
+       UNION ALL
+       SELECT t.done_at, 'משימה בוצעה'
+       FROM tasks t
+       WHERE t.client_id = $1 AND t.done_at IS NOT NULL
+       UNION ALL
+       SELECT b.created_at, 'עדכון החזקה'
+       FROM client_asset_balances b
+       JOIN client_assets a ON a.id = b.asset_id
+       WHERE a.client_id = $1
+       UNION ALL
+       SELECT ev.happened_at, ev.label_he
+       FROM client_activity ev
+       WHERE ev.client_id = $1
+     ) events
+     ORDER BY happened_at DESC
+     LIMIT 80`,
+    [clientId],
+  );
+  return rows.map((row) => ({
+    happenedAt: new Date(row.happened_at).toISOString(),
+    labelHe: row.label_he,
+  }));
+}
+
 export async function findByNormalizedName(db: Db, normalizedName: string): Promise<ClientRecord | null> {
   const rows = await queryRows<{ id: string }>(
     db,
@@ -561,6 +608,13 @@ export async function findByNormalizedName(db: Db, normalizedName: string): Prom
 }
 
 export async function archiveClient(db: Db, clientId: string): Promise<ClientRecord | null> {
+  await db.query(
+    `INSERT INTO client_activity (tenant_id, client_id, kind, label_he)
+     SELECT tenant_id, id, 'archived', 'הועבר לארכיון'
+     FROM clients
+     WHERE id = $1 AND archived_at IS NULL AND merged_into_client_id IS NULL`,
+    [clientId],
+  );
   const rows = await queryRows<{ id: string }>(
     db,
     `UPDATE clients
@@ -574,6 +628,13 @@ export async function archiveClient(db: Db, clientId: string): Promise<ClientRec
 }
 
 export async function restoreClient(db: Db, clientId: string): Promise<ClientRecord | null> {
+  await db.query(
+    `INSERT INTO client_activity (tenant_id, client_id, kind, label_he)
+     SELECT tenant_id, id, 'restored', 'שוחזר מהארכיון'
+     FROM clients
+     WHERE id = $1 AND archived_at IS NOT NULL AND merged_into_client_id IS NULL`,
+    [clientId],
+  );
   const rows = await queryRows<{ id: string }>(
     db,
     `UPDATE clients

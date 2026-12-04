@@ -52,6 +52,7 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
       return clientChange(scope);
     case 'archiveClient':
     case 'restoreClient':
+      return [...clientChange(scope), queryRoots.portfolio, queryRoots.dashboardTrailing, ['clientActivity', scope.clientId ?? '']];
     case 'mergeClients':
     case 'importClients':
       return [...clientChange(scope), queryRoots.portfolio];
@@ -62,8 +63,10 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
         scoped(queryRoots.holdings, scope.clientId),
         queryRoots.deals,
         queryRoots.dashboard,
+        queryRoots.dashboardTrailing,
         queryRoots.targets,
         queryRoots.portfolio,
+        ['clientActivity', scope.clientId ?? ''],
       ];
     case 'saveExpected':
     case 'cancelExpected':
@@ -75,8 +78,10 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
         scoped(queryRoots.holdings, scope.clientId),
         scoped(queryRoots.client, scope.clientId),
         queryRoots.dashboard,
+        queryRoots.dashboardTrailing,
         queryRoots.targets,
         queryRoots.portfolio,
+        ['clientActivity', scope.clientId ?? ''],
       ];
     case 'completeTask':
     case 'saveTask':
@@ -85,6 +90,7 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
         scoped(queryRoots.clientTasks, scope.clientId),
         scoped(queryRoots.client, scope.clientId),
         queryRoots.dashboard,
+        ['clientActivity', scope.clientId ?? ''],
       ];
     case 'saveFeedback':
     case 'setFeedbackStatus':

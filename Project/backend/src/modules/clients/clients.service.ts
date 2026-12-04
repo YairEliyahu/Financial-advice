@@ -47,6 +47,7 @@ export interface ClientListQuery {
   productId?: string;
   sort?: 'name' | 'age' | 'joined';
   archived?: boolean;
+  quietMonths?: 3 | 6;
   page?: number;
   pageSize?: number;
   limit?: number;
@@ -186,6 +187,10 @@ function isIdHashViolation(error: unknown): boolean {
 async function patternsFor(db: Parameters<typeof clientsModel.listReviewPatterns>[0]): Promise<ReviewPattern[]> {
   const stored = await clientsModel.listReviewPatterns(db);
   return stored.length > 0 ? stored : defaultReviewPatterns;
+}
+
+export async function clientActivity(tenantId: string, clientId: string) {
+  return withTenantTransaction(tenantId, (db) => clientsModel.listClientActivity(db, clientId));
 }
 
 export async function listClients(tenantId: string, filter: ClientListQuery = {}): Promise<ClientListResult> {

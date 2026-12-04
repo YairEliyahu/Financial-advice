@@ -71,6 +71,10 @@ describe.skipIf(!databaseUrl)('login under forced row level security', () => {
       path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../db/migrations/006_runtime_role.sql'),
       'utf8',
     );
+    const authMigration = await readFile(
+      path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../db/migrations/014_auth_definer.sql'),
+      'utf8',
+    );
     const rolePassword = randomBytes(18).toString('hex');
     const passwordHash = await hashPassword(password);
     const lock = await owner.connect();
@@ -79,6 +83,7 @@ describe.skipIf(!databaseUrl)('login under forced row level security', () => {
       for (let attempt = 0; attempt < 6; attempt += 1) {
         try {
           await lock.query(migration);
+          await lock.query(authMigration);
           break;
         } catch (error) {
           const message = error instanceof Error ? error.message : '';

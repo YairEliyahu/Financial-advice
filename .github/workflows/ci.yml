@@ -10,6 +10,23 @@ jobs:
     defaults:
       run:
         working-directory: Project/backend
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: advisor_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/advisor_test
+      MIGRATION_DATABASE_URL: postgres://postgres:postgres@localhost:5432/advisor_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,8 +35,27 @@ jobs:
           cache: npm
           cache-dependency-path: Project/backend/package-lock.json
       - run: npm ci
+      - run: npm run migrate
       - run: npm test
       - run: npm run check:build
+
+  migrate:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Project/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Project/backend/package-lock.json
+      - run: npm ci
+      - run: npm run migrate
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
 
   frontend:
     runs-on: ubuntu-latest

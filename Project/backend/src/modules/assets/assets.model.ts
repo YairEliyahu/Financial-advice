@@ -46,6 +46,7 @@ interface BalanceSqlRow {
   balance_agorot: string | null;
   management_fee_rate: string | null;
   monthly_deposit_agorot: string | null;
+  one_time_deposit_agorot: string | null;
 }
 
 const ASSET_SELECT = `
@@ -98,6 +99,7 @@ function mapReading(row: BalanceSqlRow): StoredReading {
     asOf: asDateString(row.as_of),
     balanceAgorot: agorot(row.balance_agorot),
     monthlyDepositAgorot: agorot(row.monthly_deposit_agorot),
+    oneTimeDepositAgorot: agorot(row.one_time_deposit_agorot),
     managementFeeRate: row.management_fee_rate,
   };
 }
@@ -181,8 +183,8 @@ export async function insertReading(
 ): Promise<void> {
   await db.query(
     `INSERT INTO client_asset_balances (
-       tenant_id, asset_id, as_of, balance_agorot, management_fee_rate, monthly_deposit_agorot
-     ) VALUES ($1, $2, $3, $4, $5, $6)`,
+       tenant_id, asset_id, as_of, balance_agorot, management_fee_rate, monthly_deposit_agorot, one_time_deposit_agorot
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
     [
       tenantId,
       assetId,
@@ -190,6 +192,7 @@ export async function insertReading(
       reading.balanceAgorot,
       reading.managementFeeRate,
       reading.monthlyDepositAgorot,
+      reading.oneTimeDepositAgorot ?? null,
     ],
   );
 }
@@ -254,7 +257,7 @@ export async function listReadings(db: Db, assetIds: string[]): Promise<StoredRe
   }
   const rows = await queryRows<BalanceSqlRow>(
     db,
-    `SELECT id, asset_id, as_of, balance_agorot::text, management_fee_rate::text, monthly_deposit_agorot::text
+    `SELECT id, asset_id, as_of, balance_agorot::text, management_fee_rate::text, monthly_deposit_agorot::text, one_time_deposit_agorot::text
      FROM client_asset_balances
      WHERE asset_id = ANY($1::uuid[])
      ORDER BY as_of ASC`,

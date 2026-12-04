@@ -10,6 +10,7 @@ import { useAppMutation } from '../../hooks/useAppMutation';
 import { PAGE_SIZE } from '../../lib/endpoints';
 import { labels } from '../../../shared/labels';
 import { DateField } from '../../components/DateField';
+import { DepositKindFields } from '../../components/DepositKindFields';
 import { Drawer } from '../../components/Drawer';
 import { HelpTip } from '../../components/HelpTip';
 import { Shell } from '../../components/Shell';
@@ -395,13 +396,21 @@ function AddExpected({
             </option>
           ))}
         </select>
-        <label htmlFor="expected-deposit">{text.deposit}</label>
-        <select id="expected-deposit" value={depositKind} onChange={(event) => setDepositKind(event.target.value as 'one_time' | 'monthly')}>
-          <option value="one_time">{labels.deposits.typeOneTime}</option>
-          <option value="monthly">{labels.deposits.typeMonthly}</option>
-        </select>
-        <label htmlFor="expected-amount">{text.amount}</label>
-        <input id="expected-amount" inputMode="decimal" value={amount} required onChange={(event) => setAmount(event.target.value)} />
+        <DepositKindFields
+          allowBoth={false}
+          kind={depositKind}
+          onKind={(next) => {
+            if (next === 'both') return;
+            setDepositKind(next);
+          }}
+          oneTime={amount}
+          monthly={amount}
+          onOneTime={setAmount}
+          onMonthly={setAmount}
+          oneTimeId="expected-amount"
+          monthlyId="expected-monthly"
+          required
+        />
         {estimate ? (
           <div className="preview">
             <p>

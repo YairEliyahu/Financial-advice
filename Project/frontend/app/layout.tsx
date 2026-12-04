@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Heebo } from 'next/font/google';
+import localFont from 'next/font/local';
 import type { ReactNode } from 'react';
 import { productName, productTagline } from '../../shared/labels';
 import { QueryProvider } from '../components/QueryProvider';
@@ -7,9 +7,17 @@ import { serverApi } from '../lib/serverApi';
 import type { SessionUser } from '../lib/types';
 import './globals.css';
 
-const heebo = Heebo({
-  subsets: ['hebrew', 'latin'],
-  weight: ['400', '500', '600', '700'],
+const heebo = localFont({
+  src: [
+    { path: '../fonts/heebo-hebrew-400.woff2', weight: '400', style: 'normal' },
+    { path: '../fonts/heebo-latin-400.woff2', weight: '400', style: 'normal' },
+    { path: '../fonts/heebo-hebrew-500.woff2', weight: '500', style: 'normal' },
+    { path: '../fonts/heebo-latin-500.woff2', weight: '500', style: 'normal' },
+    { path: '../fonts/heebo-hebrew-600.woff2', weight: '600', style: 'normal' },
+    { path: '../fonts/heebo-latin-600.woff2', weight: '600', style: 'normal' },
+    { path: '../fonts/heebo-hebrew-700.woff2', weight: '700', style: 'normal' },
+    { path: '../fonts/heebo-latin-700.woff2', weight: '700', style: 'normal' },
+  ],
   display: 'swap',
   preload: true,
   adjustFontFallback: false,

@@ -10,7 +10,8 @@ describe('query keys', () => {
     expect(queryKeys.deals({ page: 2 })).toEqual(['deals', { page: 2 }]);
     expect(queryKeys.expectedDeals({ status: 'expected' })).toEqual(['expectedDeals', { status: 'expected' }]);
     expect(queryKeys.targets('2026-12')).toEqual(['targets', '2026-12']);
-    expect(queryKeys.dashboard({ range: 'month' })).toEqual(['dashboard', { range: 'month' }]);
+    expect(queryKeys.dashboard({ range: 'month' })).toEqual(['dashboard', 'trailing', { range: 'month' }]);
+    expect(queryRoots.dashboardTrailing).toEqual(['dashboard', 'trailing']);
     expect(queryKeys.tasks({ due: 'today' })).toEqual(['tasks', { due: 'today' }]);
     expect(queryKeys.feedback({ page: 1 })).toEqual(['feedback', { page: 1 }]);
     expect(queryKeys.settings('products')).toEqual(['settings', 'products']);
@@ -38,7 +39,18 @@ describe('invalidation map', () => {
       ['dashboard'],
       ['birthdays'],
     ]);
-    for (const name of ['archiveClient', 'restoreClient', 'mergeClients', 'importClients'] as const) {
+    for (const name of ['archiveClient', 'restoreClient'] as const) {
+      expect(invalidationKeys(name, { clientId: 'c1' })).toEqual([
+        ['clients'],
+        ['client', 'c1'],
+        ['dashboard'],
+        ['birthdays'],
+        ['portfolio'],
+        ['dashboard', 'trailing'],
+        ['clientActivity', 'c1'],
+      ]);
+    }
+    for (const name of ['mergeClients', 'importClients'] as const) {
       expect(invalidationKeys(name, { clientId: 'c1' })).toEqual([
         ['clients'],
         ['client', 'c1'],
@@ -56,8 +68,10 @@ describe('invalidation map', () => {
       ['holdings', 'c1'],
       ['deals'],
       ['dashboard'],
+      ['dashboard', 'trailing'],
       ['targets'],
       ['portfolio'],
+      ['clientActivity', 'c1'],
     ]);
     expect(invalidationKeys('saveDeal', { clientId: 'c1' })).toEqual(invalidationKeys('saveHolding', { clientId: 'c1' }));
   });
@@ -69,8 +83,10 @@ describe('invalidation map', () => {
       ['holdings', 'c1'],
       ['client', 'c1'],
       ['dashboard'],
+      ['dashboard', 'trailing'],
       ['targets'],
       ['portfolio'],
+      ['clientActivity', 'c1'],
     ]);
   });
 

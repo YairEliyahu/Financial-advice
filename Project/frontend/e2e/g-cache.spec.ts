@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { runDatabaseScript } from './db';
 import { assertNoLegacyProductName } from './textGuard';
 
-const api = 'http://127.0.0.1:4100';
+const api = '';
 
 test.afterEach(async ({ page }) => {
   await assertNoLegacyProductName(page);

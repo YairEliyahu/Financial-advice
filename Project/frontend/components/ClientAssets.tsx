@@ -6,6 +6,7 @@ import { useHoldings, useInstitutions, useProducts } from '../hooks/useAppData';
 import { useAppMutation } from '../hooks/useAppMutation';
 import { labels } from '../../shared/labels';
 import { DateField } from './DateField';
+import { DepositKindFields, type DepositChoice } from './DepositKindFields';
 import { HelpTip } from './HelpTip';
 import { api, ApiError } from '../lib/api';
 import { formatDate, jerusalemToday, shekelsToAgorot } from '../lib/format';
@@ -46,13 +47,15 @@ function percentToRate(value: string): number | null {
   return scaled / 1_000_000;
 }
 
-function amountFields(balance: string, deposit: string, fee: string) {
+function amountFields(balance: string, kind: DepositChoice, oneTime: string, monthly: string, fee: string) {
   const balanceAgorot = shekelsToAgorot(balance);
-  const monthlyDepositAgorot = shekelsToAgorot(deposit);
+  const monthlyDepositAgorot = kind === 'one_time' ? null : shekelsToAgorot(monthly);
+  const oneTimeDepositAgorot = kind === 'monthly' ? null : shekelsToAgorot(oneTime);
   const managementFeeRate = percentToRate(fee);
   return {
     ...(balanceAgorot != null ? { balanceAgorot } : {}),
     ...(monthlyDepositAgorot != null ? { monthlyDepositAgorot } : {}),
+    ...(oneTimeDepositAgorot != null ? { oneTimeDepositAgorot } : {}),
     ...(managementFeeRate != null ? { managementFeeRate } : {}),
   };
 }
@@ -122,20 +125,92 @@ export function ClientAssets({ clientId }: { clientId: string }) {
         />
       ) : null}
       {payload && payload.assets.length === 0 ? <p className="empty">{text.empty}</p> : null}
-      <div className="asset-grid">
-        {payload?.assets.map((asset) => (
-          <AssetCard
-            key={asset.id}
-            asset={asset}
-            products={products.filter((product) => product.active || product.id === asset.productId)}
-            variants={variants}
-            institutions={institutions}
-            save={(task) => saveHolding.mutateAsync(task)}
-          />
-        ))}
-      </div>
+      <HoldingGroups
+        assets={payload?.assets ?? []}
+        products={products}
+        variants={variants}
+        institutions={institutions}
+        save={(clientTask) => saveHolding.mutateAsync(clientTask)}
+      />
     </section>
   );
+}
+
+function HoldingGroups({
+  assets,
+  products,
+  variants,
+  institutions,
+  save,
+}: {
+  assets: ClientAsset[];
+  products: CatalogProduct[];
+  variants: CatalogVariant[];
+  institutions: CatalogInstitution[];
+  save: (task: () => Promise<void>) => Promise<unknown>;
+}) {
+  const total = assets.reduce((sum, asset) => sum + (asset.current?.balanceAgorot ?? 0), 0);
+  const companies = new Map<string, ClientAsset[]>();
+  for (const asset of assets) {
+    const rows = companies.get(asset.institutionName) ?? [];
+    rows.push(asset);
+    companies.set(asset.institutionName, rows);
+  }
+  return (
+    <div className="holding-groups">
+      {[...companies.entries()].map(([company, rows]) => {
+        const companyTotal = rows.reduce((sum, asset) => sum + (asset.current?.balanceAgorot ?? 0), 0);
+        const productsInCompany = new Map<string, ClientAsset[]>();
+        for (const asset of rows) {
+          const group = productsInCompany.get(asset.productName) ?? [];
+          group.push(asset);
+          productsInCompany.set(asset.productName, group);
+        }
+        return (
+          <section key={company} className="holding-company">
+            <h4>
+              {company}
+              <span className="meta">
+                {' '}
+                {formatAgorotLabel(companyTotal)} · {shareLabel(companyTotal, total)}
+              </span>
+            </h4>
+            {[...productsInCompany.entries()].map(([productName, productRows]) => {
+              const productTotal = productRows.reduce((sum, asset) => sum + (asset.current?.balanceAgorot ?? 0), 0);
+              return (
+                <div key={productName}>
+                  <p className="asset-meta">
+                    {productName} · {formatAgorotLabel(productTotal)} · {shareLabel(productTotal, total)}
+                  </p>
+                  <div className="asset-grid">
+                    {productRows.map((asset) => (
+                      <AssetCard
+                        key={asset.id}
+                        asset={asset}
+                        products={products.filter((product) => product.active || product.id === asset.productId)}
+                        variants={variants}
+                        institutions={institutions}
+                        save={save}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function formatAgorotLabel(agorot: number): string {
+  return new Intl.NumberFormat('he-IL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(agorot / 100);
+}
+
+function shareLabel(part: number, total: number): string {
+  if (total <= 0) return '0%';
+  return `${new Intl.NumberFormat('he-IL', { maximumFractionDigits: 1 }).format((part / total) * 100)}%`;
 }
 
 function AssetCard({
@@ -188,6 +263,7 @@ function AssetCard({
         {asset.managedLabel}
         {asset.current ? ` · ${text.lastUpdate} ${formatDate(asset.current.asOf)}` : ''}
         {asset.current?.monthlyDepositLabel ? ` · ${text.monthlyDeposit} ${asset.current.monthlyDepositLabel}` : ''}
+        {asset.current?.oneTimeDepositLabel ? ` · ${text.oneTimeDeposit} ${asset.current.oneTimeDepositLabel}` : ''}
         {asset.current?.managementFeeLabel ? ` · ${text.fee} ${asset.current.managementFeeLabel}` : ''}
       </p>
       <p className="asset-meta">
@@ -268,6 +344,7 @@ function HistoryRow({ point }: { point: AssetBalance }) {
       <span>
         {point.balanceLabel ?? text.noAmount}
         {point.monthlyDepositLabel ? ` · ${point.monthlyDepositLabel}` : ''}
+        {point.oneTimeDepositLabel ? ` · ${point.oneTimeDepositLabel}` : ''}
       </span>
     </li>
   );
@@ -303,6 +380,8 @@ function AssetForm({
   const [status, setStatus] = useState<'active' | 'transferred'>(asset?.status === 'transferred' ? 'transferred' : 'active');
   const [asOf, setAsOf] = useState(asset?.openedOn ?? jerusalemToday());
   const [balance, setBalance] = useState('');
+  const [depositKind, setDepositKind] = useState<DepositChoice>('both');
+  const [oneTime, setOneTime] = useState('');
   const [deposit, setDeposit] = useState('');
   const [fee, setFee] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -326,7 +405,7 @@ function AssetForm({
         });
         return;
       }
-      const amounts = amountFields(balance, deposit, fee);
+      const amounts = amountFields(balance, depositKind, oneTime, deposit, fee);
       if (!risks && !('balanceAgorot' in amounts)) {
         throw new Error('צריך להזין יתרה. במוצר סיכונים אפשר בלי סכום.');
       }
@@ -421,8 +500,16 @@ function AssetForm({
           <DateField id="asset-asof" max={jerusalemToday()} value={asOf} onChange={setAsOf} />
           <label htmlFor="asset-balance">{text.balance}</label>
           <input id="asset-balance" inputMode="decimal" value={balance} onChange={(event) => setBalance(event.target.value)} />
-          <label htmlFor="asset-deposit">{text.monthlyDeposit}</label>
-          <input id="asset-deposit" inputMode="decimal" value={deposit} onChange={(event) => setDeposit(event.target.value)} />
+          <DepositKindFields
+            kind={depositKind}
+            onKind={setDepositKind}
+            oneTime={oneTime}
+            monthly={deposit}
+            onOneTime={setOneTime}
+            onMonthly={setDeposit}
+            oneTimeId="asset-one-time"
+            monthlyId="asset-deposit"
+          />
           <label htmlFor="asset-fee">{text.fee}</label>
           <input id="asset-fee" inputMode="decimal" value={fee} onChange={(event) => setFee(event.target.value)} />
         </>
@@ -451,6 +538,8 @@ function BalanceForm({
 }) {
   const [asOf, setAsOf] = useState(jerusalemToday());
   const [balance, setBalance] = useState('');
+  const [depositKind, setDepositKind] = useState<DepositChoice>('both');
+  const [oneTime, setOneTime] = useState('');
   const [deposit, setDeposit] = useState('');
   const [fee, setFee] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -460,9 +549,9 @@ function BalanceForm({
     event.preventDefault();
     setError(null);
     try {
-      const amounts = amountFields(balance, deposit, fee);
+      const amounts = amountFields(balance, depositKind, oneTime, deposit, fee);
       if (Object.keys(amounts).length === 0) {
-        throw new Error(amountOptional ? 'צריך תאריך ולפחות שדה אחד לעדכון' : 'צריך להזין יתרה, הפקדה חודשית או דמי ניהול');
+        throw new Error(amountOptional ? 'צריך תאריך ולפחות שדה אחד לעדכון' : 'צריך להזין יתרה, הפקדה או דמי ניהול');
       }
       await onSubmit({ asOf, ...amounts });
     } catch (caught) {
@@ -477,8 +566,16 @@ function BalanceForm({
       <DateField id={`${fieldId}-date`} max={jerusalemToday()} value={asOf} required onChange={setAsOf} />
       <label htmlFor={`${fieldId}-amount`}>{text.balance}</label>
       <input id={`${fieldId}-amount`} inputMode="decimal" value={balance} onChange={(event) => setBalance(event.target.value)} />
-      <label htmlFor={`${fieldId}-deposit`}>{text.monthlyDeposit}</label>
-      <input id={`${fieldId}-deposit`} inputMode="decimal" value={deposit} onChange={(event) => setDeposit(event.target.value)} />
+      <DepositKindFields
+        kind={depositKind}
+        onKind={setDepositKind}
+        oneTime={oneTime}
+        monthly={deposit}
+        onOneTime={setOneTime}
+        onMonthly={setDeposit}
+        oneTimeId={`${fieldId}-one-time`}
+        monthlyId={`${fieldId}-deposit`}
+      />
       <label htmlFor={`${fieldId}-fee`}>{text.fee}</label>
       <input id={`${fieldId}-fee`} inputMode="decimal" value={fee} onChange={(event) => setFee(event.target.value)} />
       {error ? <p className="error">{error}</p> : null}

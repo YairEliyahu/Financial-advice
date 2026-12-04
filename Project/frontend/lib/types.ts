@@ -38,6 +38,8 @@ export interface AssetBalance {
   balanceLabel: string | null;
   monthlyDepositAgorot: number | null;
   monthlyDepositLabel: string | null;
+  oneTimeDepositAgorot: number | null;
+  oneTimeDepositLabel: string | null;
   managementFeeRate: string | null;
   managementFeeLabel: string | null;
 }
@@ -220,13 +222,16 @@ export interface TargetPeriod {
 export type DashboardRange = 'month' | 'quarter' | 'year';
 
 export interface DashboardCard {
-  id: 'aum' | 'clients' | 'raisesMonth' | 'raisesYear' | 'netRaise' | 'scopeIncome' | 'annualForecast' | 'tasksToday' | 'monthlyTargets';
+  id: 'baseSalary' | 'aum' | 'clients' | 'raisesMonth' | 'raisesYear' | 'netRaise' | 'scopeIncome' | 'annualForecast' | 'tasksToday' | 'monthlyTargets';
   label: string;
   value: number;
   unit: 'money' | 'count';
   href: string;
   explanation: string;
   note: string | null;
+  annualValue?: number | null;
+  deltaValue?: number | null;
+  missingRuleCount?: number;
 }
 
 export interface Dashboard {

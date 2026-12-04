@@ -15,6 +15,7 @@ export const createAssetSchema = z.object({
   asOf: isoDate.optional(),
   balanceAgorot: agorot.nullable().optional(),
   monthlyDepositAgorot: agorot.nullable().optional(),
+  oneTimeDepositAgorot: agorot.nullable().optional(),
   managementFeeRate: feeRate.nullable().optional(),
 });
 
@@ -35,12 +36,14 @@ export const balanceSchema = z
     asOf: isoDate,
     balanceAgorot: agorot.nullable().optional(),
     monthlyDepositAgorot: agorot.nullable().optional(),
+    oneTimeDepositAgorot: agorot.nullable().optional(),
     managementFeeRate: feeRate.nullable().optional(),
   })
   .refine(
     (value) =>
       value.balanceAgorot !== undefined ||
       value.monthlyDepositAgorot !== undefined ||
+      value.oneTimeDepositAgorot !== undefined ||
       value.managementFeeRate !== undefined,
     { message: 'empty' },
   );
@@ -53,7 +56,7 @@ export function assetInputError(error: z.ZodError, fallback: string): string {
   const negative = error.issues.some(
     (issue) =>
       issue.code === 'too_small' &&
-      issue.path.some((part) => part === 'balanceAgorot' || part === 'monthlyDepositAgorot'),
+      issue.path.some((part) => part === 'balanceAgorot' || part === 'monthlyDepositAgorot' || part === 'oneTimeDepositAgorot'),
   );
   if (negative) {
     return 'סכום לא יכול להיות שלילי';

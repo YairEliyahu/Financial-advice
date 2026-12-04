@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { labels, productName } from '../../../shared/labels';
 import { ClientAssets } from '../../components/ClientAssets';
+import { ClientTimeline } from '../../components/ClientTimeline';
 import { ClientTasks } from '../../components/ClientTasks';
 import { DateField } from '../../components/DateField';
 import { Drawer } from '../../components/Drawer';
@@ -39,6 +40,7 @@ function ClientsBody() {
   const [manufacturerId, setManufacturerId] = useState('');
   const [productId, setProductId] = useState('');
   const [archived, setArchived] = useState(false);
+  const [quietMonths, setQuietMonths] = useState<3 | 6 | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Client | null>(null);
   const [page, setPage] = useState(1);
   const list = useClientsList({
@@ -50,6 +52,7 @@ function ClientsBody() {
     productId,
     sort,
     archived,
+    ...(quietMonths ? { quietMonths } : {}),
     page,
     pageSize: PAGE_SIZE,
   });
@@ -90,7 +93,7 @@ function ClientsBody() {
 
   useEffect(() => {
     setPage(1);
-  }, [query, needsReview, sourceId, statusId, sort, manufacturerId, productId, archived]);
+  }, [query, needsReview, sourceId, statusId, sort, manufacturerId, productId, archived, quietMonths]);
 
   useEffect(() => {
     setSelected((current) => current.filter((id) => clients.some((client) => client.id === id)));
@@ -310,6 +313,22 @@ function ClientsBody() {
           onClick={() => setNeedsReview((value) => !value)}
         >
           {text.needsReview}
+        </button>
+        <button
+          className={quietMonths === 3 ? 'btn btn-primary' : 'btn btn-ghost'}
+          type="button"
+          aria-pressed={quietMonths === 3}
+          onClick={() => setQuietMonths((value) => (value === 3 ? null : 3))}
+        >
+          {text.quiet3}
+        </button>
+        <button
+          className={quietMonths === 6 ? 'btn btn-primary' : 'btn btn-ghost'}
+          type="button"
+          aria-pressed={quietMonths === 6}
+          onClick={() => setQuietMonths((value) => (value === 6 ? null : 6))}
+        >
+          {text.quiet6}
         </button>
         {archived ? null : (
           <button className="btn btn-secondary" type="button" disabled={picked.length !== 2} onClick={() => setMerging(true)}>
@@ -653,6 +672,7 @@ function EditClient({
   return (
     <Drawer title="כרטיס לקוח" wide onClose={onClose}>
       <ClientAssets clientId={client.id} />
+      <ClientTimeline clientId={client.id} />
       <ClientTasks
         clientId={client.id}
         onContacts={(lastContactOn, nextContactOn) => {

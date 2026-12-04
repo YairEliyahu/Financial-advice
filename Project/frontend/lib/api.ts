@@ -7,10 +7,13 @@ export class ApiError extends Error {
   }
 }
 
-const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? '').trim().replace(/\/$/, '');
+function apiOrigin(): string {
+  if (typeof window !== 'undefined') return '';
+  return (process.env.NEXT_PUBLIC_API_URL ?? '').trim().replace(/\/$/, '');
+}
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await fetch(`${apiOrigin()}${path}`, {
     ...init,
     credentials: 'include',
     headers: {
@@ -31,7 +34,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export async function apiForm<T>(path: string, body: FormData): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await fetch(`${apiOrigin()}${path}`, {
     method: 'POST',
     body,
     credentials: 'include',
@@ -47,7 +50,7 @@ export async function apiForm<T>(path: string, body: FormData): Promise<T> {
 }
 
 export async function downloadFile(path: string, filename: string): Promise<void> {
-  const response = await fetch(`${API_URL}${path}`, { credentials: 'include' });
+  const response = await fetch(`${apiOrigin()}${path}`, { credentials: 'include' });
   if (response.status === 401 && typeof window !== 'undefined' && window.location.pathname !== '/') {
     window.location.href = '/';
   }

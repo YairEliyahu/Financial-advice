@@ -18,6 +18,7 @@ export interface ClientListFilter {
   productId?: string;
   sort?: 'name' | 'age' | 'joined';
   archived?: boolean;
+  quietMonths?: 3 | 6;
   page?: number;
   pageSize?: number;
   scope?: string;
@@ -65,6 +66,7 @@ export function fetchClientPage(filter: ClientListFilter = {}): Promise<ClientLi
       productId: filter.productId,
       sort: filter.sort,
       archived: filter.archived ? 'true' : undefined,
+      quietMonths: filter.quietMonths,
       page: filter.page ?? 1,
       pageSize: filter.pageSize ?? PAGE_SIZE,
     })}`,

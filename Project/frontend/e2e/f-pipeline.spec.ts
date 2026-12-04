@@ -67,7 +67,7 @@ test('expected deal shows the estimate, is absorbed into the portfolio, and targ
   await fillDate(form.locator('#expected-date').locator('xpath=ancestor::*[contains(@class,"date-field")]'), today);
   await form.locator('#expected-company').selectOption({ label: 'הכשרה' });
   await form.locator('#expected-product').selectOption({ label: 'חיסכון' });
-  await form.locator('#expected-deposit').selectOption({ label: 'הפקדה חד-פעמית' });
+  await form.getByRole('button', { name: 'הפקדה חד-פעמית (כולל ניוד)' }).click();
   await form.locator('#expected-amount').fill('1000000');
   await expect(form.getByText('3,050.85').first()).toBeVisible();
   await expectClean(page, onPhone);

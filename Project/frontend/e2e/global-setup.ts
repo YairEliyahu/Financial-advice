@@ -32,8 +32,11 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   const browser = await chromium.launch();
   const page = await browser.newPage();
   page.on('request', (request) => {
-    if (request.url().includes('/api/') && !request.url().startsWith('http://127.0.0.1:4100/')) {
-      throw new Error(`Refusing an API call outside the e2e server: ${request.url()}`);
+    const url = request.url();
+    const firstParty = url.startsWith(`${baseURL}/api/`);
+    const apiHost = url.startsWith('http://127.0.0.1:4100/');
+    if (url.includes('/api/') && !firstParty && !apiHost) {
+      throw new Error(`Refusing an API call outside the e2e server: ${url}`);
     }
   });
   await page.goto(baseURL);

@@ -39,14 +39,19 @@ function mapUser(row: UserRow): UserRecord {
 
 export async function findUserByPhone(phone: string): Promise<UserRecord | null> {
   return withTransaction(async (db) => {
-    await db.query(`SELECT set_config('app.login_phone', $1, true)`, [phone]);
-    const rows = await queryRows<UserRow>(
+    const rows = await queryRows<{ id: string; tenant_id: string; password_hash: string; active: boolean }>(
       db,
-      `SELECT id, tenant_id, phone, password_hash FROM users WHERE phone = $1`,
+      `SELECT id, tenant_id, password_hash, active FROM app_login_user($1)`,
       [phone],
     );
     const row = rows[0];
-    return row ? mapUser(row) : null;
+    if (!row || !row.active) return null;
+    return {
+      id: row.id,
+      tenantId: row.tenant_id,
+      phone,
+      passwordHash: row.password_hash,
+    };
   });
 }
 
@@ -66,12 +71,9 @@ export async function insertSession(input: {
 
 export async function findValidSession(sessionId: string): Promise<SessionRecord | null> {
   return withTransaction(async (db) => {
-    await db.query(`SELECT set_config('app.session_id', $1, true)`, [sessionId]);
     const rows = await queryRows<SessionRow>(
       db,
-      `SELECT id, user_id, tenant_id, expires_at
-       FROM sessions
-       WHERE id = $1 AND expires_at > now()`,
+      `SELECT id, user_id, tenant_id, expires_at FROM app_session_lookup($1::uuid)`,
       [sessionId],
     );
     const row = rows[0];

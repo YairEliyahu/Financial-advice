@@ -1,3 +1,4 @@
+import { labels } from '../../../../shared/labels.js';
 import {
   annualForecastExplanation,
   clientCountExplanation,
@@ -13,6 +14,7 @@ import { formatAgorotWords, jsonMoneyToAgorot } from '../commission/money.js';
 import { toNumber } from '../../db/numbers.js';
 import { forecastShekels, loadAnnualForecast } from '../forecast/forecast.js';
 import { recruitmentSummary } from '../targets/targets.service.js';
+import { loadTrailingBook } from './trailingBook.js';
 
 const TENANT = `NULLIF(current_setting('app.tenant_id', true), '')::uuid`;
 
@@ -38,13 +40,16 @@ const RAISE_FILTER = `
 `;
 
 export interface DashboardCard {
-  id: 'aum' | 'clients' | 'raisesMonth' | 'raisesYear' | 'netRaise' | 'scopeIncome' | 'annualForecast' | 'tasksToday' | 'monthlyTargets';
+  id: 'baseSalary' | 'aum' | 'clients' | 'raisesMonth' | 'raisesYear' | 'netRaise' | 'scopeIncome' | 'annualForecast' | 'tasksToday' | 'monthlyTargets';
   label: string;
   value: number;
   unit: 'money' | 'count';
   href: string;
   explanation: string;
   note: string | null;
+  annualValue?: number | null;
+  deltaValue?: number | null;
+  missingRuleCount?: number;
 }
 
 interface CardRow {
@@ -219,8 +224,24 @@ export async function loadCards(
   const tasks = Number(row.tasks_today);
   const yearLabel = String(input.year);
   const recruitment = await recruitmentSummary(db, input.monthStart, input.monthEnd);
+  const trailing = await loadTrailingBook(db, input.monthStart, input.monthEnd);
+  const trailingShekels = trailing.monthlyNetAgorot / 100;
+  const trailingAnnual = trailing.annualNetAgorot / 100;
+  const trailingDelta = (trailing.monthlyNetAgorot - trailing.previousMonthlyNetAgorot) / 100;
 
   return [
+    {
+      id: 'baseSalary',
+      label: labels.baseSalary.card,
+      value: trailingShekels,
+      unit: 'money',
+      href: '/clients',
+      explanation: labels.baseSalary.help,
+      note: trailing.missingRuleCount > 0 ? `${labels.baseSalary.missing} · ${trailing.missingRuleCount}` : null,
+      annualValue: trailingAnnual,
+      deltaValue: trailingDelta,
+      missingRuleCount: trailing.missingRuleCount,
+    },
     {
       id: 'aum',
       label: 'נכסים בניהול',
@@ -276,7 +297,7 @@ export async function loadCards(
       value: scope,
       unit: 'money',
       href: `/deals?month=${monthKey}`,
-      explanation: scopeIncomeExplanation(money(scope), input.monthLabel),
+      explanation: `${scopeIncomeExplanation(money(scope), input.monthLabel)} ${labels.baseSalary.scopeHelp}`,
       note: null,
     },
     {
