@@ -19,6 +19,7 @@ export function installTestDatabaseEnv(): void {
 
   process.env.DATABASE_URL = testUrl;
   process.env.MIGRATION_DATABASE_URL = testUrl;
+  delete process.env.APP_DATABASE_URL;
   for (const key of databaseEnvKeys()) {
     if (key === 'DATABASE_URL' || key === 'MIGRATION_DATABASE_URL') continue;
     process.env[key] = '';

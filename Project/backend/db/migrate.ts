@@ -3,6 +3,7 @@ import pg from 'pg';
 import { applyDatabase } from './apply.js';
 
 async function main(): Promise<void> {
+  // Migrations never read APP_DATABASE_URL. That variable is only the runtime role.
   const connectionString = process.env.MIGRATION_DATABASE_URL?.trim() || process.env.DATABASE_URL?.trim();
   if (!connectionString) {
     throw new Error('MIGRATION_DATABASE_URL or DATABASE_URL is required');

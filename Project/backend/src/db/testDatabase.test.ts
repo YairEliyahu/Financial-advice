@@ -32,11 +32,13 @@ describe('neon host guard', () => {
 
   it('uses only TEST_DATABASE_URL and blanks a Neon DATABASE_URL', () => {
     process.env.DATABASE_URL = neonUrl;
+    process.env.APP_DATABASE_URL = neonUrl;
     process.env.MIGRATION_DATABASE_URL = neonUrl;
     process.env.PGHOST = 'ep-example.eu-central-1.aws.neon.tech';
     process.env.TEST_DATABASE_URL = localUrl;
     installTestDatabaseEnv();
     expect(process.env.DATABASE_URL).toBe(localUrl);
+    expect(process.env.APP_DATABASE_URL).toBeUndefined();
     expect(process.env.MIGRATION_DATABASE_URL).toBe(localUrl);
     expect(process.env.PGHOST).toBe('');
     expect(process.env.DATABASE_URL).not.toContain('neon.tech');

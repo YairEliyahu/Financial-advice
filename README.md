@@ -83,8 +83,8 @@ ALTER ROLE shadow_app WITH LOGIN PASSWORD 'choose-a-long-password';
 ```
 
 3. Copy the Neon connection string. For the API, change the user to `shadow_app` and the password to the one you just set. Leave `sslmode=require`.
-4. In Vercel, set `DATABASE_URL` to the `shadow_app` string and `MIGRATION_DATABASE_URL` to the owner string. Redeploy the API. Run migrations with the owner URL (`MIGRATION_DATABASE_URL=... npm run migrate` in `Project/backend`). Do not put the owner URL in `DATABASE_URL`.
-5. Local development can keep a single owner URL in `DATABASE_URL` until the role exists. `npm run migrate` falls back to `DATABASE_URL` when `MIGRATION_DATABASE_URL` is unset, and prints a warning. After the role exists, point `DATABASE_URL` at `shadow_app`.
+4. In Vercel, leave `DATABASE_URL` as the Neon integration sets it. That value cannot be edited. Set `APP_DATABASE_URL` to the `shadow_app` connection string and `MIGRATION_DATABASE_URL` to the owner string. Redeploy the API. The process log names the variable it used (`APP_DATABASE_URL` or `DATABASE_URL`) and the connected role, and never prints the URL. `GET /api/health/db` returns `{ "role": "shadow_app" }`. It is unauthenticated and limited to 30 requests a minute per address.
+5. Run migrations with the owner URL only (`MIGRATION_DATABASE_URL=... npm run migrate` in `Project/backend`). Migrate does not read `APP_DATABASE_URL`. When `MIGRATION_DATABASE_URL` is unset it still falls back to `DATABASE_URL` and prints a warning. Local development can keep a single owner URL in `DATABASE_URL` until the runtime role exists, then set `APP_DATABASE_URL` to `shadow_app`.
 
 Playwright keeps using `E2E_DATABASE_URL`, a local database whose name contains `e2e` or `test`. That URL is the owner of the test database, not the Neon owner.
 

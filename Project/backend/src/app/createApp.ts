@@ -1,6 +1,8 @@
 import cors from 'cors';
 import express from 'express';
 import { errorMiddleware } from './errorMiddleware.js';
+import { allowHealthDb } from './healthDbLimit.js';
+import { currentDatabaseRole } from '../db/pool.js';
 import { agreementsRouter } from '../modules/agreements/agreements.controller.js';
 import { assetsRouter, clientAssetsRouter } from '../modules/assets/assets.controller.js';
 import { authRouter, requireAuth } from '../modules/auth/auth.controller.js';
@@ -29,6 +31,19 @@ export function createApp() {
 
   app.get('/health', (_req, res) => {
     res.json({ ok: true });
+  });
+
+  app.get('/api/health/db', async (req, res) => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!allowHealthDb(ip)) {
+      res.status(429).json({ error: 'יותר מדי בקשות' });
+      return;
+    }
+    try {
+      res.json({ role: await currentDatabaseRole() });
+    } catch {
+      res.status(503).json({ error: 'מסד הנתונים לא זמין' });
+    }
   });
 
   app.use('/api/auth', authRouter);

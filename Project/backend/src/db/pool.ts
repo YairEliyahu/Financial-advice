@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { isRoleName, runtimeDatabaseSelection } from './runtimeDatabase.js';
 
 const { Pool, types } = pg;
 
@@ -10,10 +11,7 @@ const globalForPool = globalThis as typeof globalThis & {
 };
 
 export function getPool(): pg.Pool {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    throw new Error('DATABASE_URL is required');
-  }
+  const { connectionString } = runtimeDatabaseSelection();
 
   globalForPool.__shadowLedgerPgPool ??= new Pool({
     connectionString,
@@ -23,6 +21,29 @@ export function getPool(): pg.Pool {
   });
 
   return globalForPool.__shadowLedgerPgPool;
+}
+
+export async function currentDatabaseRole(): Promise<string> {
+  const result = await getPool().query<{ role: string }>('SELECT current_user AS role');
+  const role = result.rows[0]?.role;
+  if (!isRoleName(role)) throw new Error('Database role is unavailable');
+  return role;
+}
+
+export async function logRuntimeDatabase(): Promise<void> {
+  let variable: ReturnType<typeof runtimeDatabaseSelection>['variable'];
+  try {
+    variable = runtimeDatabaseSelection().variable;
+  } catch {
+    console.log('Database connection variable: unset');
+    return;
+  }
+  console.log(`Database connection variable: ${variable}`);
+  try {
+    console.log(`Database role: ${await currentDatabaseRole()}`);
+  } catch {
+    console.error('Database role lookup failed');
+  }
 }
 
 export async function closePool(): Promise<void> {

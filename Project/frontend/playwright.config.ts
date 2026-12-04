@@ -20,7 +20,15 @@ const testEncryptionKey = 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=';
 function childEnv(port: string, extra: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value === undefined || key === 'PORT' || key === 'DATABASE_URL' || databaseEnvKeys().includes(key)) continue;
+    if (
+      value === undefined ||
+      key === 'PORT' ||
+      key === 'DATABASE_URL' ||
+      key === 'APP_DATABASE_URL' ||
+      databaseEnvKeys().includes(key)
+    ) {
+      continue;
+    }
     env[key] = value;
   }
   return {
