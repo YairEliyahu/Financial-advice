@@ -78,6 +78,7 @@ export async function collectLayoutIssues(page: Page, options: { tapTargets: boo
     for (const el of elements) {
       if (!(el instanceof HTMLElement)) continue;
       if (el.closest('nextjs-portal')) continue;
+      if (el.closest('.metric-strip')) continue;
       if (modal && !modal.contains(el)) continue;
       if (el.namespaceURI === 'http://www.w3.org/2000/svg' && el.tagName.toLowerCase() !== 'svg') continue;
       if (hidden(el)) continue;

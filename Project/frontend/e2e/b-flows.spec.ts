@@ -110,9 +110,9 @@ test('client assets update totals and exclude a closed asset', async ({ page }) 
   await expect(holding(page, 'לא בניהולי')).toContainText('40,000.00');
 
   const openManaged = page.locator('.asset-card', { hasText: '250,000.00' });
-  await tap(openManaged.getByRole('button', { name: 'סגירת נכס' }));
+  await tap(openManaged.getByRole('button', { name: 'ביטול מוצר' }));
   await fillDate(openManaged.locator('form.asset-form .date-field'), '2026-11-01');
-  await tap(openManaged.getByRole('button', { name: 'סגירה' }));
+  await tap(openManaged.getByRole('button', { name: 'אישור ביטול' }));
   await expect(openManaged.getByText('סגור')).toBeVisible();
   await expect(holding(page, 'בניהולי')).toContainText('0.00');
   await expect(holding(page, 'לא בניהולי')).toContainText('40,000.00');
@@ -224,7 +224,7 @@ test('dashboard cards open the filtered lists and an empty month is zero', async
     await expect(page.getByRole('link', { name })).toContainText('0');
   }
   const netCard = page.locator('article.kpi', { has: page.getByRole('link', { name: 'גיוס נטו' }) });
-  await expect(netCard).toContainText('אין משיכות');
+  await expect(netCard).toContainText('אין פדיונות');
 
   const cards: Array<{ name: string; url: RegExp; proof: string }> = [
     { name: 'נכסים בניהול', url: /\/clients$/, proof: 'לקוח בדיקה 1' },

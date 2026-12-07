@@ -1,16 +1,17 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { DateField } from '../../components/DateField';
+import { HelpTip } from '../../components/HelpTip';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { RefetchMark } from '../../components/RefetchMark';
 import { Shell } from '../../components/Shell';
-import { useAgreement, useManufacturers } from '../../hooks/useAppData';
+import { useAgreement, useManufacturers, useVersion, useVersions } from '../../hooks/useAppData';
 import { useAppMutation } from '../../hooks/useAppMutation';
 import { api, ApiError } from '../../lib/api';
-import { formatDate, formatIls, formatRate } from '../../lib/format';
-import type { Agreement, Manufacturer } from '../../lib/types';
-import { productName } from '../../../shared/labels';
+import { formatDate } from '../../lib/format';
+import { percentPoints, showRate } from '../../lib/humanRates';
+import type { Manufacturer } from '../../lib/types';
+import { labels, productName } from '../../../shared/labels';
 
 export default function AgreementPage() {
   return <Shell>{() => <AgreementBody />}</Shell>;
@@ -19,22 +20,34 @@ export default function AgreementPage() {
 function AgreementBody() {
   const agreementQuery = useAgreement();
   const manufacturersQuery = useManufacturers();
+  const versionsQuery = useVersions();
+  const openVersionId =
+    versionsQuery.data?.versions.find((version) => version.validTo == null)?.id ?? versionsQuery.data?.versions[0]?.id ?? null;
+  const versionDetail = useVersion(openVersionId);
   const agreement = agreementQuery.data ?? null;
   const manufacturers = manufacturersQuery.data?.manufacturers ?? [];
   const saveAgreement = useAppMutation('saveAgreement', (input: { path: string; body: object }) =>
-    api(input.path, { method: input.path.endsWith('/versions') ? 'POST' : 'PATCH', body: JSON.stringify(input.body) }),
+    api(input.path, {
+      method: input.path.endsWith('/current') ? 'PUT' : 'PATCH',
+      body: JSON.stringify(input.body),
+    }),
   );
   const addCompany = useAppMutation('saveCompany', (body: object) =>
     api('/api/manufacturers', { method: 'POST', body: JSON.stringify(body) }),
+  );
+  const renameCompany = useAppMutation('saveCompany', (input: { id: string; nameHe: string }) =>
+    api(`/api/manufacturers/${input.id}`, { method: 'PATCH', body: JSON.stringify({ nameHe: input.nameHe }) }),
   );
   const [monthly, setMonthly] = useState('');
   const [annual, setAnnual] = useState('');
   const [nameHe, setNameHe] = useState('');
   const [manufacturerType, setManufacturerType] = useState<'INVESTMENT_HOUSE' | 'INSURANCE'>('INSURANCE');
-  const [validFrom, setValidFrom] = useState('');
   const [vatRate, setVatRate] = useState('');
   const [hqRate, setHqRate] = useState('');
   const [splitRate, setSplitRate] = useState('');
+  const [meetingQuota, setMeetingQuota] = useState('');
+  const [meetingCost, setMeetingCost] = useState('');
+  const [vehicleCredit, setVehicleCredit] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
@@ -46,9 +59,12 @@ function AgreementBody() {
     hydrated.current = key;
     setMonthly(String(agreement.targets.monthlyRecruitmentTarget));
     setAnnual(String(agreement.targets.annualRecruitmentTarget));
-    setVatRate(String(agreement.version.vatRate));
-    setHqRate(String(agreement.version.hqOverheadRate));
-    setSplitRate(String(agreement.version.partnerSplitRate));
+    setVatRate(percentPoints(agreement.version.vatRate));
+    setHqRate(percentPoints(agreement.version.hqOverheadRate));
+    setSplitRate(percentPoints(agreement.version.partnerSplitRate));
+    setMeetingQuota(String(agreement.version.meetingQuota));
+    setMeetingCost(String(agreement.version.meetingCost));
+    setVehicleCredit(String(agreement.version.vehicleCredit));
   }, [agreement]);
 
   async function saveTargets(event: FormEvent) {
@@ -82,27 +98,36 @@ function AgreementBody() {
     }
   }
 
-  async function openVersion(event: FormEvent) {
+  async function saveVersion(event: FormEvent) {
     event.preventDefault();
     setError(null);
     setSaved(null);
     try {
       await saveAgreement.mutateAsync({
-        path: '/api/agreements/versions',
+        path: '/api/agreements/current',
         body: {
-          validFrom,
-          vatRate: Number(vatRate),
-          hqOverheadRate: Number(hqRate),
-          partnerSplitRate: Number(splitRate),
-          meetingQuota: agreement?.version.meetingQuota ?? 10,
-          meetingCost: agreement?.version.meetingCost ?? 0,
-          vehicleCredit: agreement?.version.vehicleCredit ?? 0,
+          vatPercent: Number(vatRate),
+          hqPercent: Number(hqRate),
+          splitPercent: Number(splitRate),
+          meetingQuota: Number(meetingQuota),
+          meetingCost: Number(meetingCost),
+          vehicleCredit: Number(vehicleCredit),
         },
       });
-      setValidFrom('');
-      setSaved('נפתחה גרסת הסכם חדשה. עסקאות שנקלטו נשארו על הצילום הקודם.');
+      setSaved('הגרסה נשמרה. עסקאות שכבר נקלטו נשארו על הצילום הקודם.');
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'פתיחת הגרסה נכשלה');
+      setError(caught instanceof ApiError ? caught.message : 'שמירת הגרסה נכשלה');
+    }
+  }
+
+  async function renameManufacturer(manufacturer: Manufacturer, nextName: string) {
+    setError(null);
+    setSaved(null);
+    try {
+      await renameCompany.mutateAsync({ id: manufacturer.id, nameHe: nextName });
+      setSaved('שם היצרן עודכן');
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'עדכון היצרן נכשל');
     }
   }
 
@@ -131,45 +156,53 @@ function AgreementBody() {
       {saved ? <p className="chip ok">{saved}</p> : null}
       {error ? <p className="error">{error}</p> : null}
       <section className="analysis-grid">
-        <article className="panel rise">
+        <form className="panel rise stack-gap" onSubmit={saveVersion}>
           <h2>גרסה פעילה</h2>
-          <div className="split">
+          <p className="muted">שמירה היום מעדכנת את הגרסה הפתוחה. שמירה ביום אחר סוגרת את הגרסה אתמול ופותחת גרסה מהיום. עסקאות שכבר נקלטו נשארות על הצילום שלהן.</p>
+          <div className="form-grid two">
             <div>
-              <span>מע״מ</span>
-              <strong>{formatRate(agreement.version.vatRate)}</strong>
+              <label htmlFor="vat">מע״מ <HelpTip text={labels.vatHelp} /></label>
+              <input id="vat" inputMode="decimal" value={vatRate} onChange={(event) => setVatRate(event.target.value)} />
+              <span className="muted">%</span>
             </div>
             <div>
-              <span>הוצאות מטה</span>
-              <strong>{formatRate(agreement.version.hqOverheadRate)}</strong>
+              <label htmlFor="hq">הוצאות מטה <HelpTip text={labels.hqHelp} /></label>
+              <input id="hq" inputMode="decimal" value={hqRate} onChange={(event) => setHqRate(event.target.value)} />
+              <span className="muted">%</span>
             </div>
             <div>
-              <span>חלק היועץ</span>
-              <strong>{formatRate(agreement.version.partnerSplitRate)}</strong>
+              <label htmlFor="split">חלק היועץ <HelpTip text={labels.splitHelp} /></label>
+              <input id="split" inputMode="decimal" value={splitRate} onChange={(event) => setSplitRate(event.target.value)} />
+              <span className="muted">%</span>
             </div>
             <div>
-              <span>מכסת פגישות</span>
-              <strong>{agreement.version.meetingQuota}</strong>
+              <label htmlFor="quota">מכסת פגישות</label>
+              <input id="quota" inputMode="numeric" value={meetingQuota} onChange={(event) => setMeetingQuota(event.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="meeting-cost">עלות פגישה</label>
+              <input id="meeting-cost" inputMode="decimal" value={meetingCost} onChange={(event) => setMeetingCost(event.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="vehicle">זיכוי רכב</label>
+              <input id="vehicle" inputMode="decimal" value={vehicleCredit} onChange={(event) => setVehicleCredit(event.target.value)} />
             </div>
           </div>
-          <p className="muted">עלות פגישה שמורה בגרסה: {formatIls(agreement.version.meetingCost)}</p>
-        </article>
+          <button className="btn btn-primary" type="submit">שמירת גרסה</button>
+          <RateReadout rates={Array.isArray(versionDetail.data?.rates) ? (versionDetail.data.rates as PercentRate[]) : []} />
+        </form>
         <form className="panel rise" onSubmit={saveTargets}>
           <h2>יעדי גיוס</h2>
           <label htmlFor="monthly">יעד חודשי</label>
           <input id="monthly" inputMode="decimal" value={monthly} onChange={(event) => setMonthly(event.target.value)} />
           <label htmlFor="annual">יעד שנתי</label>
           <input id="annual" inputMode="decimal" value={annual} onChange={(event) => setAnnual(event.target.value)} />
-          <button className="btn btn-primary" type="submit">
-            שמירת יעדים
-          </button>
+          <button className="btn btn-primary" type="submit">שמירת יעדים</button>
         </form>
         <section className="panel rise">
           <h2>יצרנים</h2>
           {manufacturers.map((manufacturer) => (
-            <p className="row" key={manufacturer.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem' }}>
-              <span>{manufacturer.nameHe}</span>
-              <span className="muted">{manufacturer.manufacturerTypeLabel}</span>
-            </p>
+            <ManufacturerName key={manufacturer.id} manufacturer={manufacturer} onRename={renameManufacturer} />
           ))}
           <form onSubmit={addManufacturer}>
             <label htmlFor="maker">יצרן חדש</label>
@@ -183,52 +216,76 @@ function AgreementBody() {
               <option value="INSURANCE">חברת ביטוח</option>
               <option value="INVESTMENT_HOUSE">בית השקעות</option>
             </select>
-            <button className="btn btn-primary" type="submit">
-              הוספה לרשימה
-            </button>
+            <button className="btn btn-primary" type="submit">הוספה לרשימה</button>
           </form>
         </section>
       </section>
-      <section className="cards-2 stack-gap">
-        {agreement.rules.map((rule) => (
-          <article className="card rise" key={rule.id}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem' }}>
-              <strong>{rule.productLabel}</strong>
-              {rule.requiresManualAmount ? <span className="manual">הזנה ידנית</span> : null}
-            </div>
-            <p className="meta">
-              {rule.manufacturerName ?? rule.manufacturerTypeLabel}
-              <strong>{rule.summary}</strong>
-            </p>
-          </article>
-        ))}
-      </section>
-      <form className="card rise form-sheet stack-gap" onSubmit={openVersion}>
-        <h2>גרסה חדשה</h2>
-        <p className="muted">תאריך תחילת התוקף סוגר את הגרסה הנוכחית. עסקאות שכבר נקלטו נשארות על הצילום שלהן.</p>
-        <div className="form-grid two">
-          <div>
-            <label htmlFor="validFrom">בתוקף מ-</label>
-            <DateField id="validFrom" value={validFrom} onChange={setValidFrom} required />
-          </div>
-          <div>
-            <label htmlFor="vat">מע״מ</label>
-            <input id="vat" inputMode="decimal" value={vatRate} onChange={(event) => setVatRate(event.target.value)} />
-          </div>
-          <div>
-            <label htmlFor="hq">הוצאות מטה</label>
-            <input id="hq" inputMode="decimal" value={hqRate} onChange={(event) => setHqRate(event.target.value)} />
-          </div>
-          <div>
-            <label htmlFor="split">חלק היועץ</label>
-            <input id="split" inputMode="decimal" value={splitRate} onChange={(event) => setSplitRate(event.target.value)} />
-          </div>
-        </div>
-        <p className="muted">השדות נשמרים כשיעור עשרוני, למשל 0.18. בתצוגה הם מוצגים באחוזים.</p>
-        <button className="btn btn-primary" type="submit">
-          פתיחת גרסה
-        </button>
-      </form>
     </>
+  );
+}
+
+interface PercentRate {
+  id: string;
+  productName: string;
+  variantName: string | null;
+  institutionName: string | null;
+  institutionId: string | null;
+  variantId: string | null;
+  kind: 'scope' | 'ongoing_deposits' | 'trailing';
+  rateType: string;
+  rateValue: string | null;
+}
+
+function RateReadout({ rates }: { rates: PercentRate[] }) {
+  const percents = rates.filter((rate) => rate.rateType === 'percent');
+  const savings = percents.find(
+    (rate) => rate.kind === 'trailing' && rate.productName === 'חיסכון' && rate.institutionId == null && rate.variantId == null,
+  );
+  if (percents.length === 0) return null;
+  return (
+    <div>
+      <h3>תעריפים באחוזים</h3>
+      {savings ? (
+        <p>
+          מנורה · {labels.clawbackScope.savings} · {labels.kind.trailing}: {showRate(savings.rateType, savings.rateValue)}
+        </p>
+      ) : null}
+      <ul>
+        {percents.map((rate) => (
+          <li key={rate.id}>
+            {rate.institutionName ?? 'כללי'} · {rate.productName}
+            {rate.variantName ? ` · ${rate.variantName}` : ''} · {labels.kind[rate.kind]}: {showRate(rate.rateType, rate.rateValue)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ManufacturerName({
+  manufacturer,
+  onRename,
+}: {
+  manufacturer: Manufacturer;
+  onRename: (manufacturer: Manufacturer, nameHe: string) => Promise<void>;
+}) {
+  const [value, setValue] = useState(manufacturer.nameHe);
+  useEffect(() => {
+    setValue(manufacturer.nameHe);
+  }, [manufacturer.nameHe]);
+  return (
+    <form
+      className="row"
+      style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', alignItems: 'center' }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void onRename(manufacturer, value);
+      }}
+    >
+      <label className="sr-only" htmlFor={`maker-${manufacturer.id}`}>שם היצרן</label>
+      <input id={`maker-${manufacturer.id}`} value={value} onChange={(event) => setValue(event.target.value)} />
+      <span className="muted">{manufacturer.manufacturerTypeLabel}</span>
+      <button className="btn btn-secondary" type="submit">שמירת שם</button>
+    </form>
   );
 }

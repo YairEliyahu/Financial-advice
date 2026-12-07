@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarCheck,
+  FileSpreadsheet,
   FileText,
   LayoutDashboard,
   LineChart,
@@ -34,6 +35,7 @@ const links = [
   { href: '/today', label: labels.nav.today },
   { href: '/deals', label: labels.nav.deals },
   { href: '/clients', label: labels.nav.clients },
+  { href: '/import', label: labels.nav.importClients },
   { href: '/portfolio', label: labels.nav.portfolio },
   { href: '/expected', label: labels.nav.expected },
   { href: '/targets', label: labels.nav.targets },
@@ -44,18 +46,19 @@ const links = [
 
 const groups = [
   { title: labels.shell.daily, hrefs: ['/dashboard', '/today', '/deals'] },
-  { title: labels.shell.clients, hrefs: ['/clients', '/portfolio'] },
+  { title: labels.shell.clients, hrefs: ['/clients', '/import', '/portfolio'] },
   { title: labels.shell.growth, hrefs: ['/expected', '/targets', '/forecast'] },
   { title: labels.shell.office, hrefs: ['/agreement', '/settings'] },
 ];
 
-const moreHrefs = new Set(['/portfolio', '/expected', '/targets', '/forecast', '/agreement', '/settings']);
+const moreHrefs = new Set(['/import', '/portfolio', '/expected', '/targets', '/forecast', '/agreement', '/settings']);
 
 const icons = {
   '/dashboard': LayoutDashboard,
   '/today': CalendarCheck,
   '/deals': FileText,
   '/clients': Users,
+  '/import': FileSpreadsheet,
   '/portfolio': PieChart,
   '/expected': ListChecks,
   '/targets': Target,

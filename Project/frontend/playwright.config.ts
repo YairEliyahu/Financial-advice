@@ -104,6 +104,7 @@ export default defineConfig({
         FRONTEND_ORIGIN: frontendOrigin,
         COOKIE_SECURE: 'false',
         COOKIE_SAMESITE: 'lax',
+        APP_DATABASE_URL: e2eDatabaseUrl.replace(/\/\/[^@/]*@/, '//shadow_app@'),
       }),
     },
     {

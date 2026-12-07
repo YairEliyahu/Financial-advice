@@ -5,7 +5,7 @@ import { annualPaymentOnceValue, phoenixMergedValue } from '../../../../shared/l
 import { closePool, getPool } from '../../db/pool.js';
 import { ensureRlsTester } from '../../db/rlsTester.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
-import { queryRows, withTenantTransaction } from '../../db/transaction.js';
+import { queryRows, withTenantTransaction , withOwnerTenantTransaction } from '../../db/transaction.js';
 import { idNumberBlindIndex } from '../clients/idNumber.js';
 import { findManufacturerByName } from '../manufacturers/manufacturers.model.js';
 import { loadAnnualForecast } from '../forecast/forecast.js';
@@ -33,7 +33,7 @@ describe.skipIf(!databaseUrl)('Lior answers on a tenant database', () => {
   afterAll(async () => {
     if (!databaseUrl) return;
     for (const tenant of [tenantId, otherTenant]) {
-      await withTenantTransaction(tenant, async (db) => {
+      await withOwnerTenantTransaction(tenant, async (db) => {
         await db.query(`DELETE FROM manufacturer_aliases WHERE tenant_id = $1`, [tenant]);
         await db.query(`DELETE FROM tasks WHERE tenant_id = $1`, [tenant]);
         await db.query(`DELETE FROM client_asset_balances WHERE tenant_id = $1`, [tenant]);

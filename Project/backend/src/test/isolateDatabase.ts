@@ -16,6 +16,8 @@ if (testDatabaseUrl) {
   const authSql = await readFile(path.join(migrationsDir, '014_auth_definer.sql'), 'utf8');
   const holdingOneTimeSql = await readFile(path.join(migrationsDir, '015_holding_one_time.sql'), 'utf8');
   const activitySql = await readFile(path.join(migrationsDir, '016_client_activity.sql'), 'utf8');
+  const importSql = await readFile(path.join(migrationsDir, '018_client_import.sql'), 'utf8');
+  const revenueSql = await readFile(path.join(migrationsDir, '019_dashboard_revenue.sql'), 'utf8');
   const pool = new pg.Pool({ connectionString: testDatabaseUrl, connectionTimeoutMillis: 2000 });
   try {
     const client = await pool.connect();
@@ -56,6 +58,31 @@ if (testDatabaseUrl) {
         `SELECT to_regclass('public.client_activity') IS NOT NULL AS ok`,
       );
       if (!activity.rows[0]?.ok) await client.query(activitySql);
+      const imported = await client.query<{ ok: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'client_assets' AND column_name = 'policy_number'
+         ) AS ok`,
+      );
+      if (!imported.rows[0]?.ok) await client.query(importSql);
+      const revenue = await client.query<{ ok: boolean }>(
+        `SELECT to_regclass('public.monthly_revenue_targets') IS NOT NULL AS ok`,
+      );
+      if (!revenue.rows[0]?.ok) await client.query(revenueSql);
+      const balanceSource = await client.query<{ ok: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'client_asset_balances' AND column_name = 'source'
+         ) AS ok`,
+      );
+      if (!balanceSource.rows[0]?.ok) await client.query(revenueSql);
+      const quietDays = await client.query<{ ok: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'tenants' AND column_name = 'quiet_contact_days'
+         ) AS ok`,
+      );
+      if (!quietDays.rows[0]?.ok) await client.query(revenueSql);
       await client.query('SELECT pg_advisory_unlock(842010)');
     } catch (error) {
       await client.query('SELECT pg_advisory_unlock(842010)').catch(() => undefined);

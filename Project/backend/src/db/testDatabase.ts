@@ -16,10 +16,19 @@ export function installTestDatabaseEnv(): void {
 
   const testUrl = process.env.TEST_DATABASE_URL?.trim() ?? '';
   if (testUrl) assertNotNeonHost(testUrl, 'TEST_DATABASE_URL');
+  const appUrl = process.env.TEST_APP_DATABASE_URL?.trim() ?? '';
+  if (appUrl) assertNotNeonHost(appUrl, 'TEST_APP_DATABASE_URL');
 
-  process.env.DATABASE_URL = testUrl;
+  // Owner migrates and cleans up. The app pool is the runtime role, matching
+  // APP_DATABASE_URL in production.
   process.env.MIGRATION_DATABASE_URL = testUrl;
-  delete process.env.APP_DATABASE_URL;
+  if (appUrl) {
+    process.env.APP_DATABASE_URL = appUrl;
+    process.env.DATABASE_URL = appUrl;
+  } else {
+    process.env.DATABASE_URL = testUrl;
+    delete process.env.APP_DATABASE_URL;
+  }
   for (const key of databaseEnvKeys()) {
     if (key === 'DATABASE_URL' || key === 'MIGRATION_DATABASE_URL') continue;
     process.env[key] = '';

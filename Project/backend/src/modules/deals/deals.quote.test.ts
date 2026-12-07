@@ -690,7 +690,10 @@ describe('phase 4 deal quotes', () => {
     expect(trailing.explanations.trailingAnnual).toBe(
       'מהסכום 1,180 ₪ הורדנו רק מע״מ 18% ← 1,000 ₪ נטו. בנפרעים אין הוצאות מטה וחלק שותף. לפי ההסכם שבתוקף מ-01/01/2020.',
     );
-    expect(trailing.explanations.trailingMonthly).toBe('הסכום השנתי 1,180 ₪ חלקי 12 ← 98.33 ₪.');
+    expect(trailing.explanations.trailingMonthly).toBe('הסכום השנתי 1,180 ₪ חלקי 12 ← 98.33 ₪ ברוטו, לפני חילוץ מע״מ.');
+    expect(trailing.explanations.trailingNet).toBe(
+      'מהברוטו 98.33 ₪ מחלצים רק מע״מ 18% ← 83.33 ₪ נטו. חלק הסוכנות והוצאות המטה לא יורדים משכר הבסיס.',
+    );
     expect(quote.explanations.remaining).toBe('העמלה שמגיעה לך 10,000 ₪ פחות מה שכבר התקבל 0 ₪ = 10,000 ₪.');
   });
 

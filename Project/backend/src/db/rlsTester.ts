@@ -1,10 +1,11 @@
-import type pg from 'pg';
+import { getOwnerPool } from './transaction.js';
 
 function isConcurrentUpdate(error: unknown): boolean {
   return error instanceof Error && error.message.includes('tuple concurrently updated');
 }
 
-export async function ensureRlsTester(pool: pg.Pool): Promise<void> {
+export async function ensureRlsTester(): Promise<void> {
+  const pool = getOwnerPool();
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const client = await pool.connect();
     try {
@@ -21,6 +22,7 @@ export async function ensureRlsTester(pool: pg.Pool): Promise<void> {
       await client.query(`GRANT USAGE ON SCHEMA public TO shadow_rls_tester`);
       await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO shadow_rls_tester`);
       await client.query(`GRANT shadow_rls_tester TO CURRENT_USER`);
+      await client.query(`GRANT shadow_rls_tester TO shadow_app`);
       await client.query('COMMIT');
       return;
     } catch (error) {

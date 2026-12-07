@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { closePool, getPool } from '../../db/pool.js';
 import { ensureRlsTester } from '../../db/rlsTester.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
-import { queryRows, withTenantTransaction } from '../../db/transaction.js';
+import { queryRows, withTenantTransaction , withOwnerTenantTransaction } from '../../db/transaction.js';
 
 installTestDatabaseEnv();
 
@@ -20,7 +20,7 @@ describe.skipIf(!databaseUrl)('client asset row level security', () => {
 
   afterAll(async () => {
     if (!databaseUrl) return;
-    await withTenantTransaction(tenantA, async (db) => {
+    await withOwnerTenantTransaction(tenantA, async (db) => {
       await db.query(`DELETE FROM client_asset_balances WHERE tenant_id = $1`, [tenantA]);
       await db.query(`DELETE FROM client_assets WHERE tenant_id = $1`, [tenantA]);
       await db.query(`DELETE FROM clients WHERE tenant_id = $1`, [tenantA]);

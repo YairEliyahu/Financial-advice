@@ -9,7 +9,7 @@ import { createApp } from '../../app/createApp.js';
 import { closePool, getPool } from '../../db/pool.js';
 import { ensureRlsTester } from '../../db/rlsTester.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
-import { queryRows, withTenantTransaction } from '../../db/transaction.js';
+import { getOwnerPool, queryRows, withOwnerTenantTransaction, withTenantTransaction } from '../../db/transaction.js';
 import { hashPassword } from '../auth/password.js';
 import { createFeedbackSchema } from './feedback.schema.js';
 
@@ -67,7 +67,7 @@ async function applyFeedbackMigration(): Promise<void> {
   const sql = await readFile(migrationPath, 'utf8');
   for (let attempt = 0; attempt < 8; attempt += 1) {
     try {
-      await getPool().query(sql);
+      await getOwnerPool().query(sql);
       return;
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
@@ -95,7 +95,7 @@ describe.skipIf(!databaseUrl)('feedback notes', () => {
   const cookieLimited = `sl_session=${sessionLimited}`;
 
   async function wipe(tenantId: string): Promise<void> {
-    await withTenantTransaction(tenantId, async (db) => {
+    await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`DELETE FROM feedback_notes WHERE tenant_id = $1`, [tenantId]);
       await db.query(`DELETE FROM sessions WHERE tenant_id = $1`, [tenantId]);
       await db.query(`DELETE FROM users WHERE tenant_id = $1`, [tenantId]);

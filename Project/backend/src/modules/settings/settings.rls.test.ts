@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { closePool, getPool } from '../../db/pool.js';
 import { ensureRlsTester } from '../../db/rlsTester.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
-import { queryRows, withTenantTransaction } from '../../db/transaction.js';
+import { queryRows, withTenantTransaction , withOwnerTenantTransaction } from '../../db/transaction.js';
 
 installTestDatabaseEnv();
 
@@ -15,7 +15,7 @@ describe.skipIf(!databaseUrl)('settings row level security', () => {
   const versionId = randomUUID();
 
   afterAll(async () => {
-    await withTenantTransaction(tenantA, async (db) => {
+    await withOwnerTenantTransaction(tenantA, async (db) => {
       await db.query(`DELETE FROM rule_decisions WHERE tenant_id = $1`, [tenantA]);
       await db.query(`DELETE FROM clawback_rules WHERE tenant_id = $1`, [tenantA]);
       await db.query(`DELETE FROM partner_split_rules WHERE tenant_id = $1`, [tenantA]);
@@ -54,13 +54,15 @@ describe.skipIf(!databaseUrl)('settings row level security', () => {
       const products = await queryRows<{ count: number }>(db, `SELECT count(*)::int AS count FROM products`);
       const rates = await queryRows<{ count: number }>(db, `SELECT count(*)::int AS count FROM rate_rules`);
       const decisions = await queryRows<{ count: number }>(db, `SELECT count(*)::int AS count FROM rule_decisions`);
+      const clawback = await queryRows<{ count: number }>(db, `SELECT count(*)::int AS count FROM clawback_rules`);
       return {
         products: products[0]?.count ?? 0,
         rates: rates[0]?.count ?? 0,
         decisions: decisions[0]?.count ?? 0,
+        clawback: clawback[0]?.count ?? 0,
       };
     });
 
-    expect(hidden).toEqual({ products: 0, rates: 0, decisions: 0 });
+    expect(hidden).toEqual({ products: 0, rates: 0, decisions: 0, clawback: 0 });
   }, 30000);
 });

@@ -127,6 +127,7 @@ export async function findOpenVersion(db: Db): Promise<AgreementVersionRecord | 
             meeting_quota, meeting_cost, vehicle_credit
      FROM agreement_versions
      WHERE valid_to IS NULL
+       AND tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
      ORDER BY valid_from DESC
      LIMIT 1`,
   );
@@ -151,7 +152,8 @@ export async function listRules(db: Db, agreementVersionId: string): Promise<Com
 export async function getTargets(db: Db): Promise<TenantTargets> {
   const rows = await queryRows<TargetRow>(
     db,
-    `SELECT monthly_recruitment_target, annual_recruitment_target FROM tenants`,
+    `SELECT monthly_recruitment_target, annual_recruitment_target FROM tenants
+     WHERE id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`,
   );
   const row = rows[0];
   if (!row) {

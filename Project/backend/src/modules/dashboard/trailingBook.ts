@@ -10,6 +10,7 @@ export interface TrailingHolding {
 
 export interface TrailingBook {
   monthlyNetAgorot: number;
+  monthlyGrossAgorot: number;
   annualNetAgorot: number;
   missingRuleCount: number;
 }
@@ -26,8 +27,14 @@ export function holdingTrailingNetAgorot(holding: TrailingHolding): number | nul
 
 export function summarizeTrailingBook(holdings: readonly TrailingHolding[]): TrailingBook {
   let monthlyNetAgorot = 0;
+  let monthlyGrossAgorot = 0;
   let missingRuleCount = 0;
   for (const holding of holdings) {
+    if (!holding.annualRate) {
+      missingRuleCount += 1;
+      continue;
+    }
+    monthlyGrossAgorot += Number(monthlyTrailingGrossAgorot(holding.balanceAgorot, holding.annualRate));
     const net = holdingTrailingNetAgorot(holding);
     if (net == null) {
       missingRuleCount += 1;
@@ -37,6 +44,7 @@ export function summarizeTrailingBook(holdings: readonly TrailingHolding[]): Tra
   }
   return {
     monthlyNetAgorot,
+    monthlyGrossAgorot,
     annualNetAgorot: monthlyNetAgorot * 12,
     missingRuleCount,
   };
@@ -85,8 +93,9 @@ const HOLDING_SQL = `
     COALESCE(split.rate::text, version.partner_split_rate, '0.50') AS split_rate
   FROM client_assets a
   JOIN clients c ON c.id = a.client_id
-    AND c.archived_at IS NULL
     AND c.merged_into_client_id IS NULL
+    AND c.archive_reason IS DISTINCT FROM 'mistake'
+    AND (c.archived_at IS NULL OR c.archive_reason = 'left')
   JOIN manufacturers m ON m.id = a.institution_id
   LEFT JOIN version ON true
   LEFT JOIN LATERAL (
@@ -130,21 +139,88 @@ const HOLDING_SQL = `
     ORDER BY CASE WHEN s.product_id = a.product_id THEN 0 ELSE 1 END
     LIMIT 1
   ) split ON true
-  WHERE a.status = 'active'
-    AND a.closed_on IS NULL
-    AND a.managed_by_me
+  WHERE a.managed_by_me
+    AND a.opened_on < $1::date
+    AND (a.closed_on IS NULL OR a.closed_on >= $2::date)
 `;
 
-export async function loadTrailingHoldings(db: Db, asOfExclusive: string): Promise<TrailingHolding[]> {
-  const rows = await queryRows<HoldingRow>(db, HOLDING_SQL, [asOfExclusive]);
+export async function quoteTrailingNetAgorot(
+  db: Db,
+  input: { productId: string; institutionId: string; balanceAgorot: bigint },
+): Promise<number | null> {
+  const rows = await queryRows<HoldingRow>(
+    db,
+    `WITH version AS (
+       SELECT id, vat_rate::text AS vat_rate, hq_overhead_rate::text AS hq_overhead_rate,
+              partner_split_rate::text AS partner_split_rate
+       FROM agreement_versions
+       WHERE valid_to IS NULL
+       ORDER BY valid_from DESC
+       LIMIT 1
+     )
+     SELECT
+       $3::text AS balance_agorot,
+       rule.rate_value::text AS rate_value,
+       version.vat_rate,
+       version.hq_overhead_rate,
+       COALESCE(split.rate::text, version.partner_split_rate, '0.50') AS split_rate
+     FROM manufacturers m
+     LEFT JOIN version ON true
+     LEFT JOIN LATERAL (
+       SELECT r.rate_value
+       FROM rate_rules r
+       WHERE version.id IS NOT NULL
+         AND r.agreement_version_id = version.id
+         AND r.product_id = $1::uuid
+         AND r.kind = 'trailing'
+         AND r.active
+         AND r.rate_type = 'percent'
+         AND r.rate_value IS NOT NULL
+         AND r.variant_id IS NULL
+         AND (
+           r.institution_id = m.id
+           OR (r.institution_id IS NULL AND r.institution_type_id IS NOT NULL AND r.institution_type_id = m.institution_type_id)
+           OR (r.institution_id IS NULL AND r.institution_type_id IS NULL)
+         )
+       ORDER BY
+         CASE
+           WHEN r.institution_id = m.id THEN 0
+           WHEN r.institution_type_id IS NOT NULL THEN 1
+           ELSE 2
+         END
+       LIMIT 1
+     ) rule ON true
+     LEFT JOIN LATERAL (
+       SELECT s.rate
+       FROM partner_split_rules s
+       WHERE version.id IS NOT NULL
+         AND s.agreement_version_id = version.id
+         AND (s.product_id = $1::uuid OR s.product_id IS NULL)
+       ORDER BY CASE WHEN s.product_id = $1::uuid THEN 0 ELSE 1 END
+       LIMIT 1
+     ) split ON true
+     WHERE m.id = $2::uuid`,
+    [input.productId, input.institutionId, input.balanceAgorot.toString()],
+  );
+  const holding = holdingsFromRows(rows)[0];
+  if (!holding) return null;
+  return holdingTrailingNetAgorot(holding);
+}
+
+export async function loadTrailingHoldings(db: Db, monthStart: string, monthEnd: string): Promise<TrailingHolding[]> {
+  const rows = await queryRows<HoldingRow>(db, HOLDING_SQL, [monthEnd, monthStart]);
   return holdingsFromRows(rows);
 }
 
+function previousMonthStart(monthStart: string): string {
+  const [year, month] = monthStart.split('-').map(Number);
+  const date = new Date(Date.UTC(year ?? 1970, (month ?? 1) - 2, 1));
+  return date.toISOString().slice(0, 10);
+}
+
 export async function loadTrailingBook(db: Db, monthStart: string, monthEnd: string): Promise<TrailingBook & { previousMonthlyNetAgorot: number }> {
-  const [current, previous] = await Promise.all([
-    loadTrailingHoldings(db, monthEnd),
-    loadTrailingHoldings(db, monthStart),
-  ]);
+  const current = await loadTrailingHoldings(db, monthStart, monthEnd);
+  const previous = await loadTrailingHoldings(db, previousMonthStart(monthStart), monthStart);
   const book = summarizeTrailingBook(current);
   return {
     ...book,

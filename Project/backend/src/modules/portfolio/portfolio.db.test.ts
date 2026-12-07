@@ -3,10 +3,10 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { closePool, getPool } from '../../db/pool.js';
+import { closePool } from '../../db/pool.js';
 import { ensureRlsTester } from '../../db/rlsTester.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
-import { queryRows, withTenantTransaction } from '../../db/transaction.js';
+import { getOwnerPool, queryRows, withOwnerTenantTransaction, withTenantTransaction } from '../../db/transaction.js';
 import * as clientsService from '../clients/clients.service.js';
 import { birthdaysThisWeek, portfolioBreakdown } from './portfolio.service.js';
 
@@ -35,7 +35,7 @@ describe.skipIf(!databaseUrl)('portfolio breakdown and birthdays', () => {
   afterAll(async () => {
     if (!databaseUrl) return;
     for (const tenant of [tenantA, tenantB]) {
-      await withTenantTransaction(tenant, async (db) => {
+      await withOwnerTenantTransaction(tenant, async (db) => {
         await db.query(`DELETE FROM client_asset_balances WHERE tenant_id = $1`, [tenant]);
         await db.query(`DELETE FROM client_assets WHERE tenant_id = $1`, [tenant]);
         await db.query(`DELETE FROM clients WHERE tenant_id = $1`, [tenant]);
@@ -52,8 +52,8 @@ describe.skipIf(!databaseUrl)('portfolio breakdown and birthdays', () => {
       path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../db/migrations/013_client_birth_date.sql'),
       'utf8',
     );
-    await getPool().query(migration);
-    await ensureRlsTester(getPool());
+    await getOwnerPool().query(migration);
+    await ensureRlsTester();
 
     await withTenantTransaction(tenantA, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'פילוח א')`, [tenantA]);

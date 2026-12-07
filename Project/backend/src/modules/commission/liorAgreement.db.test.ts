@@ -64,14 +64,23 @@ describe.skipIf(!databaseUrl)('Lior agreement on a fresh migrated database', () 
     await admin.end();
 
     await closePool();
+    delete process.env.APP_DATABASE_URL;
     process.env.DATABASE_URL = freshUrl;
     process.env.MIGRATION_DATABASE_URL = freshUrl;
     await applyDatabase(getPool());
+    await closePool();
+    const appUrl = process.env.TEST_APP_DATABASE_URL?.trim();
+    if (!appUrl) throw new Error('TEST_APP_DATABASE_URL is required');
+    const runtime = new URL(appUrl);
+    runtime.pathname = `/${freshName}`;
+    process.env.APP_DATABASE_URL = runtime.toString();
+    process.env.DATABASE_URL = runtime.toString();
   }, 60_000);
 
   afterAll(async () => {
     await closePool();
-    process.env.DATABASE_URL = databaseUrl;
+    process.env.DATABASE_URL = process.env.TEST_APP_DATABASE_URL?.trim() || databaseUrl;
+    process.env.APP_DATABASE_URL = process.env.TEST_APP_DATABASE_URL?.trim() || '';
     process.env.MIGRATION_DATABASE_URL = databaseUrl;
     if (!freshName) return;
     const admin = new pg.Client({ connectionString: databaseUrl });

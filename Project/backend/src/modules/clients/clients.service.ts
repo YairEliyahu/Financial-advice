@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { pageWindow } from '../pagination.js';
 import { labels } from '../../../../shared/labels.js';
 import { DomainError } from '../../domain/errors.js';
-import { withTenantTransaction } from '../../db/transaction.js';
+import { withTenantTransaction, type Db } from '../../db/transaction.js';
 import { ageInJerusalem } from './age.js';
 import * as clientsModel from './clients.model.js';
 import { planImport, planRename } from './importPlan.js';
@@ -10,6 +10,11 @@ import { decryptIdNumber, encryptIdNumber, idNumberBlindIndex, maskIdNumber } fr
 import { applyClientMerge } from './merge.js';
 import { defaultReviewPatterns, levenshtein, normalizeClientName, reviewName, type ReviewPattern } from './names.js';
 import { buildClientsWorkbook, readClientNameColumn, type ClientExportRow } from './workbook.js';
+import { applyFormProducts, type FormProductInput } from './clientFormProducts.js';
+import { applyAssetClawback } from '../clawback/clawback.apply.js';
+import { listAssets } from '../assets/assets.model.js';
+import { closeAsset } from '../assets/assets.rules.js';
+import { jerusalemToday } from '../dashboard/dates.js';
 
 export interface ClientView {
   id: string;
@@ -238,16 +243,32 @@ export interface ClientInput {
   lastContactOn?: string | null;
   nextContactOn?: string | null;
   needsReview?: boolean;
+  products?: FormProductInput[];
 }
 
 export async function createClient(tenantId: string, input: ClientInput): Promise<ClientView> {
+  try {
+    return await withTenantTransaction(tenantId, async (db) => {
+      const client = await createClientOn(db, tenantId, input);
+      if (input.products && input.products.length > 0) {
+        await applyFormProducts(db, tenantId, client.id, input.products);
+      }
+      return client;
+    });
+  } catch (error) {
+    if (isIdHashViolation(error)) throw new DomainError('DUPLICATE_ID_NUMBER');
+    throw error;
+  }
+}
+
+export async function createClientOn(db: Db, tenantId: string, input: ClientInput): Promise<ClientView> {
   const normalizedName = normalizeClientName(input.fullName);
   if (normalizedName.length < 2) {
     throw new DomainError('NAME_TOO_SHORT');
   }
   const encrypted = input.idNumber && input.idNumber.trim() !== '' ? encryptIdNumber(input.idNumber.trim()) : null;
   const idNumberHash = input.idNumber && input.idNumber.trim() !== '' ? idNumberBlindIndex(input.idNumber) : null;
-  const client = await withTenantTransaction(tenantId, async (db) => {
+  const client = await (async () => {
     const patterns = await patternsFor(db);
     const existing = await clientsModel.listActiveNames(db);
     if (existing.some((row) => row.normalizedName === normalizedName)) {
@@ -299,10 +320,7 @@ export async function createClient(tenantId: string, input: ClientInput): Promis
         reviewReason: review.reviewReason,
       }),
     );
-  }).catch((error: unknown) => {
-    if (isIdHashViolation(error)) throw new DomainError('DUPLICATE_ID_NUMBER');
-    throw error;
-  });
+  })();
   return present(client);
 }
 
@@ -311,7 +329,26 @@ export async function updateClient(
   clientId: string,
   input: Partial<ClientInput>,
 ): Promise<ClientView> {
-  return withTenantTransaction(tenantId, async (db) => {
+  try {
+    return await withTenantTransaction(tenantId, async (db) => {
+      const client = await updateClientOn(db, clientId, input);
+      if (input.products && input.products.length > 0) {
+        await applyFormProducts(db, tenantId, clientId, input.products);
+      }
+      return client;
+    });
+  } catch (error) {
+    if (isIdHashViolation(error)) throw new DomainError('DUPLICATE_ID_NUMBER');
+    throw error;
+  }
+}
+
+export async function updateClientOn(
+  db: Db,
+  clientId: string,
+  input: Partial<ClientInput>,
+): Promise<ClientView> {
+  return (async () => {
     const existing = await clientsModel.findClient(db, clientId);
     if (!existing || existing.mergedIntoClientId) {
       throw new DomainError('CLIENT_NOT_FOUND');
@@ -389,10 +426,25 @@ export async function updateClient(
       }),
     );
     return present(client);
-  }).catch((error: unknown) => {
+  })().catch((error: unknown) => {
     if (isIdHashViolation(error)) throw new DomainError('DUPLICATE_ID_NUMBER');
     throw error;
   });
+}
+
+export async function clientLeft(tenantId: string, clientId: string, leftOn: string): Promise<ClientDetail> {
+  const client = await withTenantTransaction(tenantId, async (db) => {
+    const assets = await listAssets(db, clientId);
+    const today = jerusalemToday();
+    for (const asset of assets) {
+      if (asset.status === 'closed') continue;
+      closeAsset({ openedOn: asset.openedOn }, leftOn, today);
+      await applyAssetClawback(db, tenantId, asset.id, leftOn);
+    }
+    return clientsModel.markClientLeft(db, clientId, leftOn);
+  });
+  if (!client) throw new DomainError('CLIENT_NOT_FOUND');
+  return presentDetail(client);
 }
 
 export async function archiveClient(tenantId: string, clientId: string): Promise<ClientDetail> {

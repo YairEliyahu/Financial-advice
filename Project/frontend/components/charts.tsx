@@ -1,10 +1,20 @@
 'use client';
 
 import { useMemo, useState, type PointerEvent } from 'react';
-import { formatDate, formatIls, formatPercent } from '../lib/format';
+import { formatDashboardIls, formatDate, formatIls, formatPercent } from '../lib/format';
 import type { Dashboard } from '../lib/types';
 
 const PLOT = { width: 640, height: 248, padX: 16, padY: 22 };
+
+const SHORT_MONTHS = ['ינו׳', 'פבר׳', 'מרץ', 'אפר׳', 'מאי', 'יונ׳', 'יול׳', 'אוג׳', 'ספט׳', 'אוק׳', 'נוב׳', 'דצמ׳'];
+
+export function shortMonth(iso: string): string {
+  return SHORT_MONTHS[Number(iso.slice(5, 7)) - 1] ?? iso.slice(5, 7);
+}
+
+function emptyChart() {
+  return <p className="today-line">אין נתונים לתקופה</p>;
+}
 
 const SLICE_COLORS = ['#0F2A44', '#8A6A2F', '#3E5C78', '#6D8294', '#C3B089', '#1E3F4C', '#146C43', '#8A5A12'];
 
@@ -189,17 +199,57 @@ function arcPath(cx: number, cy: number, radius: number, start: number, end: num
   return `M ${cx} ${cy} L ${x1} ${y1} A ${radius} ${radius} 0 ${large} 1 ${x2} ${y2} Z`;
 }
 
+export function AreaChart({ points }: { points: Array<{ date: string; value: number }> }) {
+  if (points.length < 2 || points.every((point) => point.value === 0)) return emptyChart();
+  const width = 320;
+  const height = 148;
+  const padX = 16;
+  const padTop = 12;
+  const padBottom = 28;
+  const min = Math.min(...points.map((point) => point.value));
+  const max = Math.max(...points.map((point) => point.value));
+  const span = max - min || 1;
+  const coords = points.map((point, index) => {
+    const x = padX + (index / (points.length - 1)) * (width - padX * 2);
+    const y = padTop + (1 - (point.value - min) / span) * (height - padTop - padBottom);
+    return { ...point, x, y };
+  });
+  const line = coords.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ');
+  const first = coords[0];
+  const last = coords[coords.length - 1];
+  const area = first && last
+    ? `${line} L${last.x.toFixed(1)} ${height - padBottom} L${first.x.toFixed(1)} ${height - padBottom} Z`
+    : '';
+  return (
+    <div className="area-chart" dir="ltr">
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="נכסים לאורך זמן">
+        <path d={area} className="area-fill" />
+        <path d={line} className="area-line" />
+        {coords.map((point) => (
+          <g key={point.date}>
+            <circle cx={point.x} cy={point.y} r="3" className="area-dot" />
+            <text x={point.x} y={height - 8} textAnchor="middle" className="area-label">{shortMonth(point.date)}</text>
+            <title>{`${shortMonth(point.date)} ${formatDashboardIls(point.value)}`}</title>
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
 export function Donut({
   items,
   activeId,
   onSelect,
+  label = 'פילוח יצרנים',
 }: {
   items: Dashboard['manufacturers'];
   activeId: string | null;
   onSelect: (id: string | null) => void;
+  label?: string;
 }) {
-  if (items.length === 0) {
-    return <p className="empty">אין עדיין נכסים שנקלטו</p>;
+  if (items.length === 0 || items.every((item) => item.amount === 0)) {
+    return emptyChart();
   }
   let angle = -Math.PI / 2;
   const slices = items.map((item, index) => {
@@ -212,7 +262,7 @@ export function Donut({
 
   return (
     <div className="donut-layout">
-      <svg viewBox="0 0 180 180" role="img" aria-label="פילוח יצרנים">
+      <svg viewBox="0 0 180 180" role="img" aria-label={label}>
         {slices.length === 1 && slices[0] ? (
           <circle
             cx="90"
@@ -230,7 +280,7 @@ export function Donut({
             onClick={() => onSelect(activeId === slice.id ? null : slice.id)}
           >
             <title>
-              {slice.name} {formatPercent(slice.percent)} {formatIls(slice.amount)}
+              {slice.name} {formatPercent(slice.percent)} {formatDashboardIls(slice.amount)}
             </title>
           </path>
         ))}
@@ -253,7 +303,7 @@ export function Donut({
               <i className="swatch" style={{ background: slice.color }} />
               <span>{slice.name}</span>
               <strong>
-                {formatPercent(slice.percent)} · {formatIls(slice.amount)}
+                {formatPercent(slice.percent)} · {formatDashboardIls(slice.amount)}
               </strong>
             </button>
           </li>
@@ -289,5 +339,63 @@ export function Funnel({ funnel }: { funnel: Dashboard['funnel'] }) {
         );
       })}
     </ol>
+  );
+}
+
+export function StackedBars({
+  points,
+  leftLabel,
+  rightLabel,
+}: {
+  points: Array<{ month: string; trailing: number; scope: number }>;
+  leftLabel: string;
+  rightLabel: string;
+}) {
+  const max = Math.max(1, ...points.map((point) => point.trailing + point.scope));
+  if (points.length === 0 || points.every((point) => point.trailing === 0 && point.scope === 0)) {
+    return emptyChart();
+  }
+  return (
+    <div className="stack-chart">
+      <div className="chart-legend">
+        <span><i className="swatch" />{leftLabel}</span>
+        <span><i className="swatch gold" />{rightLabel}</span>
+      </div>
+      <div className="stack-bars" dir="ltr" role="img" aria-label={`${leftLabel} מול ${rightLabel}`}>
+        {points.map((point) => (
+          <div key={point.month} className="stack-col">
+            <div className="stack-pair">
+              <span className="stack-trailing" style={{ height: `${(point.trailing / max) * 100}%` }} />
+              <span className="stack-scope" style={{ height: `${(point.scope / max) * 100}%` }} />
+            </div>
+            <small>{shortMonth(point.month)}</small>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function PairBars({
+  points,
+}: {
+  points: Array<{ month: string; raises: number; redemptions: number }>;
+}) {
+  const max = Math.max(1, ...points.flatMap((point) => [point.raises, point.redemptions]));
+  if (points.length === 0 || points.every((point) => point.raises === 0 && point.redemptions === 0)) {
+    return emptyChart();
+  }
+  return (
+    <div className="stack-bars" dir="ltr" role="img" aria-label="גיוסים מול פדיונות">
+      {points.map((point) => (
+        <div key={point.month} className="stack-col">
+          <div className="stack-pair">
+            <span className="stack-trailing" style={{ height: `${(point.raises / max) * 100}%` }} />
+            <span className="stack-redeem" style={{ height: `${(point.redemptions / max) * 100}%` }} />
+          </div>
+          <small>{shortMonth(point.month)}</small>
+        </div>
+      ))}
+    </div>
   );
 }

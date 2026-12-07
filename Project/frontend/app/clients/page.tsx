@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { labels, productName } from '../../../shared/labels';
 import { ClientAssets } from '../../components/ClientAssets';
+import { ClientProducts, productsPayload, type ProductDraft, type ProductRowError } from '../../components/ClientProducts';
 import { ClientTimeline } from '../../components/ClientTimeline';
 import { ClientTasks } from '../../components/ClientTasks';
 import { DateField } from '../../components/DateField';
@@ -16,7 +17,7 @@ import { useClient, useClientsList, usePrefetchClient, useSources, useStatuses }
 import { useAppMutation } from '../../hooks/useAppMutation';
 import { api, apiForm, ApiError, downloadFile } from '../../lib/api';
 import { PAGE_SIZE } from '../../lib/endpoints';
-import { formatDate } from '../../lib/format';
+import { formatDate, jerusalemToday } from '../../lib/format';
 import type { Client, ClientDetail, ClientImportSummary } from '../../lib/types';
 
 const text = labels.clientsPage;
@@ -534,16 +535,27 @@ function NewClient({
   const [statusId, setStatusId] = useState('');
   const [isBasePortfolio, setIsBasePortfolio] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [rows, setRows] = useState<ProductDraft[]>([]);
+  const [rowErrors, setRowErrors] = useState<ProductRowError[]>([]);
   const createClient = useAppMutation('saveClient', (body: object) => api('/api/clients', { method: 'POST', body: JSON.stringify(body) }));
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    setRowErrors([]);
+    let products: ReturnType<typeof productsPayload> = [];
+    try {
+      if (rows.length > 0) products = productsPayload(rows);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'פרטי המוצר לא תקינים');
+      return;
+    }
     try {
       await createClient.mutateAsync({
           fullName,
           idNumber,
           isBasePortfolio,
+          ...(products.length > 0 ? { products } : {}),
           ...(birthDate ? { birthDate } : {}),
           ...(phone ? { phone } : {}),
           ...(email ? { email } : {}),
@@ -552,6 +564,7 @@ function NewClient({
       });
       await onSaved();
     } catch (caught) {
+      if (caught instanceof ApiError && caught.rows.length > 0) setRowErrors(caught.rows);
       setError(caught instanceof ApiError ? caught.message : 'שמירת הלקוח נכשלה');
     }
   }
@@ -592,6 +605,7 @@ function NewClient({
           <input type="checkbox" checked={isBasePortfolio} onChange={(event) => setIsBasePortfolio(event.target.checked)} />
           תיק בסיס
         </label>
+        <ClientProducts rows={rows} onChange={setRows} errors={rowErrors} />
         {error ? <p className="error">{error}</p> : null}
         <button className="btn btn-primary" type="submit">
           הוספת לקוח
@@ -629,6 +643,8 @@ function EditClient({
   const [isBasePortfolio, setIsBasePortfolio] = useState(client.isBasePortfolio);
   const [idNumber, setIdNumber] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [rows, setRows] = useState<ProductDraft[]>([]);
+  const [rowErrors, setRowErrors] = useState<ProductRowError[]>([]);
   const saveClient = useAppMutation(
     'saveClient',
     (body: object) => api(`/api/clients/${client.id}`, { method: 'PATCH', body: JSON.stringify(body) }),
@@ -638,6 +654,14 @@ function EditClient({
   async function save(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    setRowErrors([]);
+    let products: ReturnType<typeof productsPayload> = [];
+    try {
+      if (rows.length > 0) products = productsPayload(rows);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'פרטי המוצר לא תקינים');
+      return;
+    }
     try {
       await saveClient.mutateAsync({
           fullName,
@@ -652,9 +676,11 @@ function EditClient({
           nextContactOn: nextContactOn || null,
           isBasePortfolio,
           ...(idNumber.trim() ? { idNumber: idNumber.trim() } : {}),
+          ...(products.length > 0 ? { products } : {}),
       });
       await onSaved();
     } catch (caught) {
+      if (caught instanceof ApiError && caught.rows.length > 0) setRowErrors(caught.rows);
       setError(caught instanceof ApiError ? caught.message : 'עדכון הלקוח נכשל');
     }
   }
@@ -729,6 +755,7 @@ function EditClient({
           <input type="checkbox" checked={isBasePortfolio} onChange={(event) => setIsBasePortfolio(event.target.checked)} />
           תיק בסיס
         </label>
+        <ClientProducts clientId={client.id} rows={rows} onChange={setRows} errors={rowErrors} />
         <label htmlFor="edit-id">תעודת זהות חדשה</label>
         <input id="edit-id" value={idNumber} placeholder="השאר ריק כדי לא לשנות" onChange={(event) => setIdNumber(event.target.value)} />
         <p className="muted">
@@ -807,6 +834,36 @@ function MergeDialog({
         </button>
         <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void confirm()}>
           {busy ? 'ממזג…' : text.merge}
+        </button>
+      </div>
+    </Drawer>
+  );
+}
+
+function LeaveOrDelete({
+  onClose,
+  onMistake,
+  onLeft,
+}: {
+  onClose: () => void;
+  onMistake: () => void;
+  onLeft: (leftOn: string) => Promise<void>;
+}) {
+  const [leftOn, setLeftOn] = useState(jerusalemToday());
+  return (
+    <Drawer title={text.deleteClient} onClose={onClose}>
+      <p>{text.deleteConfirm}</p>
+      <label htmlFor="left-on">תאריך עזיבה</label>
+      <DateField id="left-on" value={leftOn} max={jerusalemToday()} onChange={setLeftOn} />
+      <div className="actions">
+        <button className="btn btn-ghost" type="button" onClick={onClose}>
+          {text.cancel}
+        </button>
+        <button className="btn btn-primary" type="button" onClick={() => void onLeft(leftOn)}>
+          {text.clientLeft}
+        </button>
+        <button className="btn btn-danger" type="button" onClick={onMistake}>
+          {text.mistakeDelete}
         </button>
       </div>
     </Drawer>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { Pager } from '../../components/Pager';
 import { RefetchMark } from '../../components/RefetchMark';
@@ -93,8 +94,11 @@ export default function ExpectedPage() {
 }
 
 function ExpectedBody() {
+  const search = useSearchParams();
+  const requested = search.get('status');
+  const initial = filters.find((item) => item === requested) ?? 'all';
   const [page, setPage] = useState(1);
-  const [filter, setFilter] = useState<(typeof filters)[number]>('all');
+  const [filter, setFilter] = useState<(typeof filters)[number]>(initial);
   const pipeline = useExpectedDeals({ page, ...(filter === 'all' ? {} : { status: filter }) });
   const deals = (pipeline.data?.deals ?? []) as unknown as ExpectedDeal[];
   const totals = (pipeline.data?.totals ?? []) as unknown as Total[];

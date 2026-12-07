@@ -37,7 +37,7 @@ async function fillDateById(page: Page, id: string, iso: string): Promise<void> 
 test('adding a holding raises base salary without a reload', async ({ page }) => {
   await runDatabaseScript('db/e2eReset.ts');
   await page.goto('/dashboard');
-  const card = page.locator('article.kpi', { has: page.getByRole('heading', { name: 'שכר בסיס (נפרעים) חודשי' }) });
+  const card = page.locator('article.kpi', { has: page.getByRole('heading', { name: 'הכנסה חודשית מנפרעים' }) });
   await expect(card).toBeVisible();
   const before = await card.locator('.kpi-value').innerText();
 

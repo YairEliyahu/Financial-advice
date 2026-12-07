@@ -13,6 +13,7 @@ const screens = [
   { href: '/today', label: labels.nav.today },
   { href: '/deals', label: labels.nav.deals },
   { href: '/clients', label: labels.nav.clients },
+  { href: '/import', label: labels.nav.importClients },
   { href: '/portfolio', label: labels.nav.portfolio },
   { href: '/expected', label: labels.nav.expected },
   { href: '/targets', label: labels.nav.targets },

@@ -6,6 +6,7 @@ import { useHoldings, useInstitutions, useProducts } from '../hooks/useAppData';
 import { useAppMutation } from '../hooks/useAppMutation';
 import { labels } from '../../shared/labels';
 import { DateField } from './DateField';
+import { ProductRemovalPanel } from './ProductRemoval';
 import { DepositKindFields, type DepositChoice } from './DepositKindFields';
 import { HelpTip } from './HelpTip';
 import { api, ApiError } from '../lib/api';
@@ -303,7 +304,15 @@ function AssetCard({
           <button className="btn btn-ghost" type="button" onClick={() => setMode(mode === 'close' ? null : 'close')}>
             {text.close}
           </button>
-        ) : null}
+        ) : (
+          <button
+            className="btn btn-secondary"
+            type="button"
+            onClick={() => run(() => api(`/api/assets/${asset.id}/restore`, { method: 'POST' }).then(() => undefined))}
+          >
+            {text.restoreAsset}
+          </button>
+        )}
       </div>
       {error ? <p className="error">{error}</p> : null}
       {mode === 'balance' ? (
@@ -325,12 +334,12 @@ function AssetCard({
         />
       ) : null}
       {mode === 'close' ? (
-        <CloseForm
+        <ProductRemovalPanel
+          assetId={asset.id}
           openedOn={asset.openedOn}
           onCancel={() => setMode(null)}
-          onSubmit={(closedOn) =>
-            run(() => api(`/api/assets/${asset.id}/close`, { method: 'POST', body: JSON.stringify({ closedOn }) }).then(() => undefined))
-          }
+          onClosed={() => run(async () => undefined)}
+          onDeleted={() => run(async () => undefined)}
         />
       ) : null}
     </article>
@@ -585,48 +594,6 @@ function BalanceForm({
         </button>
         <button className="btn btn-primary" type="submit">
           {text.saveBalance}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-function CloseForm({
-  openedOn,
-  onCancel,
-  onSubmit,
-}: {
-  openedOn: string;
-  onCancel: () => void;
-  onSubmit: (closedOn: string) => Promise<void>;
-}) {
-  const [closedOn, setClosedOn] = useState(jerusalemToday());
-  const [error, setError] = useState<string | null>(null);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setError(null);
-    try {
-      if (closedOn < openedOn) {
-        throw new Error('התאריך מוקדם מתאריך פתיחת הנכס');
-      }
-      await onSubmit(closedOn);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'הסגירה נכשלה');
-    }
-  }
-
-  return (
-    <form className="asset-form" onSubmit={(event) => void submit(event)}>
-      <label htmlFor="close-date">{text.closedOn}</label>
-      <DateField id="close-date" min={openedOn} max={jerusalemToday()} value={closedOn} required onChange={setClosedOn} />
-      {error ? <p className="error">{error}</p> : null}
-      <div className="actions">
-        <button className="btn btn-ghost" type="button" onClick={onCancel}>
-          {text.cancel}
-        </button>
-        <button className="btn btn-danger" type="submit">
-          {text.closeConfirm}
         </button>
       </div>
     </form>

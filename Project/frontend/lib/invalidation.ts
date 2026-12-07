@@ -6,6 +6,7 @@ export const mutationNames = [
   'restoreClient',
   'mergeClients',
   'importClients',
+  'importWorkbook',
   'saveHolding',
   'saveDeal',
   'saveExpected',
@@ -49,13 +50,28 @@ function clientChange(scope: InvalidationScope): QueryKey[] {
 export function invalidationKeys(name: MutationName, scope: InvalidationScope = {}): QueryKey[] {
   switch (name) {
     case 'saveClient':
-      return clientChange(scope);
+      return [
+        ...clientChange(scope),
+        scoped(queryRoots.holdings, scope.clientId),
+        queryRoots.deals,
+        queryRoots.portfolio,
+        queryRoots.dashboardTrailing,
+      ];
     case 'archiveClient':
     case 'restoreClient':
       return [...clientChange(scope), queryRoots.portfolio, queryRoots.dashboardTrailing, ['clientActivity', scope.clientId ?? '']];
     case 'mergeClients':
     case 'importClients':
       return [...clientChange(scope), queryRoots.portfolio];
+    case 'importWorkbook':
+      return [
+        ...clientChange(scope),
+        queryRoots.portfolio,
+        queryRoots.deals,
+        queryRoots.dashboardTrailing,
+        queryRoots.holdings,
+        ['clientActivity'],
+      ];
     case 'saveHolding':
     case 'saveDeal':
       return [

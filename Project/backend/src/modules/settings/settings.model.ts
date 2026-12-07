@@ -68,6 +68,10 @@ export interface ClawbackRow {
   versionId: string;
   withinMonths: number;
   percent: string;
+  fromMonth: number;
+  toMonth: number | null;
+  productScope: string | null;
+  institutionId: string | null;
 }
 
 export interface DecisionRow {
@@ -446,17 +450,49 @@ export async function listSplits(db: Db, versionId: string): Promise<SplitRow[]>
   }));
 }
 
-export async function listClawback(db: Db, versionId: string): Promise<ClawbackRow | null> {
-  const rows = await queryRows<{ id: string; agreement_version_id: string; within_months: number; percent: string }>(
+interface ClawbackSqlRow {
+  id: string;
+  agreement_version_id: string;
+  within_months: number;
+  percent: string;
+  from_month: number | null;
+  to_month: number | null;
+  product_scope: string | null;
+  institution_id: string | null;
+}
+
+function mapClawback(row: ClawbackSqlRow): ClawbackRow {
+  return {
+    id: row.id,
+    versionId: row.agreement_version_id,
+    withinMonths: row.within_months,
+    percent: row.percent,
+    fromMonth: row.from_month ?? 0,
+    // A legacy row only stored within_months. An open-ended tier stores
+    // within_months equal to from_month and leaves to_month empty.
+    toMonth:
+      row.to_month ??
+      (row.within_months !== (row.from_month ?? 0) ? row.within_months : null),
+    productScope: row.product_scope,
+    institutionId: row.institution_id,
+  };
+}
+
+export async function listClawbackTiers(db: Db, versionId: string): Promise<ClawbackRow[]> {
+  const rows = await queryRows<ClawbackSqlRow>(
     db,
-    `SELECT id, agreement_version_id, within_months, percent FROM clawback_rules WHERE agreement_version_id = $1`,
+    `SELECT id, agreement_version_id, within_months, percent, from_month, to_month, product_scope, institution_id
+     FROM clawback_rules
+     WHERE agreement_version_id = $1
+     ORDER BY product_scope NULLS FIRST, institution_id NULLS FIRST, from_month`,
     [versionId],
   );
-  const row = rows[0];
-  if (!row) {
-    return null;
-  }
-  return { id: row.id, versionId: row.agreement_version_id, withinMonths: row.within_months, percent: row.percent };
+  return rows.map(mapClawback);
+}
+
+export async function listClawback(db: Db, versionId: string): Promise<ClawbackRow | null> {
+  const tiers = await listClawbackTiers(db, versionId);
+  return tiers.find((tier) => tier.productScope == null) ?? null;
 }
 
 export async function listDecisions(db: Db, versionId: string): Promise<DecisionRow[]> {
@@ -498,6 +534,185 @@ export async function versionHasDeals(db: Db, versionId: string): Promise<boolea
   return (rows[0]?.count ?? 0) > 0;
 }
 
+export async function findRate(db: Db, id: string, versionId: string): Promise<RateRow | null> {
+  const rates = await listRates(db, versionId);
+  return rates.find((rate) => rate.id === id) ?? null;
+}
+
+export async function findRateById(db: Db, id: string): Promise<RateRow | null> {
+  const rows = await queryRows<{ agreement_version_id: string }>(
+    db,
+    `SELECT agreement_version_id FROM rate_rules WHERE id = $1`,
+    [id],
+  );
+  const versionId = rows[0]?.agreement_version_id;
+  if (!versionId) return null;
+  const rates = await queryRows<{ id: string }>(db, `SELECT id FROM rate_rules WHERE id = $1 AND active`, [id]);
+  if (!rates[0]) return null;
+  const listed = await listRates(db, versionId);
+  return listed.find((rate) => rate.id === id) ?? null;
+}
+
+export async function findCopiedRate(db: Db, versionId: string, source: RateRow): Promise<RateRow | null> {
+  const rates = await queryRows<{ id: string }>(
+    db,
+    `SELECT id FROM rate_rules
+     WHERE agreement_version_id = $1
+       AND product_id = $2
+       AND variant_id IS NOT DISTINCT FROM $3
+       AND institution_type_id IS NOT DISTINCT FROM $4
+       AND institution_id IS NOT DISTINCT FROM $5
+       AND kind = $6
+     LIMIT 1`,
+    [versionId, source.productId, source.variantId, source.institutionTypeId, source.institutionId, source.kind],
+  );
+  const id = rates[0]?.id;
+  if (!id) return null;
+  const listed = await listRates(db, versionId);
+  return listed.find((rate) => rate.id === id) ?? null;
+}
+
+export interface RateWrite {
+  productId: string;
+  variantId: string | null;
+  institutionTypeId: string | null;
+  institutionId: string | null;
+  kind: string;
+  rateType: string;
+  rateValue: string | null;
+  capShekels: string | null;
+  calculationBase: string | null;
+  paymentFrequency: string;
+  requiresManualAmount: boolean;
+}
+
+export async function insertRate(db: Db, tenantId: string, versionId: string, input: RateWrite): Promise<string> {
+  const rows = await queryRows<{ id: string }>(
+    db,
+    `INSERT INTO rate_rules (
+       tenant_id, agreement_version_id, product_id, variant_id, institution_type_id, institution_id,
+       kind, rate_type, rate_value, cap_shekels, calculation_base, payment_frequency,
+       is_exception, requires_manual_amount, pending_confirmation, active
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, false, true)
+     RETURNING id`,
+    [
+      tenantId,
+      versionId,
+      input.productId,
+      input.variantId,
+      input.institutionTypeId,
+      input.institutionId,
+      input.kind,
+      input.rateType,
+      input.rateValue,
+      input.capShekels,
+      input.calculationBase,
+      input.paymentFrequency,
+      input.institutionId != null,
+      input.requiresManualAmount,
+    ],
+  );
+  const id = rows[0]?.id;
+  if (!id) throw new Error('RATE_INSERT_FAILED');
+  return id;
+}
+
+export async function updateRate(db: Db, id: string, versionId: string, input: RateWrite): Promise<boolean> {
+  const rows = await queryRows<{ id: string }>(
+    db,
+    `UPDATE rate_rules
+     SET rate_type = $3, rate_value = $4, cap_shekels = $5, calculation_base = $6,
+         payment_frequency = $7, requires_manual_amount = $8, institution_id = $9,
+         institution_type_id = $10, variant_id = $11
+     WHERE id = $1 AND agreement_version_id = $2
+     RETURNING id`,
+    [
+      id,
+      versionId,
+      input.rateType,
+      input.rateValue,
+      input.capShekels,
+      input.calculationBase,
+      input.paymentFrequency,
+      input.requiresManualAmount,
+      input.institutionId,
+      input.institutionTypeId,
+      input.variantId,
+    ],
+  );
+  return rows.length > 0;
+}
+
+export async function hideRate(db: Db, id: string, versionId: string): Promise<boolean> {
+  const rows = await queryRows<{ id: string }>(
+    db,
+    `UPDATE rate_rules SET active = false WHERE id = $1 AND agreement_version_id = $2 RETURNING id`,
+    [id, versionId],
+  );
+  return rows.length > 0;
+}
+
+export async function deleteCopiedRate(db: Db, id: string, versionId: string): Promise<boolean> {
+  const rows = await queryRows<{ id: string }>(
+    db,
+    `DELETE FROM rate_rules WHERE id = $1 AND agreement_version_id = $2 RETURNING id`,
+    [id, versionId],
+  );
+  return rows.length > 0;
+}
+
+export async function replaceClawbackTiers(
+  db: Db,
+  tenantId: string,
+  versionId: string,
+  tiers: Array<{ fromMonth: number; toMonth: number | null; percent: string; productScope: string; institutionId: string | null }>,
+): Promise<void> {
+  await db.query(`DELETE FROM clawback_rules WHERE agreement_version_id = $1`, [versionId]);
+  for (const tier of tiers) {
+    await db.query(
+      `INSERT INTO clawback_rules (
+         tenant_id, agreement_version_id, within_months, percent, from_month, to_month, product_scope, institution_id
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        tenantId,
+        versionId,
+        tier.toMonth ?? tier.fromMonth,
+        tier.percent,
+        tier.fromMonth,
+        tier.toMonth,
+        tier.productScope,
+        tier.institutionId,
+      ],
+    );
+  }
+}
+
+export async function upsertSplit(db: Db, tenantId: string, versionId: string, productId: string | null, rate: string): Promise<void> {
+  if (productId == null) {
+    const updated = await updateSplitRate(db, versionId, rate);
+    if (!updated) {
+      await db.query(
+        `INSERT INTO partner_split_rules (tenant_id, agreement_version_id, product_id, rate) VALUES ($1, $2, NULL, $3)`,
+        [tenantId, versionId, rate],
+      );
+    }
+    return;
+  }
+  const rows = await queryRows<{ id: string }>(
+    db,
+    `UPDATE partner_split_rules SET rate = $3
+     WHERE agreement_version_id = $1 AND product_id = $2
+     RETURNING id`,
+    [versionId, productId, rate],
+  );
+  if (rows.length === 0) {
+    await db.query(
+      `INSERT INTO partner_split_rules (tenant_id, agreement_version_id, product_id, rate) VALUES ($1, $2, $3, $4)`,
+      [tenantId, versionId, productId, rate],
+    );
+  }
+}
+
 export async function updateRateValue(db: Db, id: string, versionId: string, rateValue: string): Promise<boolean> {
   const rows = await queryRows<{ id: string }>(
     db,
@@ -523,7 +738,10 @@ export async function updateClawback(
 ): Promise<boolean> {
   const rows = await queryRows<{ id: string }>(
     db,
-    `UPDATE clawback_rules SET within_months = $2, percent = $3 WHERE agreement_version_id = $1 RETURNING id`,
+    `UPDATE clawback_rules
+     SET within_months = $2, percent = $3, to_month = $2
+     WHERE agreement_version_id = $1 AND product_scope IS NULL
+     RETURNING id`,
     [versionId, input.withinMonths, input.percent],
   );
   return rows.length > 0;
@@ -563,8 +781,12 @@ export async function copySettingsVersion(db: Db, fromVersionId: string, toVersi
     [fromVersionId, toVersionId],
   );
   await db.query(
-    `INSERT INTO clawback_rules (tenant_id, agreement_version_id, within_months, percent)
-     SELECT tenant_id, $2, within_months, percent FROM clawback_rules WHERE agreement_version_id = $1`,
+    `INSERT INTO clawback_rules (
+       tenant_id, agreement_version_id, within_months, percent, from_month, to_month, product_scope, institution_id
+     )
+     SELECT tenant_id, $2, within_months, percent, COALESCE(from_month, 0), COALESCE(to_month, within_months),
+            product_scope, institution_id
+     FROM clawback_rules WHERE agreement_version_id = $1`,
     [fromVersionId, toVersionId],
   );
   await db.query(

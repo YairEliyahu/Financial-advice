@@ -6,6 +6,7 @@ export interface DealExplanations {
   scope: string | null;
   trailingAnnual: string | null;
   trailingMonthly: string | null;
+  trailingNet: string | null;
   agencyShare: string | null;
   myShare: string | null;
   received: string | null;
@@ -36,7 +37,11 @@ export function trailingAnnualExplanation(input: { gross: string; vat: string; n
 }
 
 export function trailingMonthlyExplanation(input: { annual: string; monthly: string }): string {
-  return `הסכום השנתי ${input.annual} חלקי 12 ← ${input.monthly}.`;
+  return `הסכום השנתי ${input.annual} חלקי 12 ← ${input.monthly} ברוטו, לפני חילוץ מע״מ.`;
+}
+
+export function trailingNetExplanation(input: { gross: string; vat: string; net: string }): string {
+  return `מהברוטו ${input.gross} מחלצים רק מע״מ ${input.vat} ← ${input.net} נטו. חלק הסוכנות והוצאות המטה לא יורדים משכר הבסיס.`;
 }
 
 export function agencyShareExplanation(input: {
@@ -199,6 +204,7 @@ export function legacyExplanations(): DealExplanations {
     scope: legacyExplanation,
     trailingAnnual: legacyExplanation,
     trailingMonthly: legacyExplanation,
+    trailingNet: legacyExplanation,
     agencyShare: legacyExplanation,
     myShare: legacyExplanation,
     received: legacyExplanation,

@@ -1,3 +1,4 @@
+import { elapsedMonths, productScopeForName, selectClawbackPercent } from '../clawback/clawback.rules.js';
 import {
   agencyShareExplanation,
   clawbackExplanation,
@@ -11,6 +12,7 @@ import {
   successFeeOpenExplanation,
   trailingAnnualExplanation,
   trailingMonthlyExplanation,
+  trailingNetExplanation,
   type DealExplanations,
 } from '../../../../shared/explanations.js';
 import { annualPaymentOnceValue, labels, type DecisionKey } from '../../../../shared/labels.js';
@@ -288,6 +290,7 @@ function emptyExplanations(): DealExplanations {
     scope: null,
     trailingAnnual: null,
     trailingMonthly: null,
+    trailingNet: null,
     agencyShare: null,
     myShare: null,
     received: null,
@@ -323,6 +326,7 @@ function explanationsFor(input: {
   const trailingGross = words(input.figures.trailingAnnualGrossAgorot);
   const trailingNet = words(input.figures.trailingAnnualNetAgorot);
   const trailingMonthly = words(input.figures.trailingMonthlyGrossAgorot);
+  const trailingMonthlyNet = words(input.figures.trailingMonthlyNetAgorot);
   const ongoing = words(input.figures.ongoingAnnualGrossAgorot);
   const due = gross ?? formatAgorotWords(0n);
   const received = formatAgorotWords(0n);
@@ -330,6 +334,10 @@ function explanationsFor(input: {
     scope: scope && input.successFeeOpen ? `${scope} ${successFeeOpenExplanation()}` : scope,
     trailingAnnual: trailingGross && trailingNet ? trailingAnnualExplanation({ gross: trailingGross, vat, net: trailingNet, versionDate }) : null,
     trailingMonthly: trailingGross && trailingMonthly ? trailingMonthlyExplanation({ annual: trailingGross, monthly: trailingMonthly }) : null,
+    trailingNet:
+      trailingMonthly && trailingMonthlyNet
+        ? trailingNetExplanation({ gross: trailingMonthly, vat, net: trailingMonthlyNet })
+        : null,
     agencyShare: afterHq && agency ? agencyShareExplanation({ hq, afterHq, agencyPercent: formatComplementPlain(input.splitRate), agency, versionDate }) : null,
     myShare: scope ?? (net ? myShareExplanation({ net, hq, split, vat, versionDate }) : null),
     received: receivedExplanation(received),
@@ -722,6 +730,10 @@ export function planClientLeft(input: {
   scopeGrossAgorot: bigint;
   scopeNetAgorot: bigint;
   alreadySettled: boolean;
+  enabled?: boolean;
+  productName?: string | null;
+  institutionId?: string | null;
+  transferIn?: boolean;
 }): ClawbackPlan {
   if (input.alreadySettled) {
     return { applied: false, message: labels.noClawback, amountAgorot: null, netAgorot: null, rule: null };
@@ -730,13 +742,39 @@ export function planClientLeft(input: {
   if (!selected) {
     return { applied: false, message: labels.noClawback, amountAgorot: null, netAgorot: null, rule: null };
   }
+  const versionRules = input.clawbacks.filter((item) => item.versionId === selected.versionId);
+  const tiers = versionRules.map((item) => ({
+    fromMonth: item.fromMonth ?? 0,
+    toMonth: item.toMonth === undefined ? item.withinMonths : item.toMonth,
+    percent: item.percent,
+    productScope: item.productScope ?? null,
+    institutionId: item.institutionId ?? null,
+  }));
+  const scoped = tiers.some((tier) => tier.productScope != null);
+  const productScope = input.productName ? productScopeForName(input.productName) : null;
+  const eligible = input.productName == null ? true : !scoped || productScope != null;
+  const percent = selectClawbackPercent({
+    enabled: input.enabled !== false,
+    eligible,
+    elapsedMonths: elapsedMonths(input.dealDate, input.leftOn),
+    productScope,
+    institutionId: input.institutionId ?? null,
+    tiers,
+  });
+  const matched = tiers.find((tier) => tier.percent === percent && (productScope == null || tier.productScope === productScope || tier.productScope == null));
   const base = clawbackBaseFrom(input.decisions, selected.versionId);
-  const rule = { ...selected, base };
-  if (!clawbackApplies(input.dealDate, input.leftOn, selected.withinMonths)) {
+  const rule = {
+    versionId: selected.versionId,
+    withinMonths: matched?.toMonth ?? selected.withinMonths,
+    percent,
+    validFrom: selected.validFrom,
+    base,
+  };
+  if (percent === '0') {
     return { applied: false, message: labels.noClawback, amountAgorot: null, netAgorot: null, rule };
   }
   const amounts = clawbackLineAmounts({
-    percent: selected.percent,
+    percent,
     scopeGrossAgorot: input.scopeGrossAgorot,
     scopeNetAgorot: input.scopeNetAgorot,
     base,

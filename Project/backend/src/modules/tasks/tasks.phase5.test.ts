@@ -9,7 +9,7 @@ import { createApp } from '../../app/createApp.js';
 import { closePool, getPool } from '../../db/pool.js';
 import { ensureRlsTester } from '../../db/rlsTester.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
-import { queryRows, withTenantTransaction } from '../../db/transaction.js';
+import { getOwnerPool, queryRows, withOwnerTenantTransaction, withTenantTransaction } from '../../db/transaction.js';
 import { hashPassword } from '../auth/password.js';
 import { jerusalemToday } from '../dashboard/dates.js';
 import { dashboard } from '../dashboard/dashboard.service.js';
@@ -47,7 +47,7 @@ async function applyTasksMigration(): Promise<void> {
   const sql = await readFile(migrationPath, 'utf8');
   for (let attempt = 0; attempt < 8; attempt += 1) {
     try {
-      await getPool().query(sql);
+      await getOwnerPool().query(sql);
       return;
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
@@ -108,7 +108,7 @@ describe.skipIf(!databaseUrl)('phase 5 tasks', () => {
   afterAll(async () => {
     process.off('warning', onWarning);
     if (!databaseUrl) return;
-    await withTenantTransaction(tenantId, async (db) => {
+    await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`DELETE FROM tasks WHERE tenant_id = $1`, [tenantId]);
       await db.query(`DELETE FROM task_kinds WHERE tenant_id = $1`, [tenantId]);
       await db.query(`DELETE FROM clients WHERE tenant_id = $1`, [tenantId]);

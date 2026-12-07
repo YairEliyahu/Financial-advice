@@ -116,7 +116,7 @@ test('expected deal shows the estimate, is absorbed into the portfolio, and targ
   });
 
   await page.goto('/dashboard');
-  const card = page.locator('article.kpi', { has: page.getByRole('link', { name: 'יעדים חודשיים' }) });
+  const card = page.locator('article.targets-card');
   await expect(card).toContainText('100%');
   await expect(card).toContainText('1,000,000');
 });

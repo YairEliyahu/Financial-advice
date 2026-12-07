@@ -597,6 +597,32 @@ export async function listClientActivity(
   }));
 }
 
+export async function findClientByIdHash(
+  db: Db,
+  hash: string,
+): Promise<{ id: string; normalizedName: string; archived: boolean } | null> {
+  const rows = await queryRows<{ id: string; normalized_name: string; archived: boolean }>(
+    db,
+    `SELECT id, normalized_name, (archived_at IS NOT NULL) AS archived
+     FROM clients
+     WHERE id_number_hash = $1 AND merged_into_client_id IS NULL
+     LIMIT 1`,
+    [hash],
+  );
+  const row = rows[0];
+  return row ? { id: row.id, normalizedName: row.normalized_name, archived: row.archived } : null;
+}
+
+export async function insertImportedActivity(db: Db, clientId: string): Promise<void> {
+  await db.query(
+    `INSERT INTO client_activity (tenant_id, client_id, kind, label_he)
+     SELECT tenant_id, id, 'imported', 'יובא מקובץ'
+     FROM clients
+     WHERE id = $1`,
+    [clientId],
+  );
+}
+
 export async function findByNormalizedName(db: Db, normalizedName: string): Promise<ClientRecord | null> {
   const rows = await queryRows<{ id: string }>(
     db,
@@ -618,7 +644,9 @@ export async function archiveClient(db: Db, clientId: string): Promise<ClientRec
   const rows = await queryRows<{ id: string }>(
     db,
     `UPDATE clients
-     SET archived_at = COALESCE(archived_at, now())
+     SET archived_at = COALESCE(archived_at, now()),
+         archive_reason = COALESCE(archive_reason, 'mistake'),
+         left_on = NULL
      WHERE id = $1 AND merged_into_client_id IS NULL
      RETURNING id`,
     [clientId],
@@ -627,7 +655,50 @@ export async function archiveClient(db: Db, clientId: string): Promise<ClientRec
   return findClient(db, clientId);
 }
 
+export async function markClientLeft(db: Db, clientId: string, leftOn: string): Promise<ClientRecord | null> {
+  await db.query(
+    `INSERT INTO client_activity (tenant_id, client_id, kind, label_he)
+     SELECT tenant_id, id, 'left', 'הלקוח עזב'
+     FROM clients
+     WHERE id = $1 AND archived_at IS NULL AND merged_into_client_id IS NULL`,
+    [clientId],
+  );
+  const rows = await queryRows<{ id: string }>(
+    db,
+    `UPDATE clients
+     SET archived_at = COALESCE(archived_at, now()), archive_reason = 'left', left_on = $2::date
+     WHERE id = $1 AND merged_into_client_id IS NULL
+     RETURNING id`,
+    [clientId, leftOn],
+  );
+  if (!rows[0]) return null;
+  return findClient(db, clientId);
+}
+
 export async function restoreClient(db: Db, clientId: string): Promise<ClientRecord | null> {
+  await db.query(
+    `UPDATE commission_lines cl
+     SET voided_at = now()
+     FROM deals d, clients c
+     WHERE cl.deal_id = d.id
+       AND d.client_id = c.id
+       AND c.id = $1
+       AND c.archive_reason = 'left'
+       AND cl.kind = 'clawback'
+       AND cl.voided_at IS NULL
+       AND cl.left_on = c.left_on`,
+    [clientId],
+  );
+  await db.query(
+    `UPDATE client_assets a
+     SET status = 'active', closed_on = NULL
+     FROM clients c
+     WHERE a.client_id = c.id
+       AND c.id = $1
+       AND c.archive_reason = 'left'
+       AND a.closed_on = c.left_on`,
+    [clientId],
+  );
   await db.query(
     `INSERT INTO client_activity (tenant_id, client_id, kind, label_he)
      SELECT tenant_id, id, 'restored', 'שוחזר מהארכיון'
@@ -638,7 +709,7 @@ export async function restoreClient(db: Db, clientId: string): Promise<ClientRec
   const rows = await queryRows<{ id: string }>(
     db,
     `UPDATE clients
-     SET archived_at = NULL
+     SET archived_at = NULL, archive_reason = NULL, left_on = NULL
      WHERE id = $1 AND merged_into_client_id IS NULL
      RETURNING id`,
     [clientId],

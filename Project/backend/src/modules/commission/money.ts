@@ -55,10 +55,7 @@ function percentWords(hundredths: bigint): string {
 
 export function formatRatePercent(value: string): string {
   const { num, den } = parseDecimal(value);
-  const scaled = roundDiv(num * 10000n, den);
-  const whole = scaled / 100n;
-  const fraction = (scaled % 100n).toString().padStart(2, '0');
-  return `${whole.toString()}.${fraction}%`;
+  return percentWords(roundDiv(num * 10000n, den));
 }
 
 export function formatRatePlain(value: string): string {

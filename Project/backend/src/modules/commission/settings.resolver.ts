@@ -50,6 +50,10 @@ export interface SettingsClawbackRule {
   versionId: string;
   withinMonths: number;
   percent: string;
+  fromMonth?: number;
+  toMonth?: number | null;
+  productScope?: string | null;
+  institutionId?: string | null;
 }
 
 export interface SettingsDecision {

@@ -1,0 +1,324 @@
+'use client';
+
+import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { labels } from '../../shared/labels';
+import { useHoldings, useInstitutions, useProducts } from '../hooks/useAppData';
+import { api } from '../lib/api';
+import { jerusalemToday, shekelsToAgorot } from '../lib/format';
+import type { ClientAsset } from '../lib/types';
+import { DateField } from './DateField';
+import { HelpTip } from './HelpTip';
+import { ProductRemovalDialog } from './ProductRemoval';
+
+const text = labels.clientProducts;
+
+export interface ProductDraft {
+  key: string;
+  assetId?: string;
+  institutionId: string;
+  productId: string;
+  policyNumber: string;
+  balance: string;
+  monthly: string;
+  oneTime: string;
+  joinedOn: string;
+  newGathering: boolean;
+  locked: boolean;
+  openedOn: string;
+}
+
+export interface ProductRowError {
+  index: number;
+  message: string;
+}
+
+interface Preview {
+  trailingLabel: string | null;
+  trailingHelp: string;
+  missingTrailing: boolean;
+  scopeLabel: string | null;
+  scopeHelp: string;
+  message: string | null;
+}
+
+function agorotInput(value: number | null | undefined): string {
+  if (value == null) return '';
+  const whole = Math.trunc(value / 100);
+  const fraction = String(Math.abs(value % 100)).padStart(2, '0');
+  return fraction === '00' ? String(whole) : `${whole}.${fraction}`;
+}
+
+export function draftFromAsset(asset: ClientAsset): ProductDraft {
+  return {
+    key: asset.id,
+    assetId: asset.id,
+    institutionId: asset.institutionId,
+    productId: asset.productId,
+    policyNumber: asset.policyNumber ?? '',
+    balance: agorotInput(asset.current?.balanceAgorot),
+    monthly: agorotInput(asset.current?.monthlyDepositAgorot),
+    oneTime: agorotInput(asset.current?.oneTimeDepositAgorot),
+    joinedOn: asset.openedOn,
+    newGathering: false,
+    locked: true,
+    openedOn: asset.openedOn,
+  };
+}
+
+export function emptyDraft(): ProductDraft {
+  return {
+    key: crypto.randomUUID(),
+    institutionId: '',
+    productId: '',
+    policyNumber: '',
+    balance: '',
+    monthly: '',
+    oneTime: '',
+    joinedOn: '',
+    newGathering: false,
+    locked: false,
+    openedOn: jerusalemToday(),
+  };
+}
+
+export function productsPayload(rows: ProductDraft[]) {
+  return rows.map((row) => {
+    const balance = row.balance.trim() ? shekelsToAgorot(row.balance) : null;
+    const monthly = row.monthly.trim() ? shekelsToAgorot(row.monthly) : null;
+    const oneTime = row.oneTime.trim() ? shekelsToAgorot(row.oneTime) : null;
+    return {
+      ...(row.assetId ? { assetId: row.assetId } : {}),
+      institutionId: row.institutionId,
+      productId: row.productId,
+      policyNumber: row.policyNumber.trim() || null,
+      balanceAgorot: balance,
+      monthlyDepositAgorot: monthly,
+      oneTimeDepositAgorot: oneTime,
+      joinedOn: row.joinedOn || null,
+      newGathering: row.locked ? false : row.newGathering,
+    };
+  });
+}
+
+function ProductRow({
+  row,
+  index,
+  error,
+  institutions,
+  products,
+  onChange,
+  onRemove,
+}: {
+  row: ProductDraft;
+  index: number;
+  error?: string;
+  institutions: Array<{ id: string; nameHe: string }>;
+  products: Array<{ id: string; nameHe: string; active: boolean }>;
+  onChange: (next: ProductDraft) => void;
+  onRemove: () => void;
+}) {
+  const base = useId();
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const product = products.find((item) => item.id === row.productId);
+  const risks = product?.nameHe.trim() === 'סיכונים';
+  const choices = products.filter((item) => item.active || item.id === row.productId);
+
+  useEffect(() => {
+    if (!row.institutionId || !row.productId || !row.balance.trim()) {
+      setPreview(null);
+      return;
+    }
+    let balance: number | null;
+    let monthly: number | null;
+    let oneTime: number | null;
+    try {
+      balance = shekelsToAgorot(row.balance);
+      monthly = row.monthly.trim() ? shekelsToAgorot(row.monthly) : null;
+      oneTime = row.oneTime.trim() ? shekelsToAgorot(row.oneTime) : null;
+    } catch {
+      setPreview(null);
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      void api<{ preview: Preview }>('/api/clients/product-preview', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...(row.assetId ? { assetId: row.assetId } : {}),
+          institutionId: row.institutionId,
+          productId: row.productId,
+          balanceAgorot: balance,
+          monthlyDepositAgorot: monthly,
+          oneTimeDepositAgorot: oneTime,
+          joinedOn: row.joinedOn || null,
+          newGathering: row.locked ? false : row.newGathering,
+        }),
+      })
+        .then((payload) => setPreview(payload.preview))
+        .catch(() => setPreview(null));
+    }, 250);
+    return () => window.clearTimeout(handle);
+  }, [row.institutionId, row.productId, row.balance, row.monthly, row.oneTime, row.joinedOn, row.newGathering, row.assetId, row.locked]);
+
+  return (
+    <article className="product-row" aria-label={`מוצר ${index + 1}`}>
+      <div className="product-row-head">
+        <strong>
+          {text.section} {index + 1}
+        </strong>
+        <button className="btn btn-ghost icon-btn" type="button" aria-label={text.remove} onClick={onRemove}>
+          ✕
+        </button>
+      </div>
+      <label htmlFor={`${base}-company`}>{text.company}</label>
+      <select
+        id={`${base}-company`}
+        value={row.institutionId}
+        required
+        onChange={(event) => onChange({ ...row, institutionId: event.target.value })}
+      >
+        <option value="">{text.chooseCompany}</option>
+        {institutions.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.nameHe}
+          </option>
+        ))}
+      </select>
+      <label htmlFor={`${base}-product`}>{text.product}</label>
+      <select
+        id={`${base}-product`}
+        value={row.productId}
+        required
+        onChange={(event) => onChange({ ...row, productId: event.target.value })}
+      >
+        <option value="">{text.chooseProduct}</option>
+        {choices.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.nameHe}
+          </option>
+        ))}
+      </select>
+      <label htmlFor={`${base}-policy`}>{text.policy}</label>
+      <input id={`${base}-policy`} value={row.policyNumber} onChange={(event) => onChange({ ...row, policyNumber: event.target.value })} />
+      <label htmlFor={`${base}-balance`}>{text.balance}</label>
+      <input
+        id={`${base}-balance`}
+        inputMode="decimal"
+        required={!risks}
+        value={row.balance}
+        onChange={(event) => onChange({ ...row, balance: event.target.value })}
+      />
+      <label htmlFor={`${base}-monthly`}>{text.monthly}</label>
+      <input
+        id={`${base}-monthly`}
+        inputMode="decimal"
+        value={row.monthly}
+        onChange={(event) => onChange({ ...row, monthly: event.target.value })}
+      />
+      <label htmlFor={`${base}-once`}>{text.oneTime}</label>
+      <input
+        id={`${base}-once`}
+        inputMode="decimal"
+        value={row.oneTime}
+        onChange={(event) => onChange({ ...row, oneTime: event.target.value })}
+      />
+      <label htmlFor={`${base}-joined`}>{text.joined}</label>
+      <DateField id={`${base}-joined`} max={jerusalemToday()} value={row.joinedOn} onChange={(joinedOn) => onChange({ ...row, joinedOn })} />
+      <div className="switch-row">
+        <button
+          type="button"
+          role="switch"
+          className={row.newGathering ? 'switch on' : 'switch'}
+          aria-checked={row.newGathering}
+          aria-label={text.gathering}
+          disabled={row.locked}
+          onClick={() => onChange({ ...row, newGathering: !row.newGathering })}
+        >
+          <span />
+        </button>
+        <span>{row.newGathering ? text.gathering : text.existing}</span>
+      </div>
+      {preview ? (
+        <div className="product-preview">
+          <p>
+            {text.trailing}: {preview.trailingLabel ?? '—'}
+            <HelpTip text={preview.trailingHelp} />
+          </p>
+          {preview.missingTrailing ? <p className="error">{text.missing}</p> : null}
+          {row.newGathering && !row.locked ? (
+            <p>
+              {text.scope}: {preview.scopeLabel ?? '—'}
+              <HelpTip text={preview.scopeHelp} />
+            </p>
+          ) : null}
+          {preview.message ? <p className="error">{preview.message}</p> : null}
+        </div>
+      ) : null}
+      {error ? <p className="error">{error}</p> : null}
+    </article>
+  );
+}
+
+export function ClientProducts({
+  clientId,
+  rows,
+  onChange,
+  errors,
+}: {
+  clientId?: string;
+  rows: ProductDraft[];
+  onChange: Dispatch<SetStateAction<ProductDraft[]>>;
+  errors: ProductRowError[];
+}) {
+  const catalog = useProducts();
+  const institutions = useInstitutions();
+  const holdings = useHoldings(clientId ?? '');
+  const [removing, setRemoving] = useState<ProductDraft | null>(null);
+  const seeded = useRef(false);
+  const products = (catalog.data?.products ?? []) as Array<{ id: string; nameHe: string; active: boolean }>;
+  const companies = (institutions.data?.institutions ?? []) as Array<{ id: string; nameHe: string }>;
+
+  useEffect(() => {
+    if (!clientId || seeded.current || !holdings.data) return;
+    seeded.current = true;
+    const next = holdings.data.assets.filter((asset) => asset.status !== 'closed').map(draftFromAsset);
+    if (next.length === 0) return;
+    onChange((current) => (current.length > 0 ? current : next));
+  }, [clientId, holdings.data, onChange]);
+
+  return (
+    <section className="product-section" aria-labelledby="client-products-title">
+      <div className="asset-head">
+        <h3 id="client-products-title">{text.section}</h3>
+        <button className="btn btn-secondary" type="button" onClick={() => onChange([...rows, emptyDraft()])}>
+          {text.add}
+        </button>
+      </div>
+      {rows.map((row, index) => (
+        <ProductRow
+          key={row.key}
+          row={row}
+          index={index}
+          error={errors.find((item) => item.index === index)?.message}
+          institutions={companies}
+          products={products}
+          onChange={(next) => onChange(rows.map((item) => (item.key === row.key ? next : item)))}
+          onRemove={() => {
+            if (row.assetId) setRemoving(row);
+            else onChange(rows.filter((item) => item.key !== row.key));
+          }}
+        />
+      ))}
+      {removing?.assetId ? (
+        <ProductRemovalDialog
+          assetId={removing.assetId}
+          openedOn={removing.openedOn}
+          onClose={() => setRemoving(null)}
+          onDone={() => {
+            onChange(rows.filter((item) => item.key !== removing.key));
+            setRemoving(null);
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}

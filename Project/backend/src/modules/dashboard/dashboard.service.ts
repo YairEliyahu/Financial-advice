@@ -12,8 +12,9 @@ import { PRODUCT_LABELS } from '../commission/catalog.js';
 import { formatAgorotWords, jsonMoneyToAgorot } from '../commission/money.js';
 import * as agreementsModel from '../agreements/agreements.model.js';
 import * as dealsModel from '../deals/deals.model.js';
+import { loadBoard } from './dashboard.board.js';
 import { loadCards } from './dashboard.cards.js';
-import { hebrewMonthLabel, jerusalemToday, monthBounds, rangeBounds, rangeLabel, yearBounds, type DashboardRange } from './dates.js';
+import { hebrewMonthLabel, jerusalemToday, monthBounds, previousPeriod, rangeBounds, rangeLabel, yearBounds, type DashboardRange } from './dates.js';
 
 function inRange(date: string | null, start: string, end: string): boolean {
   return date != null && date >= start && date < end;
@@ -90,7 +91,13 @@ function bucketsFor(start: string, end: string, grain: 'day' | 'month'): string[
   return keys;
 }
 
-export async function dashboard(tenantId: string, year: number, month: number, range: DashboardRange) {
+export async function dashboard(
+  tenantId: string,
+  year: number,
+  month: number,
+  range: DashboardRange,
+  custom?: { from: string; to: string },
+) {
   return withTenantTransaction(tenantId, async (db) => {
     const deals = await dealsModel.listDeals(db);
     const targets = await agreementsModel.getTargets(db);
@@ -103,7 +110,8 @@ export async function dashboard(tenantId: string, year: number, month: number, r
     const today = jerusalemToday();
     const monthRange = monthBounds(year, month);
     const yearRange = yearBounds(year);
-    const selected = rangeBounds(range, year, month);
+    const selected = rangeBounds(range, year, month, custom);
+    const previous = previousPeriod(range, year, month, selected);
     const grain = range === 'month' ? 'day' : 'month';
     const absorbed = deals.filter((deal) => deal.dealStatus === 'ABSORBED');
     const aumDeals = absorbed.filter((deal) => deal.entersAum);
@@ -271,6 +279,15 @@ export async function dashboard(tenantId: string, year: number, month: number, r
         reconciliationStatus: deal.reconciliationStatus,
       }));
 
+    const board = await loadBoard(db, {
+      range,
+      year,
+      month,
+      bounds: selected,
+      previous,
+      today,
+      monthLabel: hebrewMonthLabel(year, month),
+    });
     const cards = await loadCards(db, {
       year,
       month,
@@ -300,6 +317,7 @@ export async function dashboard(tenantId: string, year: number, month: number, r
       clientCount,
       todayTaskCount,
       cards,
+      board,
       discrepancies,
       activity,
       aum: { total: aumTotal, base, partnership },

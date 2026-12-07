@@ -11,12 +11,35 @@ const moneyFormatter = new Intl.NumberFormat('he-IL', {
   maximumFractionDigits: 2,
 });
 
+const dashboardMoneyFormatter = new Intl.NumberFormat('he-IL', {
+  style: 'currency',
+  currency: 'ILS',
+  maximumFractionDigits: 0,
+});
+
 const numberFormatter = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 1 });
 
 const percentFormatter = new Intl.NumberFormat('he-IL', {
   style: 'percent',
   maximumFractionDigits: 1,
 });
+
+export function formatDateTime(value: string | null | undefined): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jerusalem',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? '';
+  return `${pick('day')}/${pick('month')}/${pick('year')} ${pick('hour')}:${pick('minute')}`;
+}
 
 export function formatDate(value: string | null | undefined): string {
   if (!value) {
@@ -83,6 +106,13 @@ export function formatIls(value: number | null | undefined): string {
     return '—';
   }
   return moneyFormatter.format(value);
+}
+
+export function formatDashboardIls(value: number | null | undefined): string {
+  if (value == null || Number.isNaN(value)) {
+    return '—';
+  }
+  return dashboardMoneyFormatter.format(value);
 }
 
 export function formatCount(value: number): string {

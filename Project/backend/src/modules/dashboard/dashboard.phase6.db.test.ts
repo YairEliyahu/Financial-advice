@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -370,20 +370,12 @@ describe.skipIf(!databaseUrl || !ownerUrl)('phase 6 dashboard', () => {
     const phoneB = `05${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
     const password = 'runtime-role-password';
     const passwordHash = await hashPassword(password);
-    const rolePassword = randomBytes(18).toString('hex');
-
     try {
       await applyRuntimeRole();
       const role = await owner.query<{ rolbypassrls: boolean; rolcanlogin: boolean }>(
         `SELECT rolbypassrls, rolcanlogin FROM pg_roles WHERE rolname = 'shadow_app'`,
       );
       expect(role.rows[0]).toEqual({ rolbypassrls: false, rolcanlogin: true });
-      const altered = await owner.query<{ sql: string }>(
-        `SELECT format('ALTER ROLE shadow_app WITH LOGIN PASSWORD %L', $1::text) AS sql`,
-        [rolePassword],
-      );
-      await owner.query(altered.rows[0]!.sql);
-
       await asOwner(tenantA, async (db) => {
         await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'דייר א')`, [tenantA]);
         await db.query(`INSERT INTO users (id, tenant_id, phone, password_hash) VALUES ($1, $2, $3, $4)`, [
@@ -444,10 +436,10 @@ describe.skipIf(!databaseUrl || !ownerUrl)('phase 6 dashboard', () => {
         ]);
       });
 
-      const runtime = new URL(ownerUrl!);
-      runtime.username = 'shadow_app';
-      runtime.password = rolePassword;
-      process.env.DATABASE_URL = runtime.toString();
+      const appUrl = process.env.TEST_APP_DATABASE_URL?.trim();
+      if (!appUrl) throw new Error('TEST_APP_DATABASE_URL is required');
+      process.env.APP_DATABASE_URL = appUrl;
+      process.env.DATABASE_URL = appUrl;
       await closePool();
       const runtimeApp = createApp();
 

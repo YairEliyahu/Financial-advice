@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -75,7 +75,6 @@ describe.skipIf(!databaseUrl)('login under forced row level security', () => {
       path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../db/migrations/014_auth_definer.sql'),
       'utf8',
     );
-    const rolePassword = randomBytes(18).toString('hex');
     const passwordHash = await hashPassword(password);
     const lock = await owner.connect();
     try {
@@ -99,13 +98,6 @@ describe.skipIf(!databaseUrl)('login under forced row level security', () => {
         `SELECT relforcerowsecurity AS forced FROM pg_class WHERE oid = 'public.users'::regclass`,
       );
       expect(forced.rows[0]?.forced).toBe(true);
-      const altered = await owner.query<{ sql: string }>(
-        `SELECT format('ALTER ROLE shadow_app WITH LOGIN PASSWORD %L', $1::text) AS sql`,
-        [rolePassword],
-      );
-      await owner.query(altered.rows[0]!.sql);
-      await owner.query(`GRANT shadow_app TO CURRENT_USER`);
-
       await asOwner(tenantA, async (db) => {
         await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'tenant-a')`, [tenantA]);
         await db.query(`INSERT INTO users (id, tenant_id, phone, password_hash) VALUES ($1, $2, $3, $4)`, [
@@ -155,10 +147,10 @@ describe.skipIf(!databaseUrl)('login under forced row level security', () => {
         hidden.release();
       }
 
-      const runtime = new URL(databaseUrl!);
-      runtime.username = 'shadow_app';
-      runtime.password = rolePassword;
-      process.env.DATABASE_URL = runtime.toString();
+      const appUrl = process.env.TEST_APP_DATABASE_URL?.trim();
+      if (!appUrl) throw new Error('TEST_APP_DATABASE_URL is required');
+      process.env.APP_DATABASE_URL = appUrl;
+      process.env.DATABASE_URL = appUrl;
       await closePool();
       const app = createApp();
 
@@ -185,7 +177,7 @@ describe.skipIf(!databaseUrl)('login under forced row level security', () => {
         expect(names).not.toContain(markerB);
       }
 
-      const runtimePool = new pg.Pool({ connectionString: runtime.toString(), max: 1 });
+      const runtimePool = new pg.Pool({ connectionString: appUrl, max: 1 });
       try {
         const loginRow = await runtimePool.query<{ id: string; tenant_id: string; active: boolean }>(
           `SELECT id, tenant_id, active FROM app_login_user($1)`,

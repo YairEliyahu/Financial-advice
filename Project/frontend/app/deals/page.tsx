@@ -74,11 +74,14 @@ function DealsBody({ today }: { today: string }) {
   const focus = search.get('deal');
   const month = search.get('month');
   const year = search.get('year');
-  const filterLabel = month && /^\d{4}-\d{2}$/.test(month) ? `מסונן לחודש ${month}` : year && /^\d{4}$/.test(year) ? `מסונן לשנת ${year}` : null;
+  const statusParam = search.get('dealStatus');
+  const dealStatus = statusParam === 'SUBMITTED' || statusParam === 'ABSORBED' || statusParam === 'CHURNED' ? statusParam : undefined;
+  const filterLabel = month && /^\d{4}-\d{2}$/.test(month) ? `מסונן לחודש ${month}` : year && /^\d{4}$/.test(year) ? `מסונן לשנת ${year}` : dealStatus ? 'מסונן לפי סטטוס' : null;
   const [dealPage, setDealPage] = useState(1);
   const dealsQuery = useDealsList({
     ...(month && /^\d{4}-\d{2}$/.test(month) ? { month } : {}),
     ...(year && /^\d{4}$/.test(year) && !(month && /^\d{4}-\d{2}$/.test(month)) ? { year } : {}),
+    ...(dealStatus ? { dealStatus } : {}),
     page: dealPage,
   });
   const deals = dealsQuery.data?.deals ?? [];
@@ -112,7 +115,7 @@ function DealsBody({ today }: { today: string }) {
 
   useEffect(() => {
     setDealPage(1);
-  }, [month, year]);
+  }, [month, year, dealStatus]);
 
   useEffect(() => {
     if (dealKindId || kinds.length === 0) return;
@@ -358,7 +361,8 @@ function PreviewCard({ preview }: { preview: Preview }) {
       <FigureList
         rows={[
           { label: labels.scopeFigure, value: preview.scopeLabel, explanation: preview.explanations.scope },
-          { label: labels.trailingFigure, value: preview.trailingLabel, explanation: preview.explanations.trailingMonthly },
+          { label: labels.forecast.trailingGross, value: preview.trailingLabel, explanation: preview.explanations.trailingMonthly ?? labels.trailingHelp },
+          { label: labels.forecast.trailingNet, value: preview.trailingNetLabel, explanation: preview.explanations.trailingNet ?? labels.trailingVatOnly },
           { label: labels.annualTrailing, value: preview.trailingAnnualLabel, explanation: preview.explanations.trailingAnnual },
           { label: labels.kind.ongoing_deposits, value: preview.ongoingAnnualLabel, explanation: preview.explanations.ongoingAnnual },
           { label: labels.agencyShare, value: preview.agencyShareLabel, explanation: preview.explanations.agencyShare },
@@ -532,6 +536,8 @@ function DealCard({
       <FigureList
         rows={[
           { label: labels.scopeFigure, value: deal.scopeLabel, explanation: deal.explanations.scope },
+          { label: labels.forecast.trailingGross, value: deal.trailingLabel, explanation: deal.explanations.trailingMonthly ?? labels.trailingHelp },
+          { label: labels.forecast.trailingNet, value: deal.trailingNetLabel, explanation: deal.explanations.trailingNet ?? labels.trailingVatOnly },
           { label: labels.annualTrailing, value: deal.trailingAnnualLabel, explanation: deal.explanations.trailingAnnual },
           { label: labels.kind.ongoing_deposits, value: deal.ongoingAnnualLabel, explanation: deal.explanations.ongoingAnnual },
           { label: labels.agencyShare, value: deal.agencyShareLabel, explanation: deal.explanations.agencyShare },
@@ -882,6 +888,7 @@ function emptyLegacyPreview(deal: Deal): Preview {
     raiseLabel: deal.raiseLabel ?? '',
     scopeLabel: deal.scopeLabel,
     trailingLabel: deal.trailingLabel,
+    trailingNetLabel: deal.trailingNetLabel,
     trailingAnnualLabel: deal.trailingAnnualLabel,
     ongoingAnnualLabel: deal.ongoingAnnualLabel,
     agencyShareLabel: deal.agencyShareLabel,

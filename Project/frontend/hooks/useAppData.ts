@@ -106,7 +106,7 @@ export function useFeedbackList(filter: { page?: number; q?: string } = {}) {
   });
 }
 
-export function useDashboard(filter: { range: string; month?: string }) {
+export function useDashboard(filter: { range: string; month?: string; from?: string; to?: string }) {
   return useQuery({
     queryKey: queryKeys.dashboard(filter),
     queryFn: () => fetchDashboard(filter),

@@ -8,6 +8,7 @@ import { queryRows, withTenantTransaction, type Db } from '../../db/transaction.
 import { isProductType, listProducts, PRODUCT_LABELS, type ProductType } from '../commission/catalog.js';
 import { agorotToNumeric, formatAgorotWords, shekelsToAgorot } from '../commission/money.js';
 import { hebrewMonthLabel, jerusalemToday, monthBounds } from '../dashboard/dates.js';
+import { loadRaises } from '../dashboard/dashboard.income.js';
 import { estimateOn } from '../expected/expected.service.js';
 import type { DepositKind } from '../expected/expected.rules.js';
 import { previousMonth, progress, sumActuals, sumPipeline, type ActualSlice, type PipelineSlice } from './targets.math.js';
@@ -356,8 +357,9 @@ export async function copyPreviousTargets(tenantId: string, month: string): Prom
 }
 
 export async function recruitmentSummary(db: Db, monthStartDate: string, monthEndDate: string) {
+  const raisesShekels = await loadRaises(db, monthStartDate, monthEndDate);
+  const actualAgorot = Math.round(raisesShekels * 100);
   const data = await slices(db, monthStartDate, monthEndDate);
-  const actual = sumActuals(data.actuals, monthStartDate, monthEndDate, null);
   const pipeline = sumPipeline(data.pipeline, monthStartDate, monthEndDate, null);
   const saved = await queryRows<{ one_time_target_agorot: string }>(
     db,
@@ -367,12 +369,16 @@ export async function recruitmentSummary(db: Db, monthStartDate: string, monthEn
     [monthStartDate],
   );
   const target = agorot(saved[0]?.one_time_target_agorot ?? 0);
-  const state = progress(actual.oneTimeAgorot, target);
-  const actualLabel = words(actual.oneTimeAgorot);
+  const state = progress(actualAgorot, target);
+  const actualLabel = words(actualAgorot);
   const targetLabel = words(target);
   const pipelineLabel = words(pipeline.oneTimeAgorot);
   return {
-    valueShekels: actual.oneTimeAgorot / 100,
+    valueShekels: actualAgorot / 100,
+    targetShekels: target / 100,
+    remainingShekels: state.defined ? Math.max(0, target - actualAgorot) / 100 : null,
+    percent: state.percent,
+    defined: state.defined,
     note: state.defined ? `${state.percent}% · יעד ${targetLabel}` : text.undefined,
     explanation: recruitmentCardExplanation({
       actual: actualLabel,
@@ -381,4 +387,29 @@ export async function recruitmentSummary(db: Db, monthStartDate: string, monthEn
       defined: state.defined,
     }),
   };
+}
+
+export async function saveRevenueTarget(tenantId: string, month: string, shekels: string): Promise<{ month: string; targetShekels: number }> {
+  const start = monthStart(month);
+  const target = nonNegative(shekels);
+  return withTenantTransaction(tenantId, async (db) => {
+    await db.query(
+      `INSERT INTO monthly_revenue_targets (tenant_id, month, target_agorot)
+       VALUES ($1, $2::date, $3)
+       ON CONFLICT (tenant_id, month)
+       DO UPDATE SET target_agorot = EXCLUDED.target_agorot, updated_at = now()`,
+      [tenantId, start, target],
+    );
+    return { month: start.slice(0, 7), targetShekels: Number(target) / 100 };
+  });
+}
+
+export async function saveQuietDays(tenantId: string, days: number): Promise<{ quietDays: number }> {
+  return withTenantTransaction(tenantId, async (db) => {
+    await db.query(
+      `UPDATE tenants SET quiet_contact_days = $2 WHERE id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`,
+      [tenantId, days],
+    );
+    return { quietDays: days };
+  });
 }

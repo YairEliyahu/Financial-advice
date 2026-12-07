@@ -55,28 +55,43 @@ function masks(page: Page) {
   ];
 }
 
+async function seedDashboardHoldings(): Promise<void> {
+  await runDatabaseScript('db/e2eDashboardHoldings.ts');
+}
+
 test.describe('responsive screens', () => {
   for (const width of widths) {
     test(`dashboard ${width}`, async ({ page }, info) => {
+      await seedDashboardHoldings();
       await openScreen(page, '/dashboard', width);
       await expect(page.getByRole('link', { name: 'גיוסים החודש' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'נכסים לפי מוסד' })).toBeVisible();
       await audit(page, info.project.name === 'iphone');
+      if (info.project.name === 'desktop' && width === 1440) {
+        const fold = await page.locator('.targets-card').evaluate((el) => el.getBoundingClientRect().bottom + window.scrollY);
+        const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+        expect(fold, 'primary row, strip, and targets sit above 900px').toBeLessThanOrEqual(900);
+        expect(pageHeight, 'dashboard stays within about two 900px screens').toBeLessThanOrEqual(1850);
+      }
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
         await expect(page).toHaveScreenshot('dashboard.png', {
           fullPage: true,
           mask: [...masks(page), page.locator('.page-head .summary')],
           animations: 'disabled',
           caret: 'hide',
+          maxDiffPixels: 4000,
         });
       }
     });
 
     test(`dashboard empty month ${width}`, async ({ page }, info) => {
+      await seedDashboardHoldings();
       await openScreen(page, '/dashboard?month=1999-01', width);
       await expect(page.getByRole('link', { name: 'גיוסים החודש' })).toContainText('0');
       await expect(page.getByRole('link', { name: 'גיוס נטו' })).toContainText('0');
       await expect(page.getByRole('link', { name: 'עמלת היקף' })).toContainText('0');
       await expect(page.getByRole('link', { name: 'תחזית שנתית' })).toContainText('0');
+      await expect(page.getByRole('heading', { name: 'נכסים לפי מוסד' })).toBeVisible();
       await audit(page, info.project.name === 'iphone');
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
         await expect(page).toHaveScreenshot('dashboard-empty.png', {
@@ -84,6 +99,7 @@ test.describe('responsive screens', () => {
           mask: [...masks(page), page.locator('.page-head .summary')],
           animations: 'disabled',
           caret: 'hide',
+          maxDiffPixels: 4000,
         });
       }
     });

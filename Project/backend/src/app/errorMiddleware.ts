@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { DomainError } from '../domain/errors.js';
+import { DomainError, ProductRowsError } from '../domain/errors.js';
 import {
   CalculationBaseRequiredError,
   ProductNotValidForManufacturerError,
@@ -26,6 +26,11 @@ const messages: Record<string, { status: number; error: string }> = {
   IMPORT_EMPTY: { status: 400, error: 'הקובץ לא מכיל גיליון' },
   IMPORT_NO_NAME_COLUMN: { status: 400, error: 'בקובץ חסרה עמודה בשם «שם לקוח»' },
   IMPORT_FILE_TYPE: { status: 400, error: 'אפשר לייבא רק קובץ אקסל מסוג xlsx' },
+  IMPORT_TOO_LARGE: { status: 413, error: 'אפשר לייבא עד 5,000 שורות' },
+  IMPORT_SHEET: { status: 400, error: 'בקובץ חסר גיליון לקוחות או גיליון מוצרים' },
+  IMPORT_HEADERS: { status: 400, error: 'בגיליון חסרות עמודות חובה' },
+  IMPORT_INVALID: { status: 422, error: 'יש שגיאות בקובץ. לא יובא דבר.' },
+  IMPORT_CONFLICT: { status: 409, error: 'הייבוא נעצר כי נוצרה כפילות. לא נשמר דבר.' },
   NAME_TOO_SHORT: { status: 400, error: 'השם קצר מדי' },
   ASSET_NOT_FOUND: { status: 404, error: 'הנכס לא נמצא' },
   TASK_NOT_FOUND: { status: 404, error: 'המשימה לא נמצאה' },
@@ -51,11 +56,22 @@ const messages: Record<string, { status: number; error: string }> = {
   BAD_MONTH: { status: 400, error: 'חודש לא תקין' },
 };
 
-export function errorMiddleware(error: unknown, _req: Request, res: Response, _next: NextFunction): void {
+export function domainErrorText(error: unknown): string {
   if (error instanceof DomainError) {
     const mapped = messages[error.code] ?? { status: 400, error: 'הבקשה לא תקינה' };
-    const errorText = error.message !== error.code ? error.message : mapped.error;
-    res.status(mapped.status).json({ error: errorText });
+    return error.message !== error.code ? error.message : mapped.error;
+  }
+  return 'השמירה נכשלה';
+}
+
+export function errorMiddleware(error: unknown, _req: Request, res: Response, _next: NextFunction): void {
+  if (error instanceof ProductRowsError) {
+    res.status(422).json({ error: 'יש שגיאות במוצרים', rows: error.rows });
+    return;
+  }
+  if (error instanceof DomainError) {
+    const mapped = messages[error.code] ?? { status: 400, error: 'הבקשה לא תקינה' };
+    res.status(mapped.status).json({ error: domainErrorText(error) });
     return;
   }
   if (error instanceof ProductNotValidForManufacturerError) {

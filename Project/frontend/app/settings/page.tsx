@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { labels, type CommissionKind } from '../../../shared/labels';
 import { DateField } from '../../components/DateField';
+import { HelpTip } from '../../components/HelpTip';
 import { FeedbackNotes } from '../../components/FeedbackNotes';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { Shell } from '../../components/Shell';
@@ -10,6 +11,7 @@ import { useDealKinds, useInstitutions, useProducts, useSources, useStatuses, us
 import { useAppMutation } from '../../hooks/useAppMutation';
 import { api, ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
+import { percentPoints, percentPointsToDecimal, rateInputToStored, showRate } from '../../lib/humanRates';
 
 interface Product {
   id: string;
@@ -58,13 +60,30 @@ interface VersionSummary {
 
 interface RateRow {
   id: string;
+  productId: string;
   productName: string;
+  variantId: string | null;
   variantName: string | null;
+  institutionTypeId: string | null;
   institutionTypeName: string | null;
+  institutionId: string | null;
   institutionName: string | null;
+  kind: CommissionKind;
   kindLabel: string;
+  rateType: 'per_million' | 'percent' | 'fixed' | 'none';
   rateValue: string | null;
+  capShekels: string | null;
+  calculationBase: 'aum' | 'annual_deposits' | 'premium' | null;
+  paymentFrequency: 'one_time' | 'annual' | 'monthly';
+  requiresManualAmount: boolean;
   pendingConfirmation: boolean;
+}
+
+interface ClawbackTier {
+  fromMonth: number;
+  toMonth: number | null;
+  percent: string;
+  productScope: string | null;
   institutionId: string | null;
 }
 
@@ -82,7 +101,9 @@ interface VersionDetail {
   version: VersionSummary & { vatRate: string; hqOverheadRate: string; partnerSplitRate: string };
   rates: RateRow[];
   split: { rate: string } | null;
-  clawback: { withinMonths: number; percent: string } | null;
+  splits: Array<{ productId: string | null; rate: string }>;
+  clawback: { withinMonths: number; percent: string; percentPoints?: string } | null;
+  clawbackTiers: ClawbackTier[];
   decisions: DecisionRow[];
 }
 
@@ -146,19 +167,6 @@ function SettingsBody() {
     }
   }
 
-  async function saveRate(rate: RateRow, rateValue: string) {
-    if (!detail) return;
-    setError(null);
-    try {
-      await saveSettings.mutateAsync({
-        path: `/api/settings/versions/${detail.version.id}/rates`,
-        init: { method: 'PUT', body: JSON.stringify({ ruleId: rate.id, rateValue }) },
-      });
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'עדכון התעריף נכשל');
-    }
-  }
-
   async function runQuote(event: FormEvent) {
     event.preventDefault();
     setError(null);
@@ -188,7 +196,6 @@ function SettingsBody() {
   const openDecisions =
     detail?.decisions.filter((decision) => {
       if (decision.status !== 'open') return false;
-      if (decision.key === 'success_fee_base') return false;
       if (!detail.clawbackEnabled && decision.key === 'clawback_base') return false;
       return true;
     }) ?? [];
@@ -247,22 +254,48 @@ function SettingsBody() {
       {tab === 'decisions' ? (
       <article className="card">
         <h2>{labels.decided}</h2>
-        <p>{labels.splitAllProducts}{detail?.split ? ` ${detail.split.rate}` : ''}</p>
-        <p>{labels.trailingVatOnly}</p>
+        <p>
+          {labels.splitAllProducts}
+          <HelpTip text={labels.splitHelp} />
+          {detail?.split ? ` ${percentPoints(detail.split.rate)}%` : ''}
+        </p>
+        {detail ? (
+          <SplitEditor
+            versionId={detail.version.id}
+            rate={detail.split?.rate ?? '0.5'}
+            onSave={async (decimal) => {
+              await saveSettings.mutateAsync({
+                path: `/api/settings/versions/${detail.version.id}/splits`,
+                init: { method: 'PUT', body: JSON.stringify({ rate: decimal }) },
+              });
+            }}
+          />
+        ) : null}
+        <p>{labels.trailingVatOnly} <HelpTip text={labels.trailingHelp} /></p>
         <p>{labels.precedenceDecided}</p>
         {decided.map((decision) => (
           <p key={decision.key}>
             {decision.label}: {decision.valueLabel ?? decision.value}
           </p>
         ))}
-        {detail?.clawbackEnabled ? (
-          <p>
-            {labels.clawback}: {detail.clawback ? `${detail.clawback.withinMonths} חודשים, ${detail.clawback.percent}` : '—'}
-          </p>
+        <h3>
+          {labels.clawbackTiers} <HelpTip text={labels.clawbackHelp} />
+        </h3>
+        {detail ? (
+          <ClawbackTierEditor
+            tiers={detail.clawbackTiers ?? []}
+            institutions={institutions}
+            onSave={async (tiers) => {
+              await saveSettings.mutateAsync({
+                path: '/api/settings/clawback-tiers',
+                init: { method: 'PUT', body: JSON.stringify({ tiers }) },
+              });
+            }}
+          />
         ) : null}
         {hachshara ? (
           <p>
-            {hachshara.institutionName} {hachshara.productName}: {hachshara.rateValue} {labels.perMillion}. {labels.pendingConfirmation}
+            {hachshara.institutionName} {hachshara.productName}: {showRate('per_million', hachshara.rateValue)}. {labels.pendingConfirmation}
           </p>
         ) : null}
         <p>{labels.sourceReportingOnly}</p>
@@ -289,13 +322,13 @@ function SettingsBody() {
 
       {tab === 'rates' ? (
       <article className="card">
-        <h2>{labels.rates}</h2>
+        <h2>{labels.rates} <HelpTip text={labels.companyRateHelp} /></h2>
         <div className="table-scroll">
           <table className="data-table">
             <thead>
               <tr>
                 <th>{labels.products}</th>
-                <th>{labels.kind.scope}</th>
+                <th>סוג עמלה</th>
                 <th>{labels.institutions}</th>
                 <th>{labels.rates}</th>
               </tr>
@@ -307,23 +340,44 @@ function SettingsBody() {
                     {rate.productName}
                     {rate.variantName ? ` · ${rate.variantName}` : ''}
                   </td>
-                  <td data-label={labels.kind.scope}>{rate.kindLabel}</td>
+                  <td data-label="סוג עמלה">{rate.kindLabel}</td>
                   <td data-label={labels.institutions}>{rate.institutionName ?? rate.institutionTypeName ?? 'כללי'}</td>
                   <td data-label={labels.rates}>
-                    {rate.institutionId && rate.rateValue ? (
-                      <RateEditor rate={rate} onSave={saveRate} />
-                    ) : (
-                      <span>
-                        {rate.rateValue ?? '—'}
-                        {rate.pendingConfirmation ? ` · ${labels.pendingConfirmation}` : ''}
-                      </span>
-                    )}
+                    <RateEditor
+                      rate={rate}
+                      onSave={async (next) => {
+                        await saveSettings.mutateAsync({
+                          path: '/api/settings/rates',
+                          init: { method: 'PUT', body: JSON.stringify(next) },
+                        });
+                      }}
+                      onDelete={async () => {
+                        await saveSettings.mutateAsync({
+                          path: `/api/settings/rates/${rate.id}`,
+                          init: { method: 'DELETE' },
+                        });
+                      }}
+                    />
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        {detail ? (
+          <AddRate
+            products={products}
+            variants={variants}
+            institutions={institutions}
+            types={types}
+            onSave={async (body) => {
+              await saveSettings.mutateAsync({
+                path: '/api/settings/rates',
+                init: { method: 'PUT', body: JSON.stringify(body) },
+              });
+            }}
+          />
+        ) : null}
       </article>
       ) : null}
 
@@ -533,19 +587,294 @@ function CatalogList({
   );
 }
 
-function RateEditor({ rate, onSave }: { rate: RateRow; onSave: (rate: RateRow, value: string) => Promise<void> }) {
-  const [value, setValue] = useState(rate.rateValue ?? '');
+function SplitEditor({ rate, onSave }: { versionId: string; rate: string; onSave: (decimal: string) => Promise<void> }) {
+  const [value, setValue] = useState(percentPoints(rate));
+  const [error, setError] = useState<string | null>(null);
   return (
     <form
       className="actions"
       onSubmit={(event) => {
         event.preventDefault();
-        void onSave(rate, value);
+        try {
+          void onSave(percentPointsToDecimal(value)).catch((caught: Error) => setError(caught.message));
+        } catch (caught) {
+          setError(caught instanceof Error ? caught.message : 'האחוז לא תקין');
+        }
       }}
     >
-      <input value={value} onChange={(event) => setValue(event.target.value)} aria-label={rate.institutionName ?? labels.rates} />
+      <label htmlFor="split-rate">חלק היועץ באחוזים</label>
+      <input id="split-rate" value={value} onChange={(event) => setValue(event.target.value)} inputMode="decimal" />
       <button className="btn btn-secondary" type="submit">{labels.save}</button>
+      {error ? <p className="error">{error}</p> : null}
+    </form>
+  );
+}
+
+function ClawbackTierEditor({
+  tiers,
+  institutions,
+  onSave,
+}: {
+  tiers: ClawbackTier[];
+  institutions: Institution[];
+  onSave: (tiers: Array<{ fromMonth: number; toMonth: number | null; percent: string; productScope: string; institutionId: string | null }>) => Promise<void>;
+}) {
+  const scopes = ['pension', 'provident', 'study_fund', 'investment_provident', 'savings'] as const;
+  const [rows, setRows] = useState(() =>
+    scopes.flatMap((scope) => {
+      const stored = tiers.filter((tier) => tier.productScope === scope && tier.institutionId == null);
+      const first = stored.find((tier) => tier.fromMonth === 0) ?? stored[0];
+      const second = stored.find((tier) => tier.fromMonth === 12);
+      return [
+        { productScope: scope, fromMonth: 0, toMonth: 12, percent: first ? percentPoints(first.percent) : '100', institutionId: '' },
+        { productScope: scope, fromMonth: 12, toMonth: 24, percent: second ? percentPoints(second.percent) : '50', institutionId: '' },
+      ];
+    }),
+  );
+  const [institutionId, setInstitutionId] = useState('');
+  const [overrideEarly, setOverrideEarly] = useState('');
+  const [overrideLate, setOverrideLate] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        try {
+          const general = rows
+            .filter((row) => row.percent.trim() !== '' && row.percent.trim() !== '0')
+            .map((row) => ({
+              fromMonth: row.fromMonth,
+              toMonth: row.toMonth,
+              percent: percentPointsToDecimal(row.percent),
+              productScope: row.productScope,
+              institutionId: null,
+            }));
+          const overrides =
+            institutionId && (overrideEarly.trim() || overrideLate.trim())
+              ? scopes.flatMap((scope) =>
+                  [
+                    overrideEarly.trim()
+                      ? { fromMonth: 0, toMonth: 12, percent: percentPointsToDecimal(overrideEarly), productScope: scope, institutionId }
+                      : null,
+                    overrideLate.trim()
+                      ? { fromMonth: 12, toMonth: 24, percent: percentPointsToDecimal(overrideLate), productScope: scope, institutionId }
+                      : null,
+                  ].filter((row): row is NonNullable<typeof row> => row != null),
+                )
+              : [];
+          void onSave([...general, ...overrides]).catch((caught: Error) => setError(caught.message));
+        } catch (caught) {
+          setError(caught instanceof Error ? caught.message : 'המדרגה לא תקינה');
+        }
+      }}
+    >
+      {scopes.map((scope) => (
+        <div key={scope}>
+          <h3>{labels.clawbackScope[scope]}</h3>
+          {rows
+            .filter((row) => row.productScope === scope)
+            .map((row) => (
+              <div className="actions" key={`${scope}-${row.fromMonth}`}>
+                <span>{row.fromMonth}–{row.toMonth} חודשים</span>
+                <input
+                  aria-label={`${labels.clawbackScope[scope]} ${row.fromMonth}`}
+                  value={row.percent}
+                  inputMode="decimal"
+                  onChange={(event) =>
+                    setRows((current) =>
+                      current.map((item) =>
+                        item.productScope === scope && item.fromMonth === row.fromMonth ? { ...item, percent: event.target.value } : item,
+                      ),
+                    )
+                  }
+                />
+                <span>%</span>
+              </div>
+            ))}
+        </div>
+      ))}
+      <label htmlFor="clawback-institution">דריסה לבית השקעות</label>
+      <select id="clawback-institution" value={institutionId} onChange={(event) => setInstitutionId(event.target.value)}>
+        <option value="">כל המוסדות</option>
+        {institutions.map((institution) => (
+          <option key={institution.id} value={institution.id}>{institution.nameHe}</option>
+        ))}
+      </select>
+      <div className="actions">
+        <input aria-label="אחוז דריסה 0 עד 12" value={overrideEarly} onChange={(event) => setOverrideEarly(event.target.value)} placeholder="0–12" inputMode="decimal" />
+        <input aria-label="אחוז דריסה 12 עד 24" value={overrideLate} onChange={(event) => setOverrideLate(event.target.value)} placeholder="12–24" inputMode="decimal" />
+      </div>
+      <button className="btn btn-secondary" type="submit">{labels.save}</button>
+      {error ? <p className="error">{error}</p> : null}
+    </form>
+  );
+}
+
+function RateEditor({
+  rate,
+  onSave,
+  onDelete,
+}: {
+  rate: RateRow;
+  onSave: (body: object) => Promise<void>;
+  onDelete: () => Promise<void>;
+}) {
+  const [rateType, setRateType] = useState(rate.rateType);
+  const [value, setValue] = useState(rate.rateType === 'percent' ? percentPoints(rate.rateValue) : (rate.rateValue ?? ''));
+  const [cap, setCap] = useState(rate.capShekels ?? '');
+  const [base, setBase] = useState(rate.calculationBase ?? '');
+  const [frequency, setFrequency] = useState(rate.paymentFrequency);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <form
+      className="actions"
+      onSubmit={(event) => {
+        event.preventDefault();
+        try {
+          void onSave({
+            ruleId: rate.id,
+            productId: rate.productId,
+            variantId: rate.variantId,
+            institutionTypeId: rate.institutionTypeId,
+            institutionId: rate.institutionId,
+            kind: rate.kind,
+            rateType,
+            rateValue: rateInputToStored(rateType, value),
+            capShekels: cap.trim() === '' ? null : cap.replace(/,/g, ''),
+            calculationBase: base || null,
+            paymentFrequency: frequency,
+            requiresManualAmount: rate.requiresManualAmount,
+          }).catch((caught: Error) => setError(caught.message));
+        } catch (caught) {
+          setError(caught instanceof Error ? caught.message : 'התעריף לא תקין');
+        }
+      }}
+    >
+      <span>{showRate(rate.rateType, rate.rateValue)}</span>
+      <select aria-label="סוג תעריף" value={rateType} onChange={(event) => setRateType(event.target.value as RateRow['rateType'])}>
+        <option value="per_million">₪ למיליון</option>
+        <option value="percent">אחוז</option>
+        <option value="fixed">₪ קבוע</option>
+        <option value="none">ללא תעריף</option>
+      </select>
+      <input aria-label={rate.institutionName ?? rate.productName} value={value} onChange={(event) => setValue(event.target.value)} />
+      {rateType === 'percent' ? <span className="muted">%</span> : null}
+      <input aria-label="תקרה" value={cap} onChange={(event) => setCap(event.target.value)} placeholder="תקרה" />
+      <select aria-label="בסיס" value={base} onChange={(event) => setBase(event.target.value)}>
+        <option value="">ללא בסיס</option>
+        <option value="aum">יתרה</option>
+        <option value="annual_deposits">הפקדות שנתיות</option>
+        <option value="premium">פרמיה</option>
+      </select>
+      <select aria-label="תדירות" value={frequency} onChange={(event) => setFrequency(event.target.value as RateRow['paymentFrequency'])}>
+        <option value="one_time">חד-פעמי</option>
+        <option value="annual">שנתי</option>
+        <option value="monthly">חודשי</option>
+      </select>
+      <button className="btn btn-secondary" type="submit">{labels.save}</button>
+      <button className="btn btn-ghost" type="button" onClick={() => void onDelete()}>מחיקה</button>
       {rate.pendingConfirmation ? <span>{labels.pendingConfirmation}</span> : null}
+      {error ? <p className="error">{error}</p> : null}
+    </form>
+  );
+}
+
+function AddRate({
+  products,
+  variants,
+  institutions,
+  types,
+  onSave,
+}: {
+  products: Product[];
+  variants: Variant[];
+  institutions: Institution[];
+  types: InstitutionType[];
+  onSave: (body: object) => Promise<void>;
+}) {
+  const [productId, setProductId] = useState(products[0]?.id ?? '');
+  const [variantId, setVariantId] = useState('');
+  const [institutionId, setInstitutionId] = useState('');
+  const [typeId, setTypeId] = useState('');
+  const [kind, setKind] = useState<CommissionKind>('scope');
+  const [rateType, setRateType] = useState<RateRow['rateType']>('per_million');
+  const [value, setValue] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <form
+      className="form-sheet"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!productId) return;
+        try {
+          void onSave({
+            productId,
+            variantId: variantId || null,
+            institutionTypeId: typeId || null,
+            institutionId: institutionId || null,
+            kind,
+            rateType,
+            rateValue: rateInputToStored(rateType, value),
+            paymentFrequency: kind === 'trailing' ? 'monthly' : 'one_time',
+            calculationBase: kind === 'ongoing_deposits' ? 'annual_deposits' : 'aum',
+          }).catch((caught: Error) => setError(caught.message));
+        } catch (caught) {
+          setError(caught instanceof Error ? caught.message : 'התעריף לא תקין');
+        }
+      }}
+    >
+      <h3>תעריף חדש</h3>
+      <div className="form-grid two">
+        <div>
+          <label htmlFor="new-rate-product">{labels.products}</label>
+          <select id="new-rate-product" value={productId} onChange={(event) => setProductId(event.target.value)}>
+            {products.map((product) => <option key={product.id} value={product.id}>{product.nameHe}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="new-rate-variant">מסלול</label>
+          <select id="new-rate-variant" value={variantId} onChange={(event) => setVariantId(event.target.value)}>
+            <option value="">ללא מסלול</option>
+            {variants.filter((variant) => variant.productId === productId).map((variant) => (
+              <option key={variant.id} value={variant.id}>{variant.nameHe}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="new-rate-type">{labels.institutionTypes}</label>
+          <select id="new-rate-type" value={typeId} onChange={(event) => setTypeId(event.target.value)}>
+            <option value="">ללא סוג</option>
+            {types.map((type) => <option key={type.id} value={type.id}>{type.nameHe}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="new-rate-institution">{labels.institutions}</label>
+          <select id="new-rate-institution" value={institutionId} onChange={(event) => setInstitutionId(event.target.value)}>
+            <option value="">כללי</option>
+            {institutions.map((institution) => <option key={institution.id} value={institution.id}>{institution.nameHe}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="new-rate-kind">סוג עמלה</label>
+          <select id="new-rate-kind" value={kind} onChange={(event) => setKind(event.target.value as CommissionKind)}>
+            {kinds.map((item) => <option key={item} value={item}>{labels.kind[item]}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="new-rate-unit">יחידה</label>
+          <select id="new-rate-unit" value={rateType} onChange={(event) => setRateType(event.target.value as RateRow['rateType'])}>
+            <option value="per_million">₪ למיליון</option>
+            <option value="percent">אחוז</option>
+            <option value="fixed">₪ קבוע</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="new-rate-value">ערך</label>
+          <input id="new-rate-value" value={value} onChange={(event) => setValue(event.target.value)} />
+        </div>
+      </div>
+      <button className="btn btn-primary" type="submit">{labels.add}</button>
+      {error ? <p className="error">{error}</p> : null}
     </form>
   );
 }

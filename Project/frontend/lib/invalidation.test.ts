@@ -38,6 +38,10 @@ describe('invalidation map', () => {
       ['client', 'c1'],
       ['dashboard'],
       ['birthdays'],
+      ['holdings', 'c1'],
+      ['deals'],
+      ['portfolio'],
+      ['dashboard', 'trailing'],
     ]);
     for (const name of ['archiveClient', 'restoreClient'] as const) {
       expect(invalidationKeys(name, { clientId: 'c1' })).toEqual([

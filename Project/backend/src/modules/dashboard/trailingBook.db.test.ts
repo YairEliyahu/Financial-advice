@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { closePool, getPool } from '../../db/pool.js';
 import { ensureRlsTester } from '../../db/rlsTester.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
-import { withTenantTransaction } from '../../db/transaction.js';
+import { withTenantTransaction , withOwnerTenantTransaction } from '../../db/transaction.js';
 import { calculateNetCommission } from '../commission/commission.rules.js';
 import { loadTrailingBook, monthlyTrailingGrossAgorot } from './trailingBook.js';
 
@@ -25,7 +25,7 @@ describe.skipIf(!databaseUrl)('trailing book rows', () => {
   afterAll(async () => {
     if (!databaseUrl) return;
     for (const tenant of [tenantA, tenantB]) {
-      await withTenantTransaction(tenant, async (db) => {
+      await withOwnerTenantTransaction(tenant, async (db) => {
         await db.query(`DELETE FROM client_asset_balances WHERE tenant_id = $1`, [tenant]);
         await db.query(`DELETE FROM client_assets WHERE tenant_id = $1`, [tenant]);
         await db.query(`DELETE FROM rate_rules WHERE tenant_id = $1`, [tenant]);

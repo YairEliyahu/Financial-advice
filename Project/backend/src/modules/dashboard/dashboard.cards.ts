@@ -14,21 +14,10 @@ import { formatAgorotWords, jsonMoneyToAgorot } from '../commission/money.js';
 import { toNumber } from '../../db/numbers.js';
 import { forecastShekels, loadAnnualForecast } from '../forecast/forecast.js';
 import { recruitmentSummary } from '../targets/targets.service.js';
+import { COUNTS_AS_RAISE, loadScopeNet } from './dashboard.income.js';
 import { loadTrailingBook } from './trailingBook.js';
 
 const TENANT = `NULLIF(current_setting('app.tenant_id', true), '')::uuid`;
-
-const COUNTS_AS_RAISE = `
-  COALESCE(
-    CASE
-      WHEN jsonb_exists(d.calculation_snapshot, 'countsAsRaise')
-        THEN (d.calculation_snapshot->>'countsAsRaise')::boolean
-      ELSE NULL
-    END,
-    dk.counts_as_raise,
-    true
-  )
-`;
 
 const RAISE_FILTER = `
   d.deal_status = 'ABSORBED'
@@ -47,6 +36,9 @@ export interface DashboardCard {
   href: string;
   explanation: string;
   note: string | null;
+  offsetLabel?: string | null;
+  offsetValue?: number | null;
+  offsetExplanation?: string | null;
   annualValue?: number | null;
   deltaValue?: number | null;
   missingRuleCount?: number;
@@ -59,8 +51,6 @@ interface CardRow {
   raises_year: string;
   withdrawals_month: string;
   withdrawal_count: string;
-  scope_month: string;
-  trailing_month: string;
   tasks_today: string;
 }
 
@@ -79,6 +69,7 @@ export async function loadCards(
        (
          SELECT COALESCE(SUM(latest.balance_agorot), 0)::numeric / 100
          FROM client_assets a
+         JOIN clients holder ON holder.id = a.client_id AND holder.tenant_id = ${TENANT}
          JOIN LATERAL (
            SELECT b.balance_agorot
            FROM client_asset_balances b
@@ -91,6 +82,7 @@ export async function loadCards(
            AND a.managed_by_me
            AND a.status = 'active'
            AND a.closed_on IS NULL
+           AND holder.archive_reason IS DISTINCT FROM 'mistake'
        )::text AS aum,
        (
          SELECT count(*)
@@ -137,67 +129,6 @@ export async function loadCards(
            AND f.event_type IN ('WITHDRAWAL', 'FULL_EXIT')
        )::text AS withdrawal_count,
        (
-         SELECT COALESCE(SUM(income.scope_agorot), 0)::numeric / 100
-         FROM (
-           SELECT
-             CASE
-               WHEN scope_line.net_agorot IS NOT NULL THEN scope_line.net_agorot
-               ELSE ROUND(COALESCE(d.recognized_net_scope, 0) * 100)::bigint
-             END AS scope_agorot
-           FROM deals d
-           LEFT JOIN LATERAL (
-             SELECT SUM(cl.net_agorot)::bigint AS net_agorot
-             FROM commission_lines cl
-             WHERE cl.deal_id = d.id
-               AND cl.tenant_id = ${TENANT}
-               AND cl.kind IN ('scope', 'clawback')
-           ) scope_line ON true
-           WHERE d.tenant_id = ${TENANT}
-             AND d.deal_status = 'ABSORBED'
-             AND d.absorbed_on >= $1::date
-             AND d.absorbed_on < $2::date
-         ) income
-       )::text AS scope_month,
-       (
-         SELECT COALESCE(SUM(income.trailing_agorot), 0)::numeric / 100
-         FROM (
-           SELECT
-             CASE
-               WHEN trail.net_agorot IS NOT NULL THEN
-                 (trail.net_agorot + CASE WHEN trail.net_agorot >= 0 THEN 6 ELSE -6 END) / 12
-               WHEN NULLIF(d.calculation_snapshot #>> '{amounts,trailingAnnualNetAgorot}', '') IS NOT NULL THEN
-                 (
-                   (d.calculation_snapshot #>> '{amounts,trailingAnnualNetAgorot}')::bigint
-                   + CASE
-                       WHEN (d.calculation_snapshot #>> '{amounts,trailingAnnualNetAgorot}')::bigint >= 0 THEN 6
-                       ELSE -6
-                     END
-                 ) / 12
-               ELSE ROUND(COALESCE(d.recognized_net_monthly_ongoing, 0) * 100)::bigint
-             END
-             + CASE
-                 WHEN NULLIF(d.calculation_snapshot #>> '{amounts,ongoingAnnualGrossAgorot}', '') IS NOT NULL THEN
-                   ((d.calculation_snapshot #>> '{amounts,ongoingAnnualGrossAgorot}')::bigint + CASE
-                     WHEN (d.calculation_snapshot #>> '{amounts,ongoingAnnualGrossAgorot}')::bigint >= 0 THEN 6
-                     ELSE -6
-                   END) / 12
-                 ELSE 0
-               END AS trailing_agorot
-           FROM deals d
-           LEFT JOIN LATERAL (
-             SELECT SUM(cl.net_agorot)::bigint AS net_agorot
-             FROM commission_lines cl
-             WHERE cl.deal_id = d.id
-               AND cl.tenant_id = ${TENANT}
-               AND cl.kind = 'trailing'
-           ) trail ON true
-           WHERE d.tenant_id = ${TENANT}
-             AND d.deal_status = 'ABSORBED'
-             AND d.absorbed_on >= $1::date
-             AND d.absorbed_on < $2::date
-         ) income
-       )::text AS trailing_month,
-       (
          SELECT count(*)
          FROM tasks t
          WHERE t.tenant_id = ${TENANT}
@@ -218,7 +149,10 @@ export async function loadCards(
   const withdrawalCount = Number(row.withdrawal_count);
   const withdrawals = withdrawalCount > 0 ? toNumber(row.withdrawals_month) : null;
   const netRaise = withdrawals == null ? raisesMonth : (Math.round(raisesMonth * 100) - Math.round(withdrawals * 100)) / 100;
-  const scope = toNumber(row.scope_month);
+  const scopePair = await loadScopeNet(db, input.monthStart, input.monthEnd);
+  const scopeGross = scopePair.scopeNet;
+  const clawbackOffset = scopePair.clawback;
+  const scope = scopeGross + clawbackOffset;
   const forecast = await loadAnnualForecast(db, input.year);
   const forecastNet = forecastShekels(forecast.totals.totalNetAgorot);
   const tasks = Number(row.tasks_today);
@@ -299,6 +233,12 @@ export async function loadCards(
       href: `/deals?month=${monthKey}`,
       explanation: `${scopeIncomeExplanation(money(scope), input.monthLabel)} ${labels.baseSalary.scopeHelp}`,
       note: null,
+      offsetLabel: clawbackOffset !== 0 ? 'קיזוז קלאוובק' : null,
+      offsetValue: clawbackOffset !== 0 ? clawbackOffset : null,
+      offsetExplanation:
+        clawbackOffset !== 0
+          ? 'קיזוז קלאוובק הוא החזר עמלת היקף על מוצר שבוטל או על לקוח שעזב בחודש הזה. עמלת ההיקף למעלה כבר אחרי הקיזוז. חודשים קודמים לא משתנים.'
+          : null,
     },
     {
       id: 'annualForecast',

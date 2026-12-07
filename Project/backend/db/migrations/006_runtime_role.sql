@@ -34,8 +34,12 @@ BEGIN
   EXECUTE 'REVOKE ALL ON ALL TABLES IN SCHEMA public FROM shadow_app';
   EXECUTE 'GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO shadow_app';
   -- Physical delete is forbidden for clients, deals, rate versions, commission
-  -- lines, and tasks. The only runtime delete is logging out.
+  -- lines, and tasks. Logging out deletes a session. Replacing a balance
+  -- reading deletes that one row and inserts the new one.
   EXECUTE 'GRANT DELETE ON TABLE sessions TO shadow_app';
+  IF to_regclass('public.client_asset_balances') IS NOT NULL THEN
+    EXECUTE 'GRANT DELETE ON TABLE client_asset_balances TO shadow_app';
+  END IF;
 
   EXECUTE 'REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM shadow_app';
   EXECUTE 'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO shadow_app';

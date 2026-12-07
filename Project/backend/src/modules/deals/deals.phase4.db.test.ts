@@ -4,7 +4,7 @@ import request from 'supertest';
 import { createApp } from '../../app/createApp.js';
 import { closePool } from '../../db/pool.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
-import { queryRows, withTenantTransaction } from '../../db/transaction.js';
+import { queryRows, withTenantTransaction , withOwnerTenantTransaction } from '../../db/transaction.js';
 import { hashPassword } from '../auth/password.js';
 import { addMonths } from './deals.quote.js';
 
@@ -23,7 +23,7 @@ describe.skipIf(!databaseUrl)('phase 4 deal api', () => {
 
   afterAll(async () => {
     if (!databaseUrl) return;
-    await withTenantTransaction(tenantId, async (db) => {
+    await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`DELETE FROM commission_lines WHERE tenant_id = $1`, [tenantId]);
       await db.query(`DELETE FROM deals WHERE tenant_id = $1`, [tenantId]);
       await db.query(`DELETE FROM clients WHERE tenant_id = $1`, [tenantId]);
@@ -54,7 +54,7 @@ describe.skipIf(!databaseUrl)('phase 4 deal api', () => {
     const dealDate = `${year}-01-15`;
     const laterFrom = `${year}-06-01`;
     await withTenantTransaction(tenantId, async (db) => {
-      await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'פיילוט עסקאות')`, [tenantId]);
+      await db.query(`INSERT INTO tenants (id, name, clawback_enabled) VALUES ($1, 'פיילוט עסקאות', true)`, [tenantId]);
       await db.query(`INSERT INTO users (id, tenant_id, phone, password_hash) VALUES ($1, $2, $3, $4)`, [
         userId,
         tenantId,

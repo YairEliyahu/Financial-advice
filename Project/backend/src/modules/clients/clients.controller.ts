@@ -5,10 +5,46 @@ import { asyncHandler } from '../../app/asyncHandler.js';
 import { DomainError } from '../../domain/errors.js';
 import { parsePagination } from '../pagination.js';
 import * as clientsService from './clients.service.js';
+import { MAX_IMPORT_BYTES } from './bookImport.js';
+import * as bookImportService from './bookImport.service.js';
+import { previewFormProduct } from './clientFormProducts.js';
+import { withTenantTransaction } from '../../db/transaction.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const optionalDate = dateSchema.nullable().optional();
 const optionalText = z.string().trim().max(500).nullable().optional();
+const agorotField = z.number().int().nonnegative();
+
+const formProductSchema = z.object({
+  assetId: z.string().uuid().optional(),
+  institutionId: z.string().uuid(),
+  productId: z.string().uuid(),
+  policyNumber: z.string().trim().max(80).nullable().optional(),
+  balanceAgorot: agorotField.nullable().optional(),
+  monthlyDepositAgorot: agorotField.nullable().optional(),
+  oneTimeDepositAgorot: agorotField.nullable().optional(),
+  joinedOn: optionalDate,
+  newGathering: z.boolean().optional(),
+});
+
+function productRowErrors(error: z.ZodError): Array<{ index: number; message: string }> | null {
+  const rows: Array<{ index: number; message: string }> = [];
+  for (const issue of error.issues) {
+    if (issue.path[0] !== 'products' || typeof issue.path[1] !== 'number') continue;
+    const field = issue.path[2];
+    const negative = issue.code === 'too_small' && (field === 'balanceAgorot' || field === 'monthlyDepositAgorot' || field === 'oneTimeDepositAgorot');
+    const message =
+      field === 'policyNumber'
+        ? 'מספר הפוליסה ארוך מדי'
+        : negative
+          ? 'סכום לא יכול להיות שלילי'
+          : 'פרטי המוצר לא תקינים';
+    if (!rows.some((row) => row.index === issue.path[1] && row.message === message)) {
+      rows.push({ index: issue.path[1], message });
+    }
+  }
+  return rows.length > 0 ? rows : null;
+}
 
 export const createClientSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
@@ -23,6 +59,7 @@ export const createClientSchema = z.object({
   notes: optionalText,
   lastContactOn: optionalDate,
   nextContactOn: optionalDate,
+  products: z.array(formProductSchema).max(100).optional(),
 });
 
 const updateSchema = createClientSchema
@@ -50,6 +87,25 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 8 * 1024 * 1024 },
 });
+
+const workbookUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_IMPORT_BYTES },
+});
+
+function readWorkbook(
+  req: Parameters<ReturnType<typeof workbookUpload.single>>[0],
+  res: { status: (code: number) => { json: (body: unknown) => void } },
+  next: (error?: unknown) => void,
+): void {
+  workbookUpload.single('file')(req, res as never, (error: unknown) => {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'LIMIT_FILE_SIZE') {
+      res.status(413).json({ error: 'הקובץ גדול מ-5MB' });
+      return;
+    }
+    next(error);
+  });
+}
 
 function queryValue(value: unknown): unknown {
   return Array.isArray(value) ? value[0] : value;
@@ -104,6 +160,56 @@ clientsRouter.get(
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', "attachment; filename*=UTF-8''%D7%9C%D7%A7%D7%95%D7%97%D7%95%D7%AA.xlsx");
     res.send(file);
+  }),
+);
+
+clientsRouter.get(
+  '/import-template',
+  asyncHandler(async (req, res) => {
+    const tenantId = requireUser(req, res);
+    if (!tenantId) return;
+    const file = await bookImportService.buildTenantTemplate(tenantId);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', "attachment; filename*=UTF-8''%D7%99%D7%99%D7%91%D7%95%D7%90-%D7%9C%D7%A7%D7%95%D7%97%D7%95%D7%AA.xlsx");
+    res.send(file);
+  }),
+);
+
+clientsRouter.post(
+  '/import-preview',
+  readWorkbook,
+  asyncHandler(async (req, res) => {
+    const tenantId = requireUser(req, res);
+    if (!tenantId) return;
+    const file = req.file;
+    if (!file) {
+      res.status(400).json({ error: 'צריך לבחור קובץ אקסל' });
+      return;
+    }
+    if (!file.originalname.toLowerCase().endsWith('.xlsx')) {
+      throw new DomainError('IMPORT_FILE_TYPE');
+    }
+    const preview = await bookImportService.previewWorkbook(tenantId, file.buffer);
+    res.json({ preview });
+  }),
+);
+
+clientsRouter.post(
+  '/import-commit',
+  readWorkbook,
+  asyncHandler(async (req, res) => {
+    const tenantId = requireUser(req, res);
+    if (!tenantId) return;
+    const file = req.file;
+    if (!file) {
+      res.status(400).json({ error: 'צריך לבחור קובץ אקסל' });
+      return;
+    }
+    if (!file.originalname.toLowerCase().endsWith('.xlsx')) {
+      throw new DomainError('IMPORT_FILE_TYPE');
+    }
+    const summary = await bookImportService.commitWorkbook(tenantId, file.buffer);
+    res.status(201).json({ summary });
   }),
 );
 
@@ -163,7 +269,8 @@ clientsRouter.post(
     if (!tenantId) return;
     const parsed = createClientSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: 'פרטי הלקוח לא תקינים' });
+      const rows = productRowErrors(parsed.error);
+      res.status(rows ? 422 : 400).json(rows ? { error: 'יש שגיאות במוצרים', rows } : { error: 'פרטי הלקוח לא תקינים' });
       return;
     }
     const email = parsed.data.email === '' ? null : parsed.data.email;
@@ -180,8 +287,24 @@ clientsRouter.post(
       ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
       ...(parsed.data.lastContactOn !== undefined ? { lastContactOn: parsed.data.lastContactOn } : {}),
       ...(parsed.data.nextContactOn !== undefined ? { nextContactOn: parsed.data.nextContactOn } : {}),
+      ...(parsed.data.products != null ? { products: parsed.data.products } : {}),
     });
     res.status(201).json({ client });
+  }),
+);
+
+clientsRouter.post(
+  '/product-preview',
+  asyncHandler(async (req, res) => {
+    const tenantId = requireUser(req, res);
+    if (!tenantId) return;
+    const parsed = formProductSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'פרטי המוצר לא תקינים' });
+      return;
+    }
+    const preview = await withTenantTransaction(tenantId, (db) => previewFormProduct(db, parsed.data));
+    res.json({ preview });
   }),
 );
 
@@ -210,6 +333,22 @@ clientsRouter.get(
       return;
     }
     const client = await clientsService.getClient(tenantId, id.data);
+    res.json({ client });
+  }),
+);
+
+clientsRouter.post(
+  '/:id/left',
+  asyncHandler(async (req, res) => {
+    const tenantId = requireUser(req, res);
+    if (!tenantId) return;
+    const id = z.string().uuid().safeParse(req.params.id);
+    const parsed = z.object({ leftOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: 'פרטי העזיבה לא תקינים' });
+      return;
+    }
+    const client = await clientsService.clientLeft(tenantId, id.data, parsed.data.leftOn);
     res.json({ client });
   }),
 );
@@ -268,7 +407,8 @@ clientsRouter.patch(
     const id = z.string().uuid().safeParse(req.params.id);
     const parsed = updateSchema.safeParse(req.body);
     if (!id.success || !parsed.success) {
-      res.status(400).json({ error: 'פרטי הלקוח לא תקינים' });
+      const rows = parsed.success ? null : productRowErrors(parsed.error);
+      res.status(rows ? 422 : 400).json(rows ? { error: 'יש שגיאות במוצרים', rows } : { error: 'פרטי הלקוח לא תקינים' });
       return;
     }
     const email = parsed.data.email === '' ? null : parsed.data.email;
@@ -287,6 +427,7 @@ clientsRouter.patch(
       ...(parsed.data.lastContactOn !== undefined ? { lastContactOn: parsed.data.lastContactOn } : {}),
       ...(parsed.data.nextContactOn !== undefined ? { nextContactOn: parsed.data.nextContactOn } : {}),
       ...(parsed.data.needsReview !== undefined ? { needsReview: parsed.data.needsReview } : {}),
+      ...(parsed.data.products != null ? { products: parsed.data.products } : {}),
     });
     res.json({ client });
   }),

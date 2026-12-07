@@ -4,6 +4,7 @@ import { queryRows, withTenantTransaction } from '../../db/transaction.js';
 import { quoteSettings, type SettingsRateRule } from '../commission/settings.resolver.js';
 import { formatRatePercent } from '../commission/money.js';
 import * as agreementsModel from '../agreements/agreements.model.js';
+import { ensureTodayVersion } from '../agreements/agreements.service.js';
 import * as settingsModel from './settings.model.js';
 
 const KINDS = new Set<CommissionKind>(['scope', 'ongoing_deposits', 'trailing', 'success_fee']);
@@ -51,8 +52,12 @@ async function presentVersion(db: Parameters<typeof settingsModel.findVersion>[0
   const rates = await settingsModel.listRates(db, versionId);
   const splits = await settingsModel.listSplits(db, versionId);
   const clawback = await settingsModel.listClawback(db, versionId);
+  const clawbackTiers = await settingsModel.listClawbackTiers(db, versionId);
   const decisions = await settingsModel.listDecisions(db, versionId);
-  const features = await queryRows<{ clawback_enabled: boolean }>(db, `SELECT clawback_enabled FROM tenants`);
+  const features = await queryRows<{ clawback_enabled: boolean }>(
+    db,
+    `SELECT clawback_enabled FROM tenants WHERE id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`,
+  );
   return {
     clawbackEnabled: features[0]?.clawback_enabled ?? false,
     version,
@@ -61,7 +66,9 @@ async function presentVersion(db: Parameters<typeof settingsModel.findVersion>[0
       kindLabel: KINDS.has(rate.kind as CommissionKind) ? labels.kind[rate.kind as CommissionKind] : rate.kind,
     })),
     split: splits.find((item) => item.productId == null) ?? null,
+    splits,
     clawback,
+    clawbackTiers,
     decisions: decisions.map((decision) => ({
       ...decision,
       label: DECISIONS.has(decision.key as DecisionKey) ? labels.decision[decision.key as DecisionKey] : decision.key,
@@ -246,36 +253,94 @@ export async function openVersion(tenantId: string, validFrom: string) {
   });
 }
 
+async function rateOnToday(db: Parameters<typeof settingsModel.findRateById>[0], tenantId: string, ruleId: string) {
+  const source = await settingsModel.findRateById(db, ruleId);
+  if (!source) throw new DomainError('SETTINGS_NOT_FOUND');
+  const placed = await ensureTodayVersion(db, tenantId);
+  if (!placed.opened) return { versionId: placed.version.id, ruleId: source.id, opened: false };
+  const copied = await settingsModel.findCopiedRate(db, placed.version.id, source);
+  if (!copied) throw new DomainError('SETTINGS_NOT_FOUND');
+  return { versionId: placed.version.id, ruleId: copied.id, opened: true };
+}
+
 export async function replaceRate(tenantId: string, versionId: string, ruleId: string, rateValue: string) {
   return withTenantTransaction(tenantId, async (db) => {
-    await requireEditable(db, versionId);
-    const updated = await settingsModel.updateRateValue(db, ruleId, versionId, rateValue);
-    if (!updated) {
-      throw new DomainError('SETTINGS_NOT_FOUND');
-    }
-    return presentVersion(db, versionId);
+    const placed = await rateOnToday(db, tenantId, ruleId);
+    const source = await settingsModel.findRateById(db, placed.ruleId);
+    if (!source) throw new DomainError('SETTINGS_NOT_FOUND');
+    const updated = await settingsModel.updateRate(db, placed.ruleId, placed.versionId, {
+      productId: source.productId,
+      variantId: source.variantId,
+      institutionTypeId: source.institutionTypeId,
+      institutionId: source.institutionId,
+      kind: source.kind,
+      rateType: source.rateType,
+      rateValue,
+      capShekels: source.capShekels,
+      calculationBase: source.calculationBase,
+      paymentFrequency: source.paymentFrequency,
+      requiresManualAmount: source.requiresManualAmount,
+    });
+    if (!updated) throw new DomainError('SETTINGS_NOT_FOUND');
+    return presentVersion(db, placed.versionId);
   });
 }
 
-export async function replaceSplit(tenantId: string, versionId: string, rate: string) {
+export async function saveRate(tenantId: string, ruleId: string | null, input: settingsModel.RateWrite) {
   return withTenantTransaction(tenantId, async (db) => {
-    await requireEditable(db, versionId);
-    const updated = await settingsModel.updateSplitRate(db, versionId, rate);
-    if (!updated) {
-      throw new DomainError('SETTINGS_NOT_FOUND');
+    if (ruleId == null) {
+      const placed = await ensureTodayVersion(db, tenantId);
+      await settingsModel.insertRate(db, tenantId, placed.version.id, input);
+      return presentVersion(db, placed.version.id);
     }
-    return presentVersion(db, versionId);
+    const placed = await rateOnToday(db, tenantId, ruleId);
+    const updated = await settingsModel.updateRate(db, placed.ruleId, placed.versionId, input);
+    if (!updated) throw new DomainError('SETTINGS_NOT_FOUND');
+    return presentVersion(db, placed.versionId);
+  });
+}
+
+export async function removeRate(tenantId: string, ruleId: string) {
+  return withTenantTransaction(tenantId, async (db) => {
+    const placed = await rateOnToday(db, tenantId, ruleId);
+    const removed = placed.opened
+      ? await settingsModel.deleteCopiedRate(db, placed.ruleId, placed.versionId)
+      : await settingsModel.hideRate(db, placed.ruleId, placed.versionId);
+    if (!removed) throw new DomainError('SETTINGS_NOT_FOUND');
+    return presentVersion(db, placed.versionId);
+  });
+}
+
+export async function replaceSplit(tenantId: string, versionId: string, rate: string, productId: string | null = null) {
+  return withTenantTransaction(tenantId, async (db) => {
+    const placed = await ensureTodayVersion(db, tenantId);
+    await settingsModel.upsertSplit(db, tenantId, placed.version.id, productId, rate);
+    if (productId == null) {
+      await db.query(`UPDATE agreement_versions SET partner_split_rate = $2 WHERE id = $1`, [placed.version.id, rate]);
+    }
+    return presentVersion(db, placed.version.id);
   });
 }
 
 export async function replaceClawback(tenantId: string, versionId: string, input: { withinMonths: number; percent: string }) {
   return withTenantTransaction(tenantId, async (db) => {
-    await requireEditable(db, versionId);
-    const updated = await settingsModel.updateClawback(db, versionId, input);
+    const placed = await ensureTodayVersion(db, tenantId);
+    const updated = await settingsModel.updateClawback(db, placed.version.id, input);
     if (!updated) {
       throw new DomainError('SETTINGS_NOT_FOUND');
     }
-    return presentVersion(db, versionId);
+    return presentVersion(db, placed.version.id);
+  });
+}
+
+export async function saveClawbackTiers(
+  tenantId: string,
+  tiers: Array<{ fromMonth: number; toMonth: number | null; percent: string; productScope: string; institutionId: string | null }>,
+) {
+  return withTenantTransaction(tenantId, async (db) => {
+    const placed = await ensureTodayVersion(db, tenantId);
+    await settingsModel.replaceClawbackTiers(db, tenantId, placed.version.id, tiers);
+    return presentVersion(db, placed.version.id);
   });
 }
 
@@ -285,12 +350,12 @@ export async function replaceDecision(
   input: { key: string; status: 'open' | 'decided'; value: string | null },
 ) {
   return withTenantTransaction(tenantId, async (db) => {
-    await requireEditable(db, versionId);
-    const updated = await settingsModel.updateDecision(db, versionId, input);
+    const placed = await ensureTodayVersion(db, tenantId);
+    const updated = await settingsModel.updateDecision(db, placed.version.id, input);
     if (!updated) {
       throw new DomainError('SETTINGS_NOT_FOUND');
     }
-    return presentVersion(db, versionId);
+    return presentVersion(db, placed.version.id);
   });
 }
 

@@ -215,6 +215,63 @@ settingsRouter.post(
   }),
 );
 
+const rateWriteSchema = z.object({
+  ruleId: idSchema.nullable().optional(),
+  productId: idSchema,
+  variantId: idSchema.nullable().optional(),
+  institutionTypeId: idSchema.nullable().optional(),
+  institutionId: idSchema.nullable().optional(),
+  kind: kindSchema,
+  rateType: z.enum(['per_million', 'percent', 'fixed', 'none']),
+  rateValue: decimalSchema.nullable(),
+  capShekels: decimalSchema.nullable().optional(),
+  calculationBase: z.enum(['aum', 'annual_deposits', 'premium']).nullable().optional(),
+  paymentFrequency: z.enum(['one_time', 'annual', 'monthly']),
+  requiresManualAmount: z.boolean().optional(),
+});
+
+settingsRouter.put(
+  '/rates',
+  asyncHandler(async (req, res) => {
+    const tenantId = authTenant(res, req.auth?.tenantId);
+    if (!tenantId) return;
+    const parsed = rateWriteSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'התעריף לא תקין' });
+      return;
+    }
+    res.json(
+      await settingsService.saveRate(tenantId, parsed.data.ruleId ?? null, {
+        productId: parsed.data.productId,
+        variantId: parsed.data.variantId ?? null,
+        institutionTypeId: parsed.data.institutionTypeId ?? null,
+        institutionId: parsed.data.institutionId ?? null,
+        kind: parsed.data.kind,
+        rateType: parsed.data.rateType,
+        rateValue: parsed.data.rateType === 'none' ? null : parsed.data.rateValue,
+        capShekels: parsed.data.capShekels ?? null,
+        calculationBase: parsed.data.calculationBase ?? null,
+        paymentFrequency: parsed.data.paymentFrequency,
+        requiresManualAmount: parsed.data.requiresManualAmount ?? false,
+      }),
+    );
+  }),
+);
+
+settingsRouter.delete(
+  '/rates/:id',
+  asyncHandler(async (req, res) => {
+    const tenantId = authTenant(res, req.auth?.tenantId);
+    if (!tenantId) return;
+    const id = idSchema.safeParse(req.params.id);
+    if (!id.success) {
+      res.status(400).json({ error: 'התעריף לא תקין' });
+      return;
+    }
+    res.json(await settingsService.removeRate(tenantId, id.data));
+  }),
+);
+
 settingsRouter.put(
   '/versions/:id/rates',
   asyncHandler(async (req, res) => {
@@ -236,12 +293,12 @@ settingsRouter.put(
     const tenantId = authTenant(res, req.auth?.tenantId);
     if (!tenantId) return;
     const id = idSchema.safeParse(req.params.id);
-    const parsed = z.object({ rate: decimalSchema }).safeParse(req.body);
+    const parsed = z.object({ rate: decimalSchema, productId: idSchema.nullable().optional() }).safeParse(req.body);
     if (!id.success || !parsed.success) {
       res.status(400).json({ error: 'חלק השותף לא תקין' });
       return;
     }
-    res.json(await settingsService.replaceSplit(tenantId, id.data, parsed.data.rate));
+    res.json(await settingsService.replaceSplit(tenantId, id.data, parsed.data.rate, parsed.data.productId ?? null));
   }),
 );
 
@@ -257,6 +314,32 @@ settingsRouter.put(
       return;
     }
     res.json(await settingsService.replaceClawback(tenantId, id.data, parsed.data));
+  }),
+);
+
+settingsRouter.put(
+  '/clawback-tiers',
+  asyncHandler(async (req, res) => {
+    const tenantId = authTenant(res, req.auth?.tenantId);
+    if (!tenantId) return;
+    const parsed = z
+      .object({
+        tiers: z.array(
+          z.object({
+            fromMonth: z.number().int().nonnegative(),
+            toMonth: z.number().int().positive().nullable(),
+            percent: decimalSchema,
+            productScope: z.enum(['pension', 'provident', 'study_fund', 'investment_provident', 'savings']),
+            institutionId: idSchema.nullable(),
+          }),
+        ),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'כלל ההחזר לא תקין' });
+      return;
+    }
+    res.json(await settingsService.saveClawbackTiers(tenantId, parsed.data.tiers));
   }),
 );
 

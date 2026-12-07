@@ -30,6 +30,18 @@ describe('neon host guard', () => {
     expect(() => installTestDatabaseEnv()).toThrow(/TEST_DATABASE_URL/);
   });
 
+  it('points the app pool at TEST_APP_DATABASE_URL and keeps the owner for migrations', () => {
+    process.env.DATABASE_URL = neonUrl;
+    process.env.APP_DATABASE_URL = neonUrl;
+    process.env.TEST_DATABASE_URL = localUrl;
+    process.env.TEST_APP_DATABASE_URL = 'postgresql://shadow_app:secret@127.0.0.1:5432/shadow_test';
+    installTestDatabaseEnv();
+    expect(process.env.MIGRATION_DATABASE_URL).toBe(localUrl);
+    expect(process.env.APP_DATABASE_URL).toBe('postgresql://shadow_app:secret@127.0.0.1:5432/shadow_test');
+    expect(process.env.DATABASE_URL).toBe(process.env.APP_DATABASE_URL);
+    delete process.env.TEST_APP_DATABASE_URL;
+  });
+
   it('uses only TEST_DATABASE_URL and blanks a Neon DATABASE_URL', () => {
     process.env.DATABASE_URL = neonUrl;
     process.env.APP_DATABASE_URL = neonUrl;

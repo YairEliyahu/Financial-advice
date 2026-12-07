@@ -51,6 +51,40 @@ agreementsRouter.patch(
   }),
 );
 
+agreementsRouter.put(
+  '/current',
+  asyncHandler(async (req, res) => {
+    const auth = req.auth;
+    if (!auth) {
+      res.status(401).json({ error: 'נדרשת התחברות' });
+      return;
+    }
+    const parsed = z
+      .object({
+        vatPercent: z.number().min(0).max(100),
+        hqPercent: z.number().min(0).max(100),
+        splitPercent: z.number().min(0).max(100),
+        meetingQuota: z.number().int().nonnegative(),
+        meetingCost: z.number().finite().nonnegative(),
+        vehicleCredit: z.number().finite().nonnegative(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'פרטי הגרסה לא תקינים' });
+      return;
+    }
+    const version = await agreementsService.saveCurrentTerms(auth.tenantId, {
+      vatRate: parsed.data.vatPercent / 100,
+      hqOverheadRate: parsed.data.hqPercent / 100,
+      partnerSplitRate: parsed.data.splitPercent / 100,
+      meetingQuota: parsed.data.meetingQuota,
+      meetingCost: parsed.data.meetingCost,
+      vehicleCredit: parsed.data.vehicleCredit,
+    });
+    res.json({ version });
+  }),
+);
+
 agreementsRouter.post(
   '/versions',
   asyncHandler(async (req, res) => {

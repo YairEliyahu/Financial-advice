@@ -139,12 +139,17 @@ BEGIN
     AND version.valid_to IS NULL
   ON CONFLICT (agreement_version_id, COALESCE(product_id, '00000000-0000-0000-0000-000000000000'::uuid)) DO NOTHING;
 
-  INSERT INTO clawback_rules (tenant_id, agreement_version_id, within_months, percent)
-  SELECT tid, version.id, 12, 1
+  INSERT INTO clawback_rules (tenant_id, agreement_version_id, within_months, percent, from_month, to_month)
+  SELECT tid, version.id, 12, 1, 0, 12
   FROM agreement_versions AS version
   WHERE version.tenant_id = tid
     AND version.valid_to IS NULL
-  ON CONFLICT (agreement_version_id) DO NOTHING;
+  ON CONFLICT (
+    agreement_version_id,
+    COALESCE(product_scope, ''),
+    COALESCE(institution_id, '00000000-0000-0000-0000-000000000000'::uuid),
+    from_month
+  ) DO NOTHING;
 
   INSERT INTO rule_decisions (tenant_id, agreement_version_id, decision_key, status, value)
   SELECT tid, version.id, seed.decision_key, seed.status, seed.value

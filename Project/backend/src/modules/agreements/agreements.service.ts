@@ -4,7 +4,7 @@ import { describeCommissionRule, ruleLabels } from '../commission/commission.ser
 import type { CommissionRuleRecord } from '../commission/rule.types.js';
 import * as agreementsModel from './agreements.model.js';
 import * as manufacturersModel from '../manufacturers/manufacturers.model.js';
-import { copySettingsVersion } from '../settings/settings.model.js';
+import { copySettingsVersion, upsertSplit } from '../settings/settings.model.js';
 import { jerusalemToday } from '../dashboard/dates.js';
 
 export interface AgreementRuleView {
@@ -74,6 +74,61 @@ export async function updateTargets(
   targets: agreementsModel.TenantTargets,
 ): Promise<agreementsModel.TenantTargets> {
   return withTenantTransaction(tenantId, (db) => agreementsModel.updateTargets(db, targets));
+}
+
+export async function ensureTodayVersion(db: Parameters<typeof agreementsModel.findOpenVersion>[0], tenantId: string) {
+  const current = await agreementsModel.findOpenVersion(db);
+  if (!current) {
+    throw new DomainError('NO_AGREEMENT');
+  }
+  const today = jerusalemToday();
+  if (current.validFrom === today) {
+    return { version: current, opened: false };
+  }
+  if (current.validFrom > today) {
+    throw new DomainError('VERSION_CONFLICT');
+  }
+  await agreementsModel.closeVersion(db, current.id, dayBefore(today));
+  const created = await agreementsModel.insertVersion(db, tenantId, {
+    validFrom: today,
+    validTo: null,
+    vatRate: current.vatRate,
+    hqOverheadRate: current.hqOverheadRate,
+    partnerSplitRate: current.partnerSplitRate,
+    meetingQuota: current.meetingQuota,
+    meetingCost: current.meetingCost,
+    vehicleCredit: current.vehicleCredit,
+  });
+  await agreementsModel.copyRules(db, tenantId, current.id, created.id);
+  await copySettingsVersion(db, current.id, created.id);
+  return { version: created, opened: true };
+}
+
+export async function saveCurrentTerms(
+  tenantId: string,
+  input: {
+    vatRate: number;
+    hqOverheadRate: number;
+    partnerSplitRate: number;
+    meetingQuota: number;
+    meetingCost: number;
+    vehicleCredit: number;
+  },
+) {
+  return withTenantTransaction(tenantId, async (db) => {
+    const { version } = await ensureTodayVersion(db, tenantId);
+    await db.query(
+      `UPDATE agreement_versions
+       SET vat_rate = $2, hq_overhead_rate = $3, partner_split_rate = $4,
+           meeting_quota = $5, meeting_cost = $6, vehicle_credit = $7
+       WHERE id = $1`,
+      [version.id, input.vatRate, input.hqOverheadRate, input.partnerSplitRate, input.meetingQuota, input.meetingCost, input.vehicleCredit],
+    );
+    await upsertSplit(db, tenantId, version.id, null, input.partnerSplitRate.toString());
+    const saved = await agreementsModel.findOpenVersion(db);
+    if (!saved) throw new DomainError('NO_AGREEMENT');
+    return saved;
+  });
 }
 
 export async function openNewVersion(

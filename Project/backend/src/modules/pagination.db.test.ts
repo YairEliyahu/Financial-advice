@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { closePool, getPool } from '../db/pool.js';
 import { ensureRlsTester } from '../db/rlsTester.js';
 import { installTestDatabaseEnv } from '../db/testDatabase.js';
-import { queryRows, withTenantTransaction } from '../db/transaction.js';
+import { queryRows, withTenantTransaction , withOwnerTenantTransaction } from '../db/transaction.js';
 import * as clientsService from './clients/clients.service.js';
 import * as dealsModel from './deals/deals.model.js';
 import { listExpectedDeals } from './expected/expected.service.js';
@@ -27,7 +27,7 @@ describe.skipIf(!databaseUrl)('list pagination', () => {
   afterAll(async () => {
     if (!databaseUrl) return;
     for (const tenantId of [tenantA, tenantB]) {
-      await withTenantTransaction(tenantId, async (db) => {
+      await withOwnerTenantTransaction(tenantId, async (db) => {
         await db.query(`DELETE FROM feedback_notes WHERE tenant_id = $1`, [tenantId]);
         await db.query(`DELETE FROM expected_deals WHERE tenant_id = $1`, [tenantId]);
         await db.query(`DELETE FROM tasks WHERE tenant_id = $1`, [tenantId]);
@@ -44,7 +44,7 @@ describe.skipIf(!databaseUrl)('list pagination', () => {
 
   it('pages clients, deals, tasks, feedback, and expected deals, and keeps the other tenant out', async () => {
     await withTenantTransaction(tenantA, async (db) => {
-      await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'עימוד א'), ($2, 'עימוד ב')`, [tenantA, tenantB]);
+      await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'עימוד א')`, [tenantA]);
       await db.query(
         `INSERT INTO users (id, tenant_id, phone, password_hash) VALUES ($1, $2, $3, 'hash')`,
         [userId, tenantA, `05${userId.replace(/\D/g, '').padEnd(8, '4').slice(0, 8)}`],
@@ -103,6 +103,7 @@ describe.skipIf(!databaseUrl)('list pagination', () => {
       );
     });
     await withTenantTransaction(tenantB, async (db) => {
+      await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'עימוד ב')`, [tenantB]);
       await db.query(
         `INSERT INTO clients (id, tenant_id, full_name, normalized_name, status)
          VALUES ($1, $2, 'לקוח של ב', 'לקוח של ב', 'ACTIVE')`,

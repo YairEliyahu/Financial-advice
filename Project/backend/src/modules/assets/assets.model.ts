@@ -12,6 +12,8 @@ export interface AssetRow {
   institutionId: string;
   institutionName: string;
   trackName: string | null;
+  policyNumber: string | null;
+  hasDeal: boolean;
   managedByMe: boolean;
   status: AssetStatus;
   openedOn: string;
@@ -33,6 +35,8 @@ interface AssetSqlRow {
   institution_id: string;
   institution_name: string;
   track_name: string | null;
+  policy_number: string | null;
+  has_deal: boolean;
   managed_by_me: boolean;
   status: AssetStatus;
   opened_on: string;
@@ -53,7 +57,8 @@ const ASSET_SELECT = `
   SELECT a.id, a.client_id, a.product_id, p.name_he AS product_name,
          a.variant_id, v.name_he AS variant_name,
          a.institution_id, m.name_he AS institution_name,
-         a.track_name, a.managed_by_me, a.status, a.opened_on, a.closed_on
+         a.track_name, a.policy_number, a.managed_by_me, a.status, a.opened_on, a.closed_on,
+         EXISTS (SELECT 1 FROM deals d WHERE d.asset_id = a.id) AS has_deal
   FROM client_assets a
   JOIN products p ON p.id = a.product_id
   JOIN manufacturers m ON m.id = a.institution_id
@@ -85,6 +90,8 @@ function mapAsset(row: AssetSqlRow): AssetRow {
     institutionId: row.institution_id,
     institutionName: row.institution_name,
     trackName: row.track_name,
+    policyNumber: row.policy_number,
+    hasDeal: row.has_deal,
     managedByMe: row.managed_by_me,
     status: row.status,
     openedOn: asDateString(row.opened_on),
@@ -147,6 +154,7 @@ export async function insertAsset(
     variantId: string | null;
     institutionId: string;
     trackName: string | null;
+    policyNumber?: string | null;
     managedByMe: boolean;
     openedOn: string;
   },
@@ -154,8 +162,8 @@ export async function insertAsset(
   const rows = await queryRows<{ id: string }>(
     db,
     `INSERT INTO client_assets (
-       tenant_id, client_id, product_id, variant_id, institution_id, track_name, managed_by_me, opened_on
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       tenant_id, client_id, product_id, variant_id, institution_id, track_name, policy_number, managed_by_me, opened_on
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
      RETURNING id`,
     [
       tenantId,
@@ -164,6 +172,7 @@ export async function insertAsset(
       asset.variantId,
       asset.institutionId,
       asset.trackName,
+      asset.policyNumber ?? null,
       asset.managedByMe,
       asset.openedOn,
     ],
@@ -243,6 +252,65 @@ export async function listAssets(db: Db, clientId: string): Promise<AssetRow[]> 
     [clientId],
   );
   return rows.map(mapAsset);
+}
+
+export async function findOpenAssetByIdentity(
+  db: Db,
+  input: { clientId: string; institutionId: string; productId: string; policyNumber: string },
+): Promise<{ id: string; openedOn: string } | null> {
+  const rows = await queryRows<{ id: string; opened_on: string }>(
+    db,
+    `SELECT id, opened_on::text
+     FROM client_assets
+     WHERE client_id = $1
+       AND institution_id = $2
+       AND product_id = $3
+       AND COALESCE(policy_number, '') = $4
+       AND status <> 'closed'
+     ORDER BY opened_on DESC
+     LIMIT 1`,
+    [input.clientId, input.institutionId, input.productId, input.policyNumber],
+  );
+  const row = rows[0];
+  return row ? { id: row.id, openedOn: String(row.opened_on).slice(0, 10) } : null;
+}
+
+export async function setAssetPolicy(db: Db, id: string, policyNumber: string | null): Promise<void> {
+  await db.query(`UPDATE client_assets SET policy_number = $2 WHERE id = $1`, [id, policyNumber]);
+}
+
+export async function forgetAsset(db: Db, assetId: string): Promise<boolean> {
+  const found = await queryRows<{ id: string }>(db, `SELECT id FROM client_assets WHERE id = $1`, [assetId]);
+  if (!found[0]) return false;
+  const deals = await queryRows<{ id: string }>(db, `SELECT id FROM deals WHERE asset_id = $1`, [assetId]);
+  const dealIds = deals.map((deal) => deal.id);
+  if (dealIds.length > 0) {
+    await db.query(`DELETE FROM expected_deals WHERE linked_deal_id = ANY($1::uuid[])`, [dealIds]);
+    await db.query(
+      `DELETE FROM commission_lines WHERE deal_id = ANY($1::uuid[]) AND kind = 'clawback'`,
+      [dealIds],
+    );
+    await db.query(`DELETE FROM commission_lines WHERE deal_id = ANY($1::uuid[])`, [dealIds]);
+    await db.query(`DELETE FROM deals WHERE id = ANY($1::uuid[])`, [dealIds]);
+  }
+  await db.query(`UPDATE tasks SET asset_id = NULL WHERE asset_id = $1`, [assetId]);
+  await db.query(`DELETE FROM client_asset_balances WHERE asset_id = $1`, [assetId]);
+  await db.query(`DELETE FROM client_assets WHERE id = $1`, [assetId]);
+  return true;
+}
+
+export async function patchImportedAsset(
+  db: Db,
+  id: string,
+  input: { trackName: string | null; policyNumber: string | null },
+): Promise<void> {
+  await db.query(
+    `UPDATE client_assets
+     SET track_name = COALESCE($2, track_name),
+         policy_number = COALESCE($3, policy_number)
+     WHERE id = $1`,
+    [id, input.trackName, input.policyNumber],
+  );
 }
 
 export async function findAsset(db: Db, id: string): Promise<AssetRow | null> {

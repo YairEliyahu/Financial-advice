@@ -35,6 +35,7 @@ export interface ClientListPage extends PageMeta {
 export interface DealListFilter {
   month?: string;
   year?: string;
+  dealStatus?: string;
   q?: string;
   page?: number;
   pageSize?: number;
@@ -97,6 +98,7 @@ export function fetchDeals(filter: DealListFilter = {}): Promise<DealListPage> {
     `/api/deals${params({
       month: filter.month,
       year: filter.year,
+      dealStatus: filter.dealStatus,
       q: filter.q,
       page: filter.page ?? 1,
       pageSize: filter.pageSize ?? PAGE_SIZE,
@@ -176,8 +178,8 @@ export interface FeedbackRow {
   createdAt: string;
 }
 
-export function fetchDashboard(filter: { range: string; month?: string }) {
-  return api<Dashboard>(`/api/dashboard${params({ range: filter.range, month: filter.month })}`);
+export function fetchDashboard(filter: { range: string; month?: string; from?: string; to?: string }) {
+  return api<Dashboard>(`/api/dashboard${params({ range: filter.range, month: filter.month, from: filter.from, to: filter.to })}`);
 }
 
 export interface PortfolioFilter {

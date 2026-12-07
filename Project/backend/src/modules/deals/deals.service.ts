@@ -58,6 +58,7 @@ export interface PreviewResult {
   raiseLabel: string;
   scopeLabel: string | null;
   trailingLabel: string | null;
+  trailingNetLabel: string | null;
   agencyShareLabel: string | null;
   myShareLabel: string | null;
   receivedLabel: string | null;
@@ -130,6 +131,7 @@ function presentDeal(deal: dealsModel.DealRecord, lines: dealsModel.CommissionLi
     : monthlyText
       ? shekelsToAgorot(monthlyText)
       : null;
+  const trailingNet = snapshot?.amounts.trailingMonthlyNetAgorot ? BigInt(snapshot.amounts.trailingMonthlyNetAgorot) : null;
   const trailingAnnual = snapshot?.amounts.trailingAnnualGrossAgorot ? BigInt(snapshot.amounts.trailingAnnualGrossAgorot) : null;
   const ongoingAnnual = snapshot?.amounts.ongoingAnnualGrossAgorot ? BigInt(snapshot.amounts.ongoingAnnualGrossAgorot) : null;
   const deposit = readDeposit(deal.calculationSnapshot);
@@ -151,6 +153,7 @@ function presentDeal(deal: dealsModel.DealRecord, lines: dealsModel.CommissionLi
     breakdown,
     scopeLabel: shekelText(scopeAgorot),
     trailingLabel: shekelText(trailing),
+    trailingNetLabel: shekelText(trailingNet),
     trailingAnnualLabel: shekelText(trailingAnnual),
     ongoingAnnualLabel: shekelText(ongoingAnnual),
     agencyShareLabel: shekelText(agency),
@@ -239,6 +242,9 @@ function previewFromPriced(priced: PricedDeal): PreviewResult {
     trailingLabel: quote.figures.trailingMonthlyGrossAgorot
       ? `${formatAgorot(BigInt(quote.figures.trailingMonthlyGrossAgorot))} ₪`
       : null,
+    trailingNetLabel: quote.figures.trailingMonthlyNetAgorot
+      ? `${formatAgorot(BigInt(quote.figures.trailingMonthlyNetAgorot))} ₪`
+      : null,
     agencyShareLabel: quote.figures.agencyShareAgorot ? `${formatAgorot(BigInt(quote.figures.agencyShareAgorot))} ₪` : null,
     myShareLabel: quote.figures.scopeNetAgorot ? `${formatAgorot(BigInt(quote.figures.scopeNetAgorot))} ₪` : null,
     receivedLabel: `${formatAgorot(0n)} ₪`,
@@ -292,7 +298,10 @@ export async function preview(tenantId: string, request: QuoteRequest): Promise<
 
 export async function clawbackEnabled(tenantId: string): Promise<boolean> {
   return withTenantTransaction(tenantId, async (db) => {
-    const rows = await queryRows<{ clawback_enabled: boolean }>(db, `SELECT clawback_enabled FROM tenants`);
+    const rows = await queryRows<{ clawback_enabled: boolean }>(
+      db,
+      `SELECT clawback_enabled FROM tenants WHERE id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`,
+    );
     return rows[0]?.clawback_enabled ?? false;
   });
 }
@@ -719,10 +728,27 @@ export async function clientLeft(tenantId: string, dealId: string, leftOn: strin
     const clawbacks = [];
     const decisions = [];
     for (const version of versions) {
-      const rule = await settingsModel.listClawback(db, version.id);
-      if (rule) clawbacks.push({ versionId: version.id, withinMonths: rule.withinMonths, percent: rule.percent });
+      const tiers = await settingsModel.listClawbackTiers(db, version.id);
+      for (const rule of tiers) {
+        clawbacks.push({
+          versionId: version.id,
+          withinMonths: rule.toMonth ?? rule.withinMonths,
+          percent: rule.percent,
+          fromMonth: rule.fromMonth,
+          toMonth: rule.toMonth,
+          productScope: rule.productScope,
+          institutionId: rule.institutionId,
+        });
+      }
       decisions.push(...(await settingsModel.listDecisions(db, version.id)));
     }
+    const productRows = existing.productId
+      ? await queryRows<{ name_he: string }>(db, `SELECT name_he FROM products WHERE id = $1`, [existing.productId])
+      : [];
+    const flagRows = await queryRows<{ clawback_enabled: boolean }>(
+      db,
+      `SELECT clawback_enabled FROM tenants WHERE id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`,
+    );
     const scopeLine = currentLines.find((line) => line.kind === 'scope');
     const grossText = existing.recognizedGrossScopeText ?? existing.expectedGrossScopeText;
     const netText = existing.recognizedNetScopeText ?? existing.expectedNetScopeText;
@@ -748,6 +774,9 @@ export async function clientLeft(tenantId: string, dealId: string, leftOn: strin
       scopeGrossAgorot: scopeGross,
       scopeNetAgorot: scopeNet,
       alreadySettled: false,
+      enabled: flagRows[0]?.clawback_enabled ?? false,
+      productName: productRows[0]?.name_he ?? null,
+      institutionId: existing.manufacturerId,
     });
     let line = null;
     if (plan.applied && plan.amountAgorot != null && plan.netAgorot != null) {

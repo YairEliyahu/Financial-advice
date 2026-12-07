@@ -1,7 +1,8 @@
 import { externalTotalExplanation, managedTotalExplanation } from '../../../../shared/explanations.js';
 import { labels } from '../../../../shared/labels.js';
 import { DomainError } from '../../domain/errors.js';
-import { withTenantTransaction } from '../../db/transaction.js';
+import { withTenantTransaction, type Db } from '../../db/transaction.js';
+import { applyAssetClawback, previewAssetClawback, restoreAssetClawback } from '../clawback/clawback.apply.js';
 import { jerusalemToday } from '../dashboard/dates.js';
 import { formatAgorot, formatAgorotWords } from '../commission/money.js';
 import * as assetsModel from './assets.model.js';
@@ -46,6 +47,8 @@ export interface AssetView {
   institutionId: string;
   institutionName: string;
   trackName: string | null;
+  policyNumber: string | null;
+  hasDeal: boolean;
   managedByMe: boolean;
   managedLabel: string;
   status: AssetStatus;
@@ -73,6 +76,7 @@ export interface CreateAssetInput {
   institutionId: string;
   variantId: string | null;
   trackName: string | null;
+  policyNumber?: string | null;
   managedByMe: boolean;
   openedOn: string;
   opening: BalanceInput | null;
@@ -151,6 +155,8 @@ function presentAsset(row: assetsModel.AssetRow, readings: assetsModel.StoredRea
     institutionId: row.institutionId,
     institutionName: row.institutionName,
     trackName: row.trackName,
+    policyNumber: row.policyNumber,
+    hasDeal: row.hasDeal,
     managedByMe: row.managedByMe,
     managedLabel: row.managedByMe ? labels.assets.managed : labels.assets.notManaged,
     status: row.status,
@@ -248,7 +254,16 @@ export async function listClientAssets(tenantId: string, clientId: string, asOf?
 }
 
 export async function createClientAsset(tenantId: string, clientId: string, input: CreateAssetInput): Promise<AssetView> {
-  return withTenantTransaction(tenantId, async (db) => {
+  return withTenantTransaction(tenantId, (db) => createClientAssetOn(db, tenantId, clientId, input));
+}
+
+export async function createClientAssetOn(
+  db: Db,
+  tenantId: string,
+  clientId: string,
+  input: CreateAssetInput,
+): Promise<AssetView> {
+  return (async () => {
     if (!(await assetsModel.clientExists(db, clientId))) {
       throw new DomainError('CLIENT_NOT_FOUND');
     }
@@ -267,7 +282,10 @@ export async function createClientAsset(tenantId: string, clientId: string, inpu
       today: jerusalemToday(),
       opening: input.opening,
     });
-    const id = await assetsModel.insertAsset(db, tenantId, drafted.asset);
+    const id = await assetsModel.insertAsset(db, tenantId, {
+      ...drafted.asset,
+      policyNumber: input.policyNumber ?? null,
+    });
     if (drafted.opening) {
       try {
         await assetsModel.insertReading(db, tenantId, id, drafted.opening);
@@ -284,11 +302,15 @@ export async function createClientAsset(tenantId: string, clientId: string, inpu
     }
     const readings = await assetsModel.listReadings(db, [id]);
     return presentAsset(row, readings, null);
-  });
+  })();
 }
 
 export async function updateClientAsset(tenantId: string, assetId: string, input: UpdateAssetInput): Promise<AssetView> {
-  return withTenantTransaction(tenantId, async (db) => {
+  return withTenantTransaction(tenantId, (db) => updateClientAssetOn(db, assetId, input));
+}
+
+export async function updateClientAssetOn(db: Db, assetId: string, input: UpdateAssetInput): Promise<AssetView> {
+  return (async () => {
     const row = await assetsModel.findAsset(db, assetId);
     if (!row) {
       throw new DomainError('ASSET_NOT_FOUND');
@@ -331,6 +353,48 @@ export async function updateClientAsset(tenantId: string, assetId: string, input
       throw new DomainError('ASSET_NOT_FOUND');
     }
     return presentAsset(saved, readings, null);
+  })();
+}
+
+export async function forgetClientAsset(tenantId: string, assetId: string): Promise<void> {
+  await withTenantTransaction(tenantId, async (db) => {
+    const removed = await assetsModel.forgetAsset(db, assetId);
+    if (!removed) throw new DomainError('ASSET_NOT_FOUND');
+  });
+}
+
+export async function previewCancelAsset(tenantId: string, assetId: string, closedOn: string) {
+  return withTenantTransaction(tenantId, async (db) => {
+    const row = await assetsModel.findAsset(db, assetId);
+    if (!row) throw new DomainError('ASSET_NOT_FOUND');
+    closeAsset(row, closedOn, jerusalemToday());
+    return previewAssetClawback(db, assetId, closedOn);
+  });
+}
+
+export async function restoreClientAsset(tenantId: string, assetId: string): Promise<AssetView> {
+  return withTenantTransaction(tenantId, async (db) => {
+    const row = await assetsModel.findAsset(db, assetId);
+    if (!row) throw new DomainError('ASSET_NOT_FOUND');
+    await restoreAssetClawback(db, assetId);
+    const saved = await assetsModel.findAsset(db, assetId);
+    if (!saved) throw new DomainError('ASSET_NOT_FOUND');
+    const readings = await assetsModel.listReadings(db, [assetId]);
+    return presentAsset(saved, readings, null);
+  });
+}
+
+export async function mistakeCloseAsset(tenantId: string, assetId: string): Promise<AssetView> {
+  return withTenantTransaction(tenantId, async (db) => {
+    const row = await assetsModel.findAsset(db, assetId);
+    if (!row) throw new DomainError('ASSET_NOT_FOUND');
+    const today = jerusalemToday();
+    const closed = closeAsset(row, today < row.openedOn ? row.openedOn : today, today);
+    await db.query(`UPDATE client_assets SET status = 'closed', closed_on = $2::date WHERE id = $1`, [assetId, closed.closedOn]);
+    const saved = await assetsModel.findAsset(db, assetId);
+    if (!saved) throw new DomainError('ASSET_NOT_FOUND');
+    const readings = await assetsModel.listReadings(db, [assetId]);
+    return presentAsset(saved, readings, null);
   });
 }
 
@@ -340,8 +404,8 @@ export async function closeClientAsset(tenantId: string, assetId: string, closed
     if (!row) {
       throw new DomainError('ASSET_NOT_FOUND');
     }
-    const closed = closeAsset(row, closedOn, jerusalemToday());
-    await assetsModel.updateAsset(db, assetId, { ...draftFromRow(row), ...closed });
+    closeAsset(row, closedOn, jerusalemToday());
+    await applyAssetClawback(db, tenantId, assetId, closedOn);
     const saved = await assetsModel.findAsset(db, assetId);
     if (!saved) {
       throw new DomainError('ASSET_NOT_FOUND');
@@ -349,6 +413,26 @@ export async function closeClientAsset(tenantId: string, assetId: string, closed
     const readings = await assetsModel.listReadings(db, [assetId]);
     return presentAsset(saved, readings, null);
   });
+}
+
+export async function replaceBalanceOn(db: Db, tenantId: string, assetId: string, input: BalanceInput): Promise<void> {
+  const row = await assetsModel.findAsset(db, assetId);
+  if (!row) {
+    throw new DomainError('ASSET_NOT_FOUND');
+  }
+  assertAcceptsBalance(row.status);
+  const today = jerusalemToday();
+  assertNotFuture(input.asOf, today);
+  assertOnOrAfterOpen(input.asOf, row.openedOn);
+  const product = await assetsModel.findProduct(db, row.productId);
+  if (!product?.active) {
+    throw new DomainError('PRODUCT_INACTIVE');
+  }
+  const existing = await assetsModel.listReadings(db, [assetId]);
+  const kept = existing.filter((reading) => reading.asOf !== input.asOf);
+  const appended = appendReading(kept, input, { amountOptional: row.productName.trim() === 'סיכונים' });
+  await db.query(`DELETE FROM client_asset_balances WHERE asset_id = $1 AND as_of = $2::date`, [assetId, input.asOf]);
+  await assetsModel.insertReading(db, tenantId, assetId, appended.added);
 }
 
 export async function addAssetBalance(tenantId: string, assetId: string, input: BalanceInput): Promise<AssetView> {

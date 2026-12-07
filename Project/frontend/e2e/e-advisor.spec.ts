@@ -88,7 +88,7 @@ test('archiving a client hides the row and restore brings it back', async ({ pag
   await expect(row).toBeVisible();
   await tap(row.getByRole('button', { name: 'מחיקת לקוח' }));
   const confirm = page.getByRole('dialog', { name: 'מחיקת לקוח' });
-  await expect(confirm).toContainText("למחוק את הלקוח? אפשר לשחזר מתוך 'לקוחות שנמחקו'");
+  await expect(confirm).toContainText('מחיקה (הוזן בטעות) מוציאה את הלקוח מכל הסיכומים');
   await expectClean(page, onPhone);
   await tap(confirm.getByRole('button', { name: 'מחיקה' }));
   await expect(confirm).toBeHidden();

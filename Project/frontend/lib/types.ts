@@ -54,6 +54,8 @@ export interface ClientAsset {
   institutionId: string;
   institutionName: string;
   trackName: string | null;
+  policyNumber: string | null;
+  hasDeal: boolean;
   managedByMe: boolean;
   managedLabel: string;
   status: 'active' | 'transferred' | 'closed';
@@ -118,6 +120,7 @@ export interface AmountExplanations {
   scope: string | null;
   trailingAnnual: string | null;
   trailingMonthly: string | null;
+  trailingNet: string | null;
   agencyShare: string | null;
   myShare: string | null;
   received: string | null;
@@ -143,6 +146,7 @@ export interface Preview {
   raiseLabel: string;
   scopeLabel: string | null;
   trailingLabel: string | null;
+  trailingNetLabel: string | null;
   agencyShareLabel: string | null;
   myShareLabel: string | null;
   receivedLabel: string | null;
@@ -195,6 +199,7 @@ export interface Deal {
   breakdown: BreakdownLine[];
   scopeLabel: string | null;
   trailingLabel: string | null;
+  trailingNetLabel: string | null;
   trailingAnnualLabel: string | null;
   ongoingAnnualLabel: string | null;
   agencyShareLabel: string | null;
@@ -219,7 +224,89 @@ export interface TargetPeriod {
   targetDefined: boolean;
 }
 
-export type DashboardRange = 'month' | 'quarter' | 'year';
+export type DashboardRange = 'month' | 'previous' | 'quarter' | 'year' | 'ytd' | 'custom';
+
+export interface BoardDelta {
+  direction: 'up' | 'down' | 'flat';
+  percent: number | null;
+  tone: 'good' | 'bad' | 'flat';
+}
+
+export interface BoardKpi {
+  id: string;
+  label: string;
+  tier: 'primary' | 'secondary';
+  unit: 'money' | 'count';
+  href: string;
+  explanation: string;
+  missing: boolean;
+  value: number;
+  delta: BoardDelta;
+  note: string | null;
+  expected: { missing: boolean; value: number; explanation: string } | null;
+  subLabel: string | null;
+  subValue: number | null;
+}
+
+export interface BoardSlice {
+  id: string;
+  name: string;
+  amount: number;
+  percent: number;
+}
+
+export interface DashboardBoard {
+  updatedAt: string | null;
+  quietDays: number;
+  kpis: BoardKpi[];
+  recruitment: {
+    href: string;
+    label: string;
+    actual: number;
+    target: number;
+    remaining: number | null;
+    percent: number;
+    defined: boolean;
+    explanation: string;
+    note: string;
+  };
+  revenue: {
+    href: string;
+    month: string;
+    actual: number;
+    target: number;
+    remaining: number | null;
+    percent: number;
+    defined: boolean;
+    explanation: string;
+  };
+  pipeline: {
+    href: string;
+    openCount: number;
+    potential: number;
+    explanation: string;
+    statuses: Array<{ key: string; label: string; count: number; href: string }>;
+    waiting: { count: number; href: string; explanation: string };
+    closing: { count: number; amount: number; href: string; label: string; explanation: string };
+  };
+  activity: {
+    meetings: Array<{ id: string; title: string; clientName: string; href: string }>;
+    tasks: Array<{ id: string; title: string; clientName: string; href: string }>;
+    followUps: Array<{ id: string; title: string; clientName: string; href: string }>;
+    overdueCount: number;
+    overdueHref: string;
+    quiet: Array<{ id: string; name: string; href: string; lastContact: string | null }>;
+    quietDays: number;
+    explanation: string;
+  };
+  charts: {
+    aum: Array<{ date: string; value: number }>;
+    income: Array<{ month: string; trailing: number; scope: number }>;
+    gathering: Array<{ month: string; raises: number; redemptions: number }>;
+    byProduct: BoardSlice[];
+    byInstitution: BoardSlice[];
+  };
+}
 
 export interface DashboardCard {
   id: 'baseSalary' | 'aum' | 'clients' | 'raisesMonth' | 'raisesYear' | 'netRaise' | 'scopeIncome' | 'annualForecast' | 'tasksToday' | 'monthlyTargets';
@@ -229,6 +316,9 @@ export interface DashboardCard {
   href: string;
   explanation: string;
   note: string | null;
+  offsetLabel?: string | null;
+  offsetValue?: number | null;
+  offsetExplanation?: string | null;
   annualValue?: number | null;
   deltaValue?: number | null;
   missingRuleCount?: number;
@@ -246,6 +336,7 @@ export interface Dashboard {
   clientCount: number;
   todayTaskCount: number;
   cards: DashboardCard[];
+  board: DashboardBoard;
   discrepancies: Array<{
     id: string;
     clientName: string;

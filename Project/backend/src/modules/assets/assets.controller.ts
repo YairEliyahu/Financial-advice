@@ -141,6 +141,52 @@ assetsRouter.post(
 );
 
 assetsRouter.post(
+  '/:id/cancel-preview',
+  asyncHandler(async (req, res) => {
+    const tenantId = requireUser(req, res);
+    if (!tenantId) return;
+    const id = z.string().uuid().safeParse(req.params.id);
+    const parsed = closeAssetSchema.safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: 'פרטי הסגירה לא תקינים' });
+      return;
+    }
+    const preview = await assetsService.previewCancelAsset(tenantId, id.data, parsed.data.closedOn);
+    res.json({ preview });
+  }),
+);
+
+assetsRouter.post(
+  '/:id/restore',
+  asyncHandler(async (req, res) => {
+    const tenantId = requireUser(req, res);
+    if (!tenantId) return;
+    const id = z.string().uuid().safeParse(req.params.id);
+    if (!id.success) {
+      res.status(400).json({ error: 'פרטי הנכס לא תקינים' });
+      return;
+    }
+    const asset = await assetsService.restoreClientAsset(tenantId, id.data);
+    res.json({ asset });
+  }),
+);
+
+assetsRouter.post(
+  '/:id/mistake',
+  asyncHandler(async (req, res) => {
+    const tenantId = requireUser(req, res);
+    if (!tenantId) return;
+    const id = z.string().uuid().safeParse(req.params.id);
+    if (!id.success) {
+      res.status(400).json({ error: 'פרטי הנכס לא תקינים' });
+      return;
+    }
+    await assetsService.forgetClientAsset(tenantId, id.data);
+    res.json({ ok: true });
+  }),
+);
+
+assetsRouter.post(
   '/:id/close',
   asyncHandler(async (req, res) => {
     const tenantId = requireUser(req, res);

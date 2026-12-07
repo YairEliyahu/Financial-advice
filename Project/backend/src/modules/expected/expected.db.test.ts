@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { closePool, getPool } from '../../db/pool.js';
 import { ensureRlsTester } from '../../db/rlsTester.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
-import { queryRows, withTenantTransaction } from '../../db/transaction.js';
+import { queryRows, withTenantTransaction , withOwnerTenantTransaction } from '../../db/transaction.js';
 import { calculateNetCommission } from '../commission/commission.rules.js';
 import { jerusalemToday } from '../dashboard/dates.js';
 import { applyLiorAnswers } from '../settings/liorAnswers.js';
@@ -23,7 +23,7 @@ describe.skipIf(!databaseUrl)('expected deals and monthly targets', () => {
 
   afterAll(async () => {
     if (!databaseUrl) return;
-    await withTenantTransaction(tenantId, async (db) => {
+    await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`DELETE FROM expected_deals WHERE tenant_id = $1`, [tenantId]);
       await db.query(`DELETE FROM monthly_targets WHERE tenant_id = $1`, [tenantId]);
       await db.query(`DELETE FROM commission_lines WHERE tenant_id = $1`, [tenantId]);
