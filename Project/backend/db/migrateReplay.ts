@@ -106,7 +106,7 @@ async function main(): Promise<void> {
     await applyDatabase(pool);
     const baselined = await counts(pool);
     const recorded = await pool.query<{ count: string }>(`SELECT count(*)::text AS count FROM schema_migrations`);
-    if (baselined.tiers !== 2 || baselined.followUps !== 1 || Number(recorded.rows[0]?.count) !== 22) {
+    if (baselined.tiers !== 2 || baselined.followUps !== 1 || Number(recorded.rows[0]?.count) !== 23) {
       throw new Error(`baseline replay changed rows or missed files: ${JSON.stringify({ baselined, recorded: recorded.rows[0]?.count })}`);
     }
     const afterBaseline = await catalog(pool);
@@ -143,7 +143,7 @@ async function main(): Promise<void> {
     const resumedFiles = await pool.query<{ filename: string }>(
       `SELECT filename FROM schema_migrations WHERE filename >= '020_quarterly_balances.sql' ORDER BY filename`,
     );
-    if (resumed.tiers !== 2 || resumedFiles.rows.map((row) => row.filename).join(',') !== '020_quarterly_balances.sql,021_advisor_rates_catalog.sql,022_target_groups_followups.sql') {
+    if (resumed.tiers !== 2 || resumedFiles.rows.map((row) => row.filename).join(',') !== '020_quarterly_balances.sql,021_advisor_rates_catalog.sql,022_target_groups_followups.sql,023_pension_contribution.sql') {
       throw new Error(`resume from 019 did not keep tiers or apply 020-022: ${JSON.stringify({ resumed, files: resumedFiles.rows })}`);
     }
     const resumedCatalog = await catalog(pool);

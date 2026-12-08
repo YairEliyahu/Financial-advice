@@ -93,7 +93,9 @@ export async function loadAnnualForecast(db: Db, year: number): Promise<AnnualFo
          COALESCE(trail.gross, 0) AS trailing_gross,
          COALESCE(trail.net, 0) AS trailing_net,
          COALESCE(NULLIF(d.calculation_snapshot #>> '{amounts,ongoingAnnualGrossAgorot}', '')::bigint, 0) AS ongoing_gross,
-         CASE
+         COALESCE(
+           NULLIF(d.calculation_snapshot #>> '{amounts,ongoingPocketAgorot}', '')::bigint,
+           CASE
            WHEN COALESCE(NULLIF(d.calculation_snapshot #>> '{amounts,ongoingAnnualGrossAgorot}', '')::bigint, 0) = 0 THEN 0
            ELSE (
              (
@@ -110,7 +112,8 @@ export async function loadAnnualForecast(db: Db, year: number): Promise<AnnualFo
                * (10000 + ROUND(COALESCE(version.vat_rate, 0.18) * 10000)::bigint)
              )
            )
-         END AS ongoing_net
+         END
+         ) AS ongoing_net
        FROM deals d
        LEFT JOIN agreement_versions pinned ON pinned.id = d.agreement_version_id
        LEFT JOIN LATERAL (

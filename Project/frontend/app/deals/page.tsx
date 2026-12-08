@@ -353,6 +353,22 @@ function DealsBody({ today }: { today: string }) {
   );
 }
 
+function scopeFigure(value: string | null | undefined, explanation: string | null | undefined) {
+  return {
+    label: explanation === labels.pensionOngoingHelp ? labels.pensionOngoing : labels.scopeFigure,
+    value,
+    explanation,
+  };
+}
+
+function ongoingFigure(value: string | null | undefined, explanation: string | null | undefined) {
+  return {
+    label: explanation === labels.pensionOngoingHelp ? labels.pensionOngoing : labels.kind.ongoing_deposits,
+    value,
+    explanation,
+  };
+}
+
 function FigureList({
   rows,
 }: {
@@ -380,11 +396,11 @@ function PreviewCard({ preview }: { preview: Preview }) {
       {preview.message ? <p className="preview">{preview.message}</p> : null}
       <FigureList
         rows={[
-          { label: labels.scopeFigure, value: preview.scopeLabel, explanation: preview.explanations.scope },
+          scopeFigure(preview.scopeLabel, preview.explanations.scope),
           { label: labels.forecast.trailingGross, value: preview.trailingLabel, explanation: preview.explanations.trailingMonthly ?? labels.trailingHelp },
           { label: labels.forecast.trailingNet, value: preview.trailingNetLabel, explanation: preview.explanations.trailingNet ?? labels.trailingVatOnly },
           { label: labels.annualTrailing, value: preview.trailingAnnualLabel, explanation: preview.explanations.trailingAnnual },
-          { label: labels.kind.ongoing_deposits, value: preview.ongoingAnnualLabel, explanation: preview.explanations.ongoingAnnual },
+          ongoingFigure(preview.ongoingAnnualLabel, preview.explanations.ongoingAnnual),
           { label: labels.agencyShare, value: preview.agencyShareLabel, explanation: preview.explanations.agencyShare },
           { label: labels.myShare, value: preview.myShareLabel, explanation: preview.explanations.myShare },
           { label: labels.received, value: preview.receivedLabel, explanation: preview.explanations.received },
@@ -555,11 +571,11 @@ function DealCard({
       </div>
       <FigureList
         rows={[
-          { label: labels.scopeFigure, value: deal.scopeLabel, explanation: deal.explanations.scope },
+          scopeFigure(deal.scopeLabel, deal.explanations.scope),
           { label: labels.forecast.trailingGross, value: deal.trailingLabel, explanation: deal.explanations.trailingMonthly ?? labels.trailingHelp },
           { label: labels.forecast.trailingNet, value: deal.trailingNetLabel, explanation: deal.explanations.trailingNet ?? labels.trailingVatOnly },
           { label: labels.annualTrailing, value: deal.trailingAnnualLabel, explanation: deal.explanations.trailingAnnual },
-          { label: labels.kind.ongoing_deposits, value: deal.ongoingAnnualLabel, explanation: deal.explanations.ongoingAnnual },
+          ongoingFigure(deal.ongoingAnnualLabel, deal.explanations.ongoingAnnual),
           { label: labels.agencyShare, value: deal.agencyShareLabel, explanation: deal.explanations.agencyShare },
           { label: labels.myShare, value: deal.myShareLabel, explanation: deal.explanations.myShare },
           { label: labels.received, value: deal.receivedLabel, explanation: deal.explanations.received },

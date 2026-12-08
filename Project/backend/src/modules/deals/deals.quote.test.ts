@@ -1139,8 +1139,145 @@ describe('phase 4 deal quotes', () => {
         ],
       }),
     );
-    expect(pensionOngoing.lines.some((line) => line.text === labels.pensionBaseOpen)).toBe(true);
+    expect(pensionOngoing.lines.some((line) => line.text === labels.pensionBaseOpen)).toBe(false);
+    expect(pensionOngoing.lines.some((line) => line.text.startsWith(labels.afterHq))).toBe(false);
+    expect(pensionOngoing.lines.some((line) => line.text === labels.annualPaymentUnconfigured)).toBe(false);
     expect(pensionOngoing.calculationBaseLabel).toBe(labels.depositPercent);
-    expect(pensionOngoing.figures.ongoingAnnualGrossAgorot).toBe(shekelsToAgorot('1000').toString());
+    expect(pensionOngoing.figures.pensionOneTime).toBe(true);
+    expect(pensionOngoing.figures.ongoingAnnualGrossAgorot).toBeNull();
+    expect(pensionOngoing.figures.ongoingPocketAgorot).toBeNull();
+    expect(pensionOngoing.figures.trailingMonthlyGrossAgorot).toBeNull();
+    expect(pensionOngoing.figures.scopeGrossAgorot).toBe(shekelsToAgorot('1000').toString());
+    expect(pensionOngoing.figures.scopeNetAgorot).toBe(shekelsToAgorot('423.73').toString());
+    expect(pensionOngoing.legacy.grossMonthly).toBe('0.00');
+    expect(pensionOngoing.explanations.scope).toBe(labels.pensionOngoingHelp);
+  });
+
+  it('pays a one-time pension contribution of 2,009.24 at an investment house and 2,870.34 at an insurer', () => {
+    for (const variantId of ['comprehensive', 'supplementary'] as const) {
+      const houseQuote = buildDealQuote(
+        request({
+          productId: pension,
+          productName: 'פנסיה',
+          variantId,
+          institutionId: altshuler,
+          institutionTypeId: house,
+          deposit: { type: 'monthly', oneTimeAgorot: null, monthlyAgorot: shekelsToAgorot('5645') },
+          decisions: [...decisions, { versionId: early.id, key: 'pension_ongoing_base', status: 'open', value: null }],
+          rules: [
+            rule({
+              id: `pension-${variantId}-house`,
+              versionId: early.id,
+              productId: pension,
+              variantId,
+              institutionTypeId: house,
+              institutionId: null,
+              kind: 'ongoing_deposits',
+              rateType: 'percent',
+              rateValue: '0.07',
+              capShekels: null,
+              calculationBase: 'deposit',
+              paymentFrequency: 'annual',
+              isException: false,
+              requiresManualAmount: false,
+              pendingConfirmation: false,
+            }),
+          ],
+        }),
+      );
+      const houseText = houseQuote.lines.map((line) => line.text).join('\n');
+      expect(houseQuote.figures.pensionOneTime).toBe(true);
+      expect(houseQuote.figures.ongoingAnnualGrossAgorot).toBeNull();
+      expect(houseQuote.figures.ongoingPocketAgorot).toBeNull();
+      expect(houseQuote.figures.trailingAnnualGrossAgorot).toBeNull();
+      expect(houseQuote.figures.trailingMonthlyGrossAgorot).toBeNull();
+      expect(houseQuote.figures.scopeGrossAgorot).toBe(shekelsToAgorot('4741.80').toString());
+      expect(houseQuote.figures.afterSplitAgorot).toBe(shekelsToAgorot('2370.90').toString());
+      expect(houseQuote.figures.scopeNetAgorot).toBe(shekelsToAgorot('2009.24').toString());
+      expect(houseQuote.legacy.netScope).toBe('2009.24');
+      expect(houseQuote.legacy.grossMonthly).toBe('0.00');
+      expect(houseQuote.legacy.netMonthly).toBe('0.00');
+      expect(houseQuote.legacy.annualGross).toBe('0.00');
+      expect(houseText).toContain('67,740.00');
+      expect(houseText).toContain('4,741.80');
+      expect(houseText).toContain('2,370.90');
+      expect(houseText).toContain('2,009.24');
+      expect(houseText).toContain('עמלה חד-פעמית');
+      expect(houseText).not.toContain(labels.afterHq);
+      expect(houseText).not.toContain(labels.pensionBaseOpen);
+      expect(houseText).not.toContain(labels.annualPaymentUnconfigured);
+      expect(houseQuote.explanations.scope).toBe(labels.pensionOngoingHelp);
+      expect(houseQuote.explanations.ongoingAnnual).toBeNull();
+
+      const insurerQuote = buildDealQuote(
+        request({
+          productId: pension,
+          productName: 'פנסיה',
+          variantId,
+          institutionId: phoenix,
+          institutionTypeId: insurance,
+          deposit: { type: 'monthly', oneTimeAgorot: null, monthlyAgorot: shekelsToAgorot('5645') },
+          rules: [
+            rule({
+              id: `pension-${variantId}-insurer`,
+              versionId: early.id,
+              productId: pension,
+              variantId,
+              institutionTypeId: insurance,
+              institutionId: null,
+              kind: 'ongoing_deposits',
+              rateType: 'percent',
+              rateValue: '0.10',
+              capShekels: null,
+              calculationBase: 'deposit',
+              paymentFrequency: 'annual',
+              isException: false,
+              requiresManualAmount: false,
+              pendingConfirmation: false,
+            }),
+          ],
+        }),
+      );
+      expect(insurerQuote.figures.pensionOneTime).toBe(true);
+      expect(insurerQuote.figures.ongoingAnnualGrossAgorot).toBeNull();
+      expect(insurerQuote.figures.scopeGrossAgorot).toBe(shekelsToAgorot('6774').toString());
+      expect(insurerQuote.figures.afterSplitAgorot).toBe(shekelsToAgorot('3387').toString());
+      expect(insurerQuote.figures.scopeNetAgorot).toBe(shekelsToAgorot('2870.34').toString());
+      expect(insurerQuote.legacy.netMonthly).toBe('0.00');
+      expect(insurerQuote.figures.trailingMonthlyGrossAgorot).toBeNull();
+      expect(insurerQuote.lines.map((line) => line.text).join('\n')).not.toContain(labels.afterHq);
+
+      const untyped = buildDealQuote(
+        request({
+          productId: pension,
+          productName: 'פנסיה',
+          variantId,
+          institutionId: 'bare',
+          institutionTypeId: null,
+          deposit: { type: 'monthly', oneTimeAgorot: null, monthlyAgorot: shekelsToAgorot('5645') },
+          rules: [
+            rule({
+              id: `pension-${variantId}-untyped`,
+              versionId: early.id,
+              productId: pension,
+              variantId,
+              institutionTypeId: house,
+              institutionId: null,
+              kind: 'ongoing_deposits',
+              rateType: 'percent',
+              rateValue: '0.07',
+              capShekels: null,
+              calculationBase: 'deposit',
+              paymentFrequency: 'one_time',
+              isException: false,
+              requiresManualAmount: false,
+              pendingConfirmation: false,
+            }),
+          ],
+        }),
+      );
+      expect(untyped.figures.scopeNetAgorot).toBeNull();
+      expect(untyped.figures.pensionOneTime).toBe(false);
+    }
   });
 });

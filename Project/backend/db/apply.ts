@@ -83,6 +83,13 @@ const MILESTONES: Array<{ file: string; probe: string }> = [
       )
     ) AS ok`,
   },
+  {
+    file: '023_pension_contribution.sql',
+    probe: `SELECT (
+      to_regprocedure('public.seed_pension_contribution_for_current_tenant()') IS NOT NULL
+      AND to_regprocedure('public.seed_pension_variants_for_current_tenant()') IS NOT NULL
+    ) AS ok`,
+  },
 ];
 
 export function verifiedBaselineFile(files: string[], passed: boolean[]): string | null {

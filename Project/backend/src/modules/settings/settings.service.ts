@@ -25,6 +25,7 @@ function decisionValueLabel(key: string, value: string | null): string | null {
   if (key === 'scope_precedence' && value === 'company_wins') return labels.precedenceDecided;
   if (key === 'annual_payment_month' && value === annualPaymentOnceValue) return labels.annualPaymentOnce;
   if (key === 'phoenix_entity' && value === phoenixMergedValue) return labels.phoenixMerged;
+  if (key === 'pension_ongoing_base' && value === 'annualized_monthly') return labels.pensionAnnualBase;
   return value;
 }
 

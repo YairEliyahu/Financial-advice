@@ -27,6 +27,7 @@ import {
   formatRatePlain,
   parseDecimal,
   scaleAgorot,
+  advisorSharePocketAgorot,
   scopeNetAgorot,
   shekelsToAgorot,
   trailingPocketAgorot,
@@ -105,6 +106,9 @@ export interface DealFigures {
   trailingMonthlyGrossAgorot: string | null;
   trailingMonthlyNetAgorot: string | null;
   ongoingAnnualGrossAgorot: string | null;
+  ongoingAfterShareAgorot: string | null;
+  ongoingPocketAgorot: string | null;
+  pensionOneTime: boolean;
   ongoingExpectedPayment: string | null;
 }
 
@@ -295,6 +299,9 @@ function emptyFigures(): DealFigures {
     trailingMonthlyGrossAgorot: null,
     trailingMonthlyNetAgorot: null,
     ongoingAnnualGrossAgorot: null,
+    ongoingAfterShareAgorot: null,
+    ongoingPocketAgorot: null,
+    pensionOneTime: false,
     ongoingExpectedPayment: null,
   };
 }
@@ -344,8 +351,9 @@ function explanationsFor(input: {
   const ongoing = words(input.figures.ongoingAnnualGrossAgorot);
   const due = gross ?? formatAgorotWords(0n);
   const received = formatAgorotWords(0n);
+  const pensionHelp = input.figures.pensionOneTime ? labels.pensionOngoingHelp : null;
   return {
-    scope: scope && input.successFeeOpen ? `${scope} ${successFeeOpenExplanation()}` : scope,
+    scope: pensionHelp ?? (scope && input.successFeeOpen ? `${scope} ${successFeeOpenExplanation()}` : scope),
     trailingAnnual:
       trailingGross && trailingNet
         ? trailingAnnualExplanation({ gross: trailingGross, hq, vat, net: trailingNet, versionDate })
@@ -356,10 +364,14 @@ function explanationsFor(input: {
         ? trailingNetExplanation({ gross: trailingMonthly, hq, vat, net: trailingMonthlyNet })
         : null,
     agencyShare: afterHq && agency ? agencyShareExplanation({ hq, afterHq, agencyPercent: formatComplementPlain(input.splitRate), agency, versionDate }) : null,
-    myShare: scope ?? (net ? myShareExplanation({ net, hq, split, vat, versionDate }) : null),
+    myShare: pensionHelp ? null : scope ?? (net ? myShareExplanation({ net, hq, split, vat, versionDate }) : null),
     received: receivedExplanation(received),
     remaining: remainingExplanation({ due, received, remaining: due }),
-    ongoingAnnual: ongoing ? ongoingExplanation({ amount: ongoing, monthConfigured: input.monthConfigured, versionDate }) : null,
+    ongoingAnnual: pensionHelp
+      ? null
+      : ongoing
+        ? ongoingExplanation({ amount: ongoing, monthConfigured: input.monthConfigured, versionDate })
+        : null,
   };
 }
 
@@ -572,6 +584,7 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     lines.push(...descriptive(scopeQuote.lines), ...scopeWaterfallLines(scopeGross, version.hqOverheadRate, split, version.vatRate));
   }
 
+  if (input.productName === 'פנסיה') matched.trailing = null;
   const trailingBase = deposit
     ? deposit.type === 'monthly'
       ? null
@@ -610,26 +623,49 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     matched.ongoing_deposits && ongoingBase != null
       ? quoteKind('ongoing_deposits', ongoingBase, matched.ongoing_deposits.variantId)
       : null;
-  if (ongoingQuote && !ongoingQuote.blocked && ongoingQuote.grossAgorot != null) {
+  if (ongoingQuote && !ongoingQuote.blocked && ongoingQuote.grossAgorot != null && ongoingBase != null) {
+    const gross = BigInt(ongoingQuote.grossAgorot);
     figures.ongoingAnnualGrossAgorot = ongoingQuote.grossAgorot;
-    lines.push({ text: labels.kind.ongoing_deposits }, ...descriptive(ongoingQuote.lines));
-    lines.push(moneyLine(labels.kind.ongoing_deposits, BigInt(ongoingQuote.grossAgorot)));
-    if (
-      matched.ongoing_deposits?.calculationBase === 'deposit' &&
-      input.decisions.some((item) => item.key === 'pension_ongoing_base' && item.status === 'open')
-    ) {
-      lines.push({ text: labels.pensionBaseOpen });
-    }
-    const month = paymentMonth(input.decisions, version.id);
-    if (month == null) {
+    const pensionContribution =
+      input.productName === 'פנסיה' && matched.ongoing_deposits?.calculationBase === 'deposit';
+    if (pensionContribution) {
+      const splitText = splitRateFor(version.id, input.productId, input.splits);
+      const split = parseDecimal(splitText);
+      const afterShare = roundDiv(gross * split.num, split.den);
+      const pocket = advisorSharePocketAgorot(gross, split, parseDecimal(version.vatRate));
+      figures.ongoingAnnualGrossAgorot = null;
+      figures.ongoingAfterShareAgorot = null;
+      figures.ongoingPocketAgorot = null;
       figures.ongoingExpectedPayment = null;
-      lines.push({ text: labels.annualPaymentUnconfigured });
-    } else if (month === 'annual') {
-      figures.ongoingExpectedPayment = null;
+      figures.pensionOneTime = true;
+      scopeGross = gross;
+      scopeNet = pocket;
+      figures.scopeGrossAgorot = gross.toString();
+      figures.scopeNetAgorot = pocket.toString();
+      figures.afterSplitAgorot = afterShare.toString();
+      lines.push(
+        { text: labels.pensionOngoing },
+        { text: labels.pensionOngoingHelp },
+        ...descriptive(ongoingQuote.lines),
+        moneyLine(labels.pensionAnnualBase, ongoingBase),
+        moneyLine(labels.grossInclVat, gross),
+        moneyLine(`${labels.afterSplit} ${formatRatePlain(splitText)}`, afterShare),
+        moneyLine(labels.agentNet, pocket),
+      );
     } else {
-      const date = annualPaymentDate(input.dealDate, month);
-      figures.ongoingExpectedPayment = date;
-      lines.push({ text: `${labels.expectedPayment}: ${formatIso(date)}` });
+      lines.push({ text: labels.kind.ongoing_deposits }, ...descriptive(ongoingQuote.lines));
+      lines.push(moneyLine(labels.kind.ongoing_deposits, gross));
+      const month = paymentMonth(input.decisions, version.id);
+      if (month == null) {
+        figures.ongoingExpectedPayment = null;
+        lines.push({ text: labels.annualPaymentUnconfigured });
+      } else if (month === 'annual') {
+        figures.ongoingExpectedPayment = null;
+      } else {
+        const date = annualPaymentDate(input.dealDate, month);
+        figures.ongoingExpectedPayment = date;
+        lines.push({ text: `${labels.expectedPayment}: ${formatIso(date)}` });
+      }
     }
   }
 
@@ -637,7 +673,7 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
   if (deposit && deposit.type !== 'monthly' && figures.scopeGrossAgorot == null && !manualRequired) {
     warnings.push(labels.deposits.noOneTimeRule);
   }
-  if (deposit && deposit.type !== 'one_time' && figures.ongoingAnnualGrossAgorot == null) {
+  if (deposit && deposit.type !== 'one_time' && figures.ongoingAnnualGrossAgorot == null && !figures.pensionOneTime) {
     warnings.push(labels.deposits.noMonthlyRule);
   }
   if (warnings.length > 0) {

@@ -10,22 +10,27 @@ const files = [
   '020_quarterly_balances.sql',
   '021_advisor_rates_catalog.sql',
   '022_target_groups_followups.sql',
+  '023_pension_contribution.sql',
 ];
 
 describe('migration baseline', () => {
   it('marks nothing until the tier replacement is present', () => {
-    expect(verifiedBaselineFile(files, [false, false, false, false, false, false])).toBeNull();
+    expect(verifiedBaselineFile(files, [false, false, false, false, false, false, false])).toBeNull();
   });
 
   it('stops at the last contiguous milestone after the tier shape', () => {
-    expect(verifiedBaselineFile(files, [true, true, true, false, false, false])).toBe('019_dashboard_revenue.sql');
+    expect(verifiedBaselineFile(files, [true, true, true, false, false, false, false])).toBe('019_dashboard_revenue.sql');
   });
 
   it('does not skip a gap to a later milestone', () => {
-    expect(verifiedBaselineFile(files, [true, false, true, true, true, true])).toBe('017_clawback_tiers.sql');
+    expect(verifiedBaselineFile(files, [true, false, true, true, true, true, true])).toBe('017_clawback_tiers.sql');
   });
 
-  it('includes 022 only when that schema is present', () => {
-    expect(verifiedBaselineFile(files, [true, true, true, true, true, true])).toBe('022_target_groups_followups.sql');
+  it('stops at 022 when the pension contribution function is absent', () => {
+    expect(verifiedBaselineFile(files, [true, true, true, true, true, true, false])).toBe('022_target_groups_followups.sql');
+  });
+
+  it('includes 023 only when that function is present', () => {
+    expect(verifiedBaselineFile(files, [true, true, true, true, true, true, true])).toBe('023_pension_contribution.sql');
   });
 });

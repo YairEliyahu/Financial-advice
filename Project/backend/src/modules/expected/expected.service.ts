@@ -179,7 +179,9 @@ export async function estimateOn(db: Db, input: EstimateInput): Promise<Estimate
   const commissionAgorot = (scopeNetAgorot ?? 0) + (ongoingAgorot ?? 0);
   const commissionLabel = moneyLabel(commissionAgorot) ?? formatAgorotWords(0n);
   const scopeExplanation = priced.quote.explanations.scope ?? warning ?? labels.noRule;
-  const ongoingExplanation = priced.quote.explanations.ongoingAnnual ?? warning ?? labels.deposits.noMonthlyRule;
+  const ongoingExplanation = priced.quote.figures.pensionOneTime
+    ? null
+    : priced.quote.explanations.ongoingAnnual ?? warning ?? labels.deposits.noMonthlyRule;
   return {
     ready: warning == null,
     warning,

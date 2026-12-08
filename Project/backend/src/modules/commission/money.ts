@@ -111,6 +111,11 @@ export function scopeNetAgorot(grossAgorot: bigint, hq: Decimal, split: Decimal,
   return roundDiv(numerator, denominator);
 }
 
+// Advisor share, then VAT. Headquarters overhead is a separate rate and is not applied here.
+export function advisorSharePocketAgorot(grossAgorot: bigint, split: Decimal, vat: Decimal): bigint {
+  return roundDiv(grossAgorot * split.num * vat.den, split.den * (vat.den + vat.num));
+}
+
 export function trailingNetAgorot(grossAgorot: bigint, vat: Decimal): bigint {
   return roundDiv(grossAgorot * vat.den, vat.den + vat.num);
 }

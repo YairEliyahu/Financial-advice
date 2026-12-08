@@ -135,6 +135,7 @@ function presentDeal(deal: dealsModel.DealRecord, lines: dealsModel.CommissionLi
   const trailingNet = snapshot?.amounts.trailingMonthlyNetAgorot ? BigInt(snapshot.amounts.trailingMonthlyNetAgorot) : null;
   const trailingAnnual = snapshot?.amounts.trailingAnnualGrossAgorot ? BigInt(snapshot.amounts.trailingAnnualGrossAgorot) : null;
   const ongoingAnnual = snapshot?.amounts.ongoingAnnualGrossAgorot ? BigInt(snapshot.amounts.ongoingAnnualGrossAgorot) : null;
+  const ongoingPocket = snapshot?.amounts.ongoingPocketAgorot ? BigInt(snapshot.amounts.ongoingPocketAgorot) : null;
   const deposit = readDeposit(deal.calculationSnapshot);
   const balance = explainBalance(scopeAgorot, received);
   const explanations: DealExplanations = snapshot?.explanations
@@ -152,11 +153,11 @@ function presentDeal(deal: dealsModel.DealRecord, lines: dealsModel.CommissionLi
     countsAsRaise,
     raiseLabel: countsAsRaise == null ? null : countsAsRaise ? labels.countsAsRaise : labels.notRaise,
     breakdown,
-    scopeLabel: shekelText(scopeAgorot),
+    scopeLabel: snapshot?.amounts.pensionOneTime ? shekelText(mine) : shekelText(scopeAgorot),
     trailingLabel: shekelText(trailing),
     trailingNetLabel: shekelText(trailingNet),
     trailingAnnualLabel: shekelText(trailingAnnual),
-    ongoingAnnualLabel: shekelText(ongoingAnnual),
+    ongoingAnnualLabel: snapshot?.amounts.pensionOneTime ? null : shekelText(ongoingPocket ?? ongoingAnnual),
     agencyShareLabel: shekelText(agency),
     myShareLabel: shekelText(mine),
     receivedLabel: shekelText(received),
@@ -239,7 +240,11 @@ function previewFromPriced(priced: PricedDeal): PreviewResult {
     breakdown: quote.lines,
     countsAsRaise: quote.countsAsRaise,
     raiseLabel: quote.countsAsRaise ? labels.countsAsRaise : labels.notRaise,
-    scopeLabel: quote.figures.scopeGrossAgorot ? `${formatAgorot(BigInt(quote.figures.scopeGrossAgorot))} ₪` : null,
+    scopeLabel: quote.figures.pensionOneTime && quote.figures.scopeNetAgorot
+      ? `${formatAgorot(BigInt(quote.figures.scopeNetAgorot))} ₪`
+      : quote.figures.scopeGrossAgorot
+        ? `${formatAgorot(BigInt(quote.figures.scopeGrossAgorot))} ₪`
+        : null,
     trailingLabel: quote.figures.trailingMonthlyGrossAgorot
       ? `${formatAgorot(BigInt(quote.figures.trailingMonthlyGrossAgorot))} ₪`
       : null,
@@ -253,9 +258,13 @@ function previewFromPriced(priced: PricedDeal): PreviewResult {
     trailingAnnualLabel: quote.figures.trailingAnnualGrossAgorot
       ? `${formatAgorot(BigInt(quote.figures.trailingAnnualGrossAgorot))} ₪`
       : null,
-    ongoingAnnualLabel: quote.figures.ongoingAnnualGrossAgorot
-      ? `${formatAgorot(BigInt(quote.figures.ongoingAnnualGrossAgorot))} ₪`
-      : null,
+    ongoingAnnualLabel: quote.figures.pensionOneTime
+      ? null
+      : quote.figures.ongoingPocketAgorot
+        ? `${formatAgorot(BigInt(quote.figures.ongoingPocketAgorot))} ₪`
+        : quote.figures.ongoingAnnualGrossAgorot
+          ? `${formatAgorot(BigInt(quote.figures.ongoingAnnualGrossAgorot))} ₪`
+          : null,
     explanations: quote.explanations,
   };
 }

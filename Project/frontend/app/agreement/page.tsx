@@ -292,6 +292,9 @@ function RateReadout({ rates, vatRate, hqRate }: { rates: PercentRate[]; vatRate
           <li key={rate.id}>
             {rate.institutionName ?? 'כללי'} · {rate.productName}
             {rate.variantName ? ` · ${rate.variantName}` : ''} · {labels.kind[rate.kind]}: {shown(rate)}
+            {rate.productName === 'פנסיה' && rate.kind === 'ongoing_deposits' ? (
+              <HelpTip text={labels.pensionOngoingHelp} />
+            ) : null}
           </li>
         ))}
       </ul>
