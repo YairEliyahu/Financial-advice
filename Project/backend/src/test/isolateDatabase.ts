@@ -18,6 +18,7 @@ if (testDatabaseUrl) {
   const activitySql = await readFile(path.join(migrationsDir, '016_client_activity.sql'), 'utf8');
   const importSql = await readFile(path.join(migrationsDir, '018_client_import.sql'), 'utf8');
   const revenueSql = await readFile(path.join(migrationsDir, '019_dashboard_revenue.sql'), 'utf8');
+  const quarterlySql = await readFile(path.join(migrationsDir, '020_quarterly_balances.sql'), 'utf8');
   const pool = new pg.Pool({ connectionString: testDatabaseUrl, connectionTimeoutMillis: 2000 });
   try {
     const client = await pool.connect();
@@ -83,6 +84,18 @@ if (testDatabaseUrl) {
          ) AS ok`,
       );
       if (!quietDays.rows[0]?.ok) await client.query(revenueSql);
+      const quarterly = await client.query<{ ok: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'tasks' AND column_name = 'portfolio_quarter'
+         ) AS ok`,
+      );
+      const sourceCheck = await client.query<{ def: string | null }>(
+        `SELECT pg_get_constraintdef(oid) AS def
+         FROM pg_constraint
+         WHERE conname = 'client_asset_balances_source_check'`,
+      );
+      if (!quarterly.rows[0]?.ok || !sourceCheck.rows[0]?.def?.includes('manual')) await client.query(quarterlySql);
       await client.query('SELECT pg_advisory_unlock(842010)');
     } catch (error) {
       await client.query('SELECT pg_advisory_unlock(842010)').catch(() => undefined);

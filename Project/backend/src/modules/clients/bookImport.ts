@@ -37,6 +37,7 @@ export const productHeaders = [
   'הפקדה חד-פעמית כולל ניוד (₪)',
   'תאריך הצטרפות',
   'גיוס חדש',
+  'מסלול השקעה',
 ] as const;
 
 const requiredClientHeaders = ['ת"ז', 'שם משפחה'] as const;
@@ -46,6 +47,7 @@ export interface CatalogName {
   id: string;
   nameHe: string;
   active?: boolean;
+  allowsInvestmentTrack?: boolean;
 }
 
 export interface KnownClient {
@@ -98,6 +100,7 @@ export interface ProductWrite {
   productId: string;
   productName: string;
   trackName: string | null;
+  investmentTrackId?: string | null;
   policyNumber: string | null;
   balanceAgorot: number | null;
   monthlyAgorot: number | null;
@@ -292,6 +295,7 @@ export function assessWorkbook(input: {
   sources: readonly CatalogName[];
   institutions: readonly CatalogName[];
   catalogProducts: readonly CatalogName[];
+  tracks?: readonly CatalogName[];
   knownByDigits: ReadonlyMap<string, KnownClient>;
   knownAssets: readonly KnownAsset[];
   activeNames: readonly { id: string; normalizedName: string }[];
@@ -414,6 +418,16 @@ export function assessWorkbook(input: {
 
     const track = (row.values.get('מסלול') ?? '').trim();
     if (track.length > 120) errors.push({ header: 'מסלול', message: 'שם המסלול ארוך מדי' });
+    const investmentRaw = (row.values.get('מסלול השקעה') ?? '').trim();
+    const allowsTrack = product?.allowsInvestmentTrack === true;
+    let investmentTrackId: string | null = null;
+    if (investmentRaw && !allowsTrack) {
+      errors.push({ header: 'מסלול השקעה', message: 'למוצר הזה אין מסלול השקעה' });
+    } else if (investmentRaw) {
+      const matchedTrack = matchName(input.tracks ?? [], investmentRaw);
+      if (!matchedTrack) errors.push({ header: 'מסלול השקעה', message: 'מסלול ההשקעה לא נמצא ברשימה' });
+      else investmentTrackId = matchedTrack.id;
+    }
     const policy = (row.values.get('מספר פוליסה/חשבון') ?? '').trim();
     if (policy.length > 80) errors.push({ header: 'מספר פוליסה/חשבון', message: 'מספר הפוליסה ארוך מדי' });
 
@@ -474,6 +488,7 @@ export function assessWorkbook(input: {
       productId: product.id,
       productName: product.nameHe,
       trackName: track || null,
+      investmentTrackId,
       policyNumber: policy || null,
       balanceAgorot: balance,
       monthlyAgorot: monthly,
@@ -535,6 +550,7 @@ export async function buildImportTemplate(input: {
   sources: readonly string[];
   institutions: readonly string[];
   products: readonly string[];
+  tracks?: readonly string[];
 }): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = productName;
@@ -558,6 +574,10 @@ export async function buildImportTemplate(input: {
   });
   lists.getCell(1, 4).value = 'כן';
   lists.getCell(2, 4).value = 'לא';
+  const trackNames = [...(input.tracks ?? [])];
+  trackNames.forEach((name, index) => {
+    lists.getCell(index + 1, 5).value = name;
+  });
 
   clients.addRow([...clientHeaders]);
   clients.getRow(1).font = { bold: true };
@@ -591,6 +611,7 @@ export async function buildImportTemplate(input: {
     0,
     templateDate('2020-01-01'),
     'לא',
+    trackNames[0] ?? '',
   ]);
   products.getRow(2).font = { color: { argb: 'FF6B7280' }, italic: true };
   products.getCell('A2').note = 'שורת דוגמה. הייבוא מתעלם ממנה.';
@@ -604,12 +625,13 @@ export async function buildImportTemplate(input: {
   if (institutionNames.length > 0) addList(products, `B2:B${last}`, listFormula('B', institutionNames.length));
   if (productNames.length > 0) addList(products, `C2:C${last}`, listFormula('C', productNames.length));
   addList(products, `J2:J${last}`, listFormula('D', 2));
+  if (trackNames.length > 0) addList(products, `K2:K${last}`, listFormula('E', trackNames.length));
   addDateValidation(clients, `F2:F${last}`);
   addDateValidation(clients, `H2:H${last}`);
   addDateValidation(products, `I2:I${last}`);
 
   fitColumns(clients, clientHeaders, [16, 14, 16, 16, 32, 16, 18, 22, 28]);
-  fitColumns(products, productHeaders, [16, 18, 16, 14, 24, 18, 22, 36, 18, 14]);
+  fitColumns(products, productHeaders, [16, 18, 16, 14, 24, 18, 22, 36, 18, 14, 22]);
 
   const instructions = [
     'הוראות לייבוא לקוחות ומוצרים',
@@ -617,7 +639,7 @@ export async function buildImportTemplate(input: {
     'המערכת מזהה עמודות לפי שם הכותרת, לא לפי המיקום שלהן.',
     'תעודת זהות היא חובה, כולל ספרת ביקורת. אפשר להזין אותה עם אפס מוביל או בלעדיו. שם משפחה הוא חובה.',
     'עמודות תעודת הזהות ומספר הפוליסה הן טקסט, כדי שאפסים מובילים יישמרו. תאריכים הם dd/mm/yyyy. סכומי השקלים הם מספרים עם מפריד אלפים.',
-    'מקור לקוח, חברה וסוג מוצר נבחרים מהרשימה הנפתחת. הרשימות נבנות מהקטלוג של המשרד.',
+    'מקור לקוח, חברה, סוג מוצר ומסלול השקעה נבחרים מהרשימה הנפתחת. הרשימות נבנות מהקטלוג של המשרד. מסלול השקעה הוא אופציונלי, ורק לגמל, השתלמות, גמל להשקעה, פנסיה וחיסכון.',
     'גיוס חדש: לא הוא ברירת המחדל. המוצר נשמר כהחזקה קיימת, עם יתרה ושכר בסיס, בלי עמלת היקף.',
     'גיוס חדש: כן יוצר גם עסקה במסלול הרגיל, ודורש סכום הפקדה חודשית או חד-פעמית.',
     'העלאה חוזרת של אותו קובץ מעדכנת לקוח לפי תעודת זהות, ומוצר לפי לקוח, חברה, סוג מוצר ומספר פוליסה. היא לא יוצרת כפילות.',

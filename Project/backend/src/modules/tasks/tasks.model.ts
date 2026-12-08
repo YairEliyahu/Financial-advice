@@ -12,7 +12,7 @@ export interface TaskKindRecord {
 
 export interface TaskRecord {
   id: string;
-  clientId: string;
+  clientId: string | null;
   clientName: string;
   assetId: string | null;
   assetLabel: string | null;
@@ -22,12 +22,13 @@ export interface TaskRecord {
   dueOn: string;
   doneAt: string | null;
   createdAt: string;
+  portfolioQuarter: string | null;
 }
 
 interface TaskRow {
   id: string;
-  client_id: string;
-  client_name: string;
+  client_id: string | null;
+  client_name: string | null;
   asset_id: string | null;
   asset_label: string | null;
   task_kind_id: string;
@@ -36,13 +37,14 @@ interface TaskRow {
   due_on: string;
   done_at: Date | string | null;
   created_at: Date | string;
+  portfolio_quarter: string | null;
 }
 
 function mapTask(row: TaskRow): TaskRecord {
   return {
     id: row.id,
     clientId: row.client_id,
-    clientName: row.client_name,
+    clientName: row.client_name ?? '',
     assetId: row.asset_id,
     assetLabel: row.asset_label,
     taskKindId: row.task_kind_id,
@@ -51,6 +53,7 @@ function mapTask(row: TaskRow): TaskRecord {
     dueOn: row.due_on,
     doneAt: row.done_at == null ? null : new Date(row.done_at).toISOString(),
     createdAt: new Date(row.created_at).toISOString(),
+    portfolioQuarter: row.portfolio_quarter,
   };
 }
 
@@ -71,9 +74,10 @@ const TASK_SELECT = `
     t.title,
     t.due_on::text AS due_on,
     t.done_at,
-    t.created_at
+    t.created_at,
+    t.portfolio_quarter
   FROM tasks t
-  JOIN clients c ON c.id = t.client_id
+  LEFT JOIN clients c ON c.id = t.client_id
   JOIN task_kinds k ON k.id = t.task_kind_id
   LEFT JOIN client_assets a ON a.id = t.asset_id
   LEFT JOIN products p ON p.id = a.product_id

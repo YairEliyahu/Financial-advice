@@ -19,6 +19,7 @@ const previewObject = z.object({
   variantId: z.string().uuid().nullable().optional(),
   dealKindId: z.string().uuid().optional(),
   assetId: z.string().uuid().nullable().optional(),
+  investmentTrackId: z.string().uuid().nullable().optional(),
   dealDate: dateSchema,
   expectedAmount: money.optional(),
   calculationBaseAmount: money.optional(),
@@ -36,7 +37,7 @@ const previewSchema = previewObject
   .refine((value) => value.expectedAmount != null || value.depositType != null, { message: 'amount' });
 
 const createSchema = previewObject
-  .extend({ clientId: z.string().uuid() })
+  .extend({ clientId: z.string().uuid(), followUpId: z.string().uuid().optional() })
   .refine((value) => value.productId != null || value.productType != null, { message: 'product' })
   .refine((value) => value.expectedAmount != null || value.depositType != null, { message: 'amount' });
 
@@ -64,6 +65,7 @@ const patchSchema = z
     productId: z.string().uuid().optional(),
     variantId: z.string().uuid().nullable().optional(),
     dealKindId: z.string().uuid().optional(),
+    investmentTrackId: z.string().uuid().nullable().optional(),
     assetId: z.string().uuid().nullable().optional(),
     dealDate: dateSchema.optional(),
     expectedAmount: money.optional(),
@@ -87,6 +89,7 @@ function quoteFrom(data: z.infer<typeof previewSchema>): dealsService.QuoteReque
     ...(data.productId != null ? { productId: data.productId } : {}),
     ...(data.variantId !== undefined ? { variantId: data.variantId } : {}),
     ...(data.dealKindId != null ? { dealKindId: data.dealKindId } : {}),
+    ...(data.investmentTrackId !== undefined ? { investmentTrackId: data.investmentTrackId } : {}),
     ...(data.assetId !== undefined ? { assetId: data.assetId } : {}),
     ...(data.clientId != null ? { clientId: data.clientId } : {}),
     manufacturerId: data.manufacturerId,
@@ -168,10 +171,14 @@ dealsRouter.post(
       res.status(400).json({ error: 'פרטי העסקה לא תקינים' });
       return;
     }
-    const deal = await dealsService.createDeal(auth.tenantId, {
-      ...quoteFrom(parsed.data),
-      clientId: parsed.data.clientId,
-    });
+    const deal = await dealsService.createDeal(
+      auth.tenantId,
+      {
+        ...quoteFrom(parsed.data),
+        clientId: parsed.data.clientId,
+      },
+      parsed.data.followUpId,
+    );
     res.status(201).json({ deal });
   }),
 );
@@ -198,6 +205,7 @@ dealsRouter.patch(
       ...(data.productId != null ? { productId: data.productId } : {}),
       ...(data.variantId !== undefined ? { variantId: data.variantId } : {}),
       ...(data.dealKindId != null ? { dealKindId: data.dealKindId } : {}),
+    ...(data.investmentTrackId !== undefined ? { investmentTrackId: data.investmentTrackId } : {}),
       ...(data.assetId !== undefined ? { assetId: data.assetId } : {}),
       ...(data.dealDate != null ? { dealDate: data.dealDate } : {}),
       ...(data.expectedAmount != null ? { expectedAmount: data.expectedAmount } : {}),

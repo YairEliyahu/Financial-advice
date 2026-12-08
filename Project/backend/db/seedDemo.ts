@@ -2,6 +2,7 @@ import 'dotenv/config';
 import pg from 'pg';
 import { assertNotNeonHost } from '../../shared/refuseNeon.js';
 import { hashPassword, normalizePhone } from '../src/modules/auth/password.js';
+import { quarterContaining } from '../../shared/quarter.js';
 
 const LIOR_TENANT_ID = '11111111-1111-4111-8111-111111111111';
 const DEMO_TENANT_ID = 'd0d0d0d0-d0d0-4d0d-8d0d-d0d0d0d0d0d0';
@@ -169,6 +170,13 @@ async function main(): Promise<void> {
       clientIds.push(id);
     }
 
+    const todayRow = await client.query<{ today: string }>(
+      `SELECT timezone('Asia/Jerusalem', now())::date::text AS today`,
+    );
+    const today = todayRow.rows[0]?.today ?? '2026-12-07';
+    const quarter = quarterContaining(today);
+    const updatedClientIds = new Set(clientIds.slice(0, 10));
+
     const assetIds: string[] = [];
     for (let index = 0; index < 60; index += 1) {
       const owner = clientIds[index % clientIds.length];
@@ -191,17 +199,20 @@ async function main(): Promise<void> {
       assetIds.push(id);
       const base = (index === 0 ? 15_000 : 80_000 + index * 12_000) * 100;
       for (const [asOf, factor] of [['2026-03-31', 1], ['2026-06-30', 1.04], ['2026-09-30', 1.08]] as const) {
+        if (asOf >= quarter.start) continue;
         await client.query(
           `INSERT INTO client_asset_balances (tenant_id, asset_id, as_of, balance_agorot, source)
            VALUES ($1, $2, $3::date, $4, 'reading')`,
           [DEMO_TENANT_ID, id, asOf, Math.round(base * factor)],
         );
       }
-      await client.query(
-        `INSERT INTO client_asset_balances (tenant_id, asset_id, as_of, balance_agorot, source)
-         VALUES ($1, $2, timezone('Asia/Jerusalem', now())::date, $3, 'reading')`,
-        [DEMO_TENANT_ID, id, Math.round(base * 1.12)],
-      );
+      if (owner && updatedClientIds.has(owner)) {
+        await client.query(
+          `INSERT INTO client_asset_balances (tenant_id, asset_id, as_of, balance_agorot, source)
+           VALUES ($1, $2, $3::date, $4, 'quarterly')`,
+          [DEMO_TENANT_ID, id, today, Math.round(base * 1.12)],
+        );
+      }
     }
 
     const closedAsset = assetIds[0];
@@ -212,6 +223,15 @@ async function main(): Promise<void> {
         [closedAsset],
       );
     }
+
+    await client.query(
+      `INSERT INTO tasks (tenant_id, client_id, task_kind_id, title, due_on, portfolio_quarter)
+       SELECT $1, NULL, id, $2, $3::date, $4
+       FROM task_kinds
+       WHERE tenant_id = $1 AND key = 'portfolio'
+       ON CONFLICT (tenant_id, portfolio_quarter) WHERE portfolio_quarter IS NOT NULL DO NOTHING`,
+      [DEMO_TENANT_ID, quarter.title, quarter.start, quarter.key],
+    );
 
     const kind = await client.query<{ id: string }>(
       `SELECT id FROM deal_kinds WHERE tenant_id = $1 AND name_he = 'כסף חדש' LIMIT 1`,

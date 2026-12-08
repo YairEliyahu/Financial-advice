@@ -70,7 +70,7 @@ test('advisor downloads a template, previews a synthetic file, and confirms the 
     'הכנסה חודשית פסיבית מיתרה שנצברה אצל כל לקוח. היא גדלה עם כל גיוס חדש.',
   );
   await expect(page.getByRole('dialog', { name: 'איך זה מחושב' })).toContainText(
-    'בשכר בסיס (נפרעים) מחלצים רק מע״מ, בלי הוצאות מטה ובלי חלק שותף',
+    'בשכר בסיס (נפרעים) יורדות הוצאות מטה ואז מחלצים מע״מ. חלק השותף לא יורד.',
   );
   await page.keyboard.press('Escape');
   await page.screenshot({

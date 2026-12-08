@@ -17,7 +17,9 @@
     "import:clients": "tsx src/modules/clients/import.cli.ts",
     "cleanup:test-tenants": "tsx db/cleanupTestTenants.ts",
     "lior:dry-run": "tsx db/liorAnswers.ts",
-    "lior:apply": "tsx db/liorAnswers.ts --apply"
+    "lior:apply": "tsx db/liorAnswers.ts --apply",
+    "rates:dry-run": "tsx db/advisorRates.ts",
+    "rates:apply": "tsx db/advisorRates.ts --apply"
   },
   "dependencies": {
     "cors": "^2.8.5",

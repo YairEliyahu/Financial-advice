@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { calculateNetCommission, type WaterfallRates } from '../commission/commission.rules.js';
+import type { WaterfallRates } from '../commission/commission.rules.js';
+import { parseDecimal, trailingPocketAgorot } from '../commission/money.js';
 import { holdingTrailingNetAgorot, monthlyTrailingGrossAgorot, summarizeTrailingBook, type TrailingHolding } from './trailingBook.js';
 
 const rates: WaterfallRates = { vatRate: 0.18, hqOverheadRate: 0.1, partnerSplitRate: 0.5 };
@@ -13,7 +14,13 @@ describe('trailing book', () => {
     ];
     const perHolding = holdings.map((holding) => {
       if (!holding.annualRate) return null;
-      return calculateNetCommission(Number(monthlyTrailingGrossAgorot(holding.balanceAgorot, holding.annualRate)), rates);
+      return Number(
+        trailingPocketAgorot(
+          monthlyTrailingGrossAgorot(holding.balanceAgorot, holding.annualRate),
+          parseDecimal(String(rates.vatRate)),
+          parseDecimal(String(rates.hqOverheadRate)),
+        ),
+      );
     });
     const book = summarizeTrailingBook(holdings);
     expect(book.monthlyNetAgorot).toBe((perHolding[0] ?? 0) + (perHolding[1] ?? 0));

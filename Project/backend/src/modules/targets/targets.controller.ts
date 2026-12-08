@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { asyncHandler } from '../../app/asyncHandler.js';
 import { PRODUCT_TYPES } from '../commission/catalog.js';
 import { jerusalemToday } from '../dashboard/dates.js';
+import { createTargetGroup, saveGroupTargets } from './targets.groups.js';
 import * as targetsService from './targets.service.js';
 
 const money = z.string().regex(/^\d+(\.\d{1,2})?$/);
@@ -57,6 +58,49 @@ targetsRouter.put(
         commissionShekels: parsed.data.commissionShekels,
       }),
     );
+  }),
+);
+
+targetsRouter.put(
+  '/groups',
+  asyncHandler(async (req, res) => {
+    const tenant = tenantId(req, res);
+    if (!tenant) return;
+    const parsed = z
+      .object({
+        month: monthSchema,
+        groups: z.array(z.object({ id: z.string().uuid(), nameHe: z.string().min(1).max(80), targetShekels: money })).min(1),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'פרטי היעד לא תקינים' });
+      return;
+    }
+    await saveGroupTargets(tenant, parsed.data.groups);
+    res.json(await targetsService.getTargets(tenant, parsed.data.month));
+  }),
+);
+
+targetsRouter.post(
+  '/groups',
+  asyncHandler(async (req, res) => {
+    const tenant = tenantId(req, res);
+    if (!tenant) return;
+    const parsed = z
+      .object({
+        month: monthSchema,
+        nameHe: z.string().min(1).max(80),
+        measure: z.enum(['raise', 'standing_order']),
+        targetShekels: money,
+        productIds: z.array(z.string().uuid()),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'פרטי היעד לא תקינים' });
+      return;
+    }
+    await createTargetGroup(tenant, parsed.data);
+    res.status(201).json(await targetsService.getTargets(tenant, parsed.data.month));
   }),
 );
 

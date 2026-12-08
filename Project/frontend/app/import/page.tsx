@@ -22,30 +22,40 @@ interface PreviewLine {
   title: string;
   idMask: string;
   errors: CellError[];
+  previousLabel?: string;
+  nextLabel?: string;
+  changeLabel?: string;
+  warning?: string | null;
 }
 
 interface Preview {
+  kind?: 'balances';
   lines: PreviewLine[];
   totals: {
-    clients: number;
-    products: number;
-    aumLabel: string;
-    baseSalaryLabel: string;
-    missingSalaryRules: number;
+    clients?: number;
+    products?: number;
+    aumLabel?: string;
+    baseSalaryLabel?: string;
+    missingSalaryRules?: number;
+    changed?: number;
+    warnings?: number;
   };
   canCommit: boolean;
 }
 
 interface Summary {
-  clients: number;
-  products: number;
-  createdClients: number;
-  updatedClients: number;
-  createdProducts: number;
-  updatedProducts: number;
-  deals: number;
-  aumLabel: string;
-  baseSalaryLabel: string;
+  kind?: 'balances';
+  clients?: number;
+  products?: number;
+  createdClients?: number;
+  updatedClients?: number;
+  createdProducts?: number;
+  updatedProducts?: number;
+  deals?: number;
+  aumLabel?: string;
+  baseSalaryLabel?: string;
+  updated?: number;
+  progressLabel?: string;
 }
 
 const statusLabel = { new: text.new, update: text.update, error: text.error } as const;
@@ -64,6 +74,17 @@ function ImportBody() {
   const [previewing, setPreviewing] = useState(false);
   const commitMutation = useAppMutation('importWorkbook', (body: FormData) => apiForm<{ summary: Summary }>('/api/clients/import-commit', body));
 
+  async function downloadBalances() {
+    setError(null);
+    setDownloading(true);
+    try {
+      await downloadFile('/api/clients/balance-export', 'יתרות.xlsx');
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'ייצוא היתרות נכשל');
+    } finally {
+      setDownloading(false);
+    }
+  }
   async function downloadTemplate() {
     setError(null);
     setDownloading(true);
@@ -124,9 +145,14 @@ function ImportBody() {
           <h1 className="page-title">{text.title}</h1>
           <p className="summary">{text.lead}</p>
         </div>
-        <button className="btn btn-secondary" type="button" onClick={() => void downloadTemplate()} disabled={downloading}>
-          {text.download}
-        </button>
+        <div className="actions">
+          <button className="btn btn-secondary" type="button" onClick={() => void downloadBalances()} disabled={downloading}>
+            {text.exportBalances}
+          </button>
+          <button className="btn btn-secondary" type="button" onClick={() => void downloadTemplate()} disabled={downloading}>
+            {text.download}
+          </button>
+        </div>
       </header>
       <form className="card" onSubmit={(event) => void showPreview(event)}>
         <label htmlFor="workbook">{text.choose}</label>
@@ -148,20 +174,40 @@ function ImportBody() {
       {error ? <p className="error">{error}</p> : null}
       {summary ? (
         <section className="card" aria-label={text.done}>
-          <h2>{text.done}</h2>
-          <p>
-            {summary.clients} {text.clients} · {summary.products} {text.products} · {text.aum} {summary.aumLabel} · {text.salary}{' '}
-            {summary.baseSalaryLabel}
-          </p>
+          <h2>{summary.kind === 'balances' ? text.balanceDone : text.done}</h2>
+          {summary.kind === 'balances' ? (
+            <p>
+              {summary.updated} {text.products}
+              {summary.progressLabel ? ` · ${summary.progressLabel}` : ''}
+            </p>
+          ) : (
+            <p>
+              {summary.clients} {text.clients} · {summary.products} {text.products} · {text.aum} {summary.aumLabel} · {text.salary}{' '}
+              {summary.baseSalaryLabel}
+            </p>
+          )}
         </section>
       ) : null}
-      {preview ? (
+      {preview?.kind === 'balances' ? (
+        <section className="card" aria-label={text.preview}>
+          <p className="summary">
+            {preview.totals.changed ?? 0} {text.update}
+            {(preview.totals.warnings ?? 0) > 0 ? ` · ${text.warning} ${preview.totals.warnings}` : ''}
+          </p>
+          {preview.lines.length === 0 ? <p className="empty">{text.nothing}</p> : <BalancePreviewTable lines={preview.lines} />}
+          {!preview.canCommit && preview.lines.some((line) => line.status === 'error') ? <p className="error">{text.blocked}</p> : null}
+          <button className="btn btn-primary" type="button" disabled={!preview.canCommit || commitMutation.isPending} onClick={() => void confirmImport()}>
+            {text.confirm}
+          </button>
+        </section>
+      ) : null}
+      {preview && preview.kind !== 'balances' ? (
         <section className="card" aria-label={text.preview}>
           <div className="summary inline-note">
             <span>
               {preview.totals.clients} {text.clients} · {preview.totals.products} {text.products} · {text.aum} {preview.totals.aumLabel} ·{' '}
               {text.salary} {preview.totals.baseSalaryLabel}
-              {preview.totals.missingSalaryRules > 0 ? ` · ${text.missingRule} ${preview.totals.missingSalaryRules}` : ''}
+              {(preview.totals.missingSalaryRules ?? 0) > 0 ? ` · ${text.missingRule} ${preview.totals.missingSalaryRules}` : ''}
             </span>
             <HelpTip text={salaryHelp} />
           </div>
@@ -210,6 +256,46 @@ function PreviewTable({ title, lines }: { title: string; lines: PreviewLine[] })
                         <br />
                       </span>
                     ))}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function BalancePreviewTable({ lines }: { lines: PreviewLine[] }) {
+  return (
+    <div className="table-scroll">
+      <table className="data-table import-table">
+        <thead>
+          <tr>
+            <th>{text.row}</th>
+            <th>{text.who}</th>
+            <th>{text.previousBalance}</th>
+            <th>{text.nextBalance}</th>
+            <th>{text.change}</th>
+            <th>{text.warning}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((line) => (
+            <tr key={`balance-${line.row}`}>
+              <td data-label={text.row}>{line.row}</td>
+              <td data-label={text.who}>{line.title}</td>
+              <td data-label={text.previousBalance}>{line.previousLabel || '—'}</td>
+              <td data-label={text.nextBalance}>{line.nextLabel || '—'}</td>
+              <td data-label={text.change}>{line.changeLabel || '—'}</td>
+              <td data-label={text.warning}>
+                {line.warning ? <span className="chip warn">{line.warning}</span> : '—'}
+                {line.errors.length > 0
+                  ? line.errors.map((item) => (
+                      <span key={`${item.header}-${item.message}`}>
+                        {item.header}: {item.message}
+                      </span>
+                    ))
+                  : null}
               </td>
             </tr>
           ))}

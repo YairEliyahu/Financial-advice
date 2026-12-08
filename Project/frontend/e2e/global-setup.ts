@@ -24,9 +24,10 @@ async function waitFor(url: string): Promise<void> {
 
 export default async function globalSetup(config: FullConfig): Promise<void> {
   await runDatabaseScript('db/e2ePrepare.ts');
-  const baseURL = config.projects[0]?.use.baseURL ?? 'http://127.0.0.1:3100';
+  const apiOrigin = `http://127.0.0.1:${process.env.E2E_API_PORT?.trim() || '4100'}`;
+  const baseURL = config.projects[0]?.use.baseURL ?? `http://127.0.0.1:${process.env.E2E_FRONTEND_PORT?.trim() || '3100'}`;
   await waitFor(baseURL);
-  await waitFor('http://127.0.0.1:4100/health');
+  await waitFor(`${apiOrigin}/health`);
 
   const seed = JSON.parse(await readFile(path.join(authDir, 'seed.json'), 'utf8')) as { phone: string; password: string };
   const browser = await chromium.launch();
@@ -34,7 +35,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   page.on('request', (request) => {
     const url = request.url();
     const firstParty = url.startsWith(`${baseURL}/api/`);
-    const apiHost = url.startsWith('http://127.0.0.1:4100/');
+    const apiHost = url.startsWith(`${apiOrigin}/`);
     if (url.includes('/api/') && !firstParty && !apiHost) {
       throw new Error(`Refusing an API call outside the e2e server: ${url}`);
     }

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { legacyExplanation, legacyExplanations } from '../../../../shared/explanations.js';
 import { labels } from '../../../../shared/labels.js';
+import { toCanonicalAnnualGross } from '../../../../shared/rateBasis.js';
 import { jerusalemToday } from '../dashboard/dates.js';
 import { calculateNetCommission } from '../commission/commission.rules.js';
-import { formatAgorot, scopeNetAgorot, shekelsToAgorot, trailingNetAgorot, parseDecimal } from '../commission/money.js';
+import { formatAgorot, scopeNetAgorot, shekelsToAgorot, trailingPocketAgorot, parseDecimal } from '../commission/money.js';
 import type { SettingsRateRule, SettingsVersion } from '../commission/settings.resolver.js';
 import {
   addMonths,
@@ -576,7 +577,7 @@ describe('phase 4 deal quotes', () => {
     expect(quote.lines.some((line) => line.text.includes(labels.expectedPayment))).toBe(true);
   });
 
-  it('divides trailing by 12 and extracts VAT only, while scope on the same gross still applies HQ and the split', () => {
+  it('divides trailing by 12 and deducts HQ then VAT, while scope on the same gross also applies the split', () => {
     const gross = shekelsToAgorot('1180');
     const quote = buildDealQuote(
       request({
@@ -609,13 +610,12 @@ describe('phase 4 deal quotes', () => {
     );
     expect(quote.figures.trailingAnnualGrossAgorot).toBe(gross.toString());
     expect(quote.figures.trailingMonthlyGrossAgorot).toBe('9833');
-    expect(quote.figures.trailingAnnualNetAgorot).toBe(trailingNetAgorot(gross, parseDecimal('0.18')).toString());
-    expect(quote.figures.trailingAnnualNetAgorot).toBe(shekelsToAgorot('1000').toString());
+    const pocket = trailingPocketAgorot(gross, parseDecimal('0.18'), parseDecimal('0.10'));
+    expect(quote.figures.trailingAnnualNetAgorot).toBe(pocket.toString());
+    expect(quote.figures.trailingAnnualNetAgorot).toBe(shekelsToAgorot('900').toString());
     const scopeLines = scopeWaterfallLines(gross, '0.10', '0.50', '0.18').map((line) => line.text).join('\n');
-    expect(scopeLines).not.toContain('1,000.00');
-    expect(scopeNetAgorot(gross, parseDecimal('0.10'), parseDecimal('0.50'), parseDecimal('0.18'))).not.toBe(
-      trailingNetAgorot(gross, parseDecimal('0.18')),
-    );
+    expect(scopeLines).not.toContain('900.00');
+    expect(scopeNetAgorot(gross, parseDecimal('0.10'), parseDecimal('0.50'), parseDecimal('0.18'))).not.toBe(pocket);
   });
 
   it('does not let a later rate version change the quote for an earlier deal date', () => {
@@ -688,11 +688,11 @@ describe('phase 4 deal quotes', () => {
       }),
     );
     expect(trailing.explanations.trailingAnnual).toBe(
-      'מהסכום 1,180 ₪ הורדנו רק מע״מ 18% ← 1,000 ₪ נטו. בנפרעים אין הוצאות מטה וחלק שותף. לפי ההסכם שבתוקף מ-01/01/2020.',
+      'מהסכום 1,180 ₪ הורדנו 10% הוצאות מטה ואז מע״מ 18% ← 900 ₪ נטו. חלק השותף לא יורד משכר הבסיס. לפי ההסכם שבתוקף מ-01/01/2020.',
     );
-    expect(trailing.explanations.trailingMonthly).toBe('הסכום השנתי 1,180 ₪ חלקי 12 ← 98.33 ₪ ברוטו, לפני חילוץ מע״מ.');
+    expect(trailing.explanations.trailingMonthly).toBe('הסכום השנתי 1,180 ₪ חלקי 12 ← 98.33 ₪ ברוטו, לפני הוצאות מטה ומע״מ.');
     expect(trailing.explanations.trailingNet).toBe(
-      'מהברוטו 98.33 ₪ מחלצים רק מע״מ 18% ← 83.33 ₪ נטו. חלק הסוכנות והוצאות המטה לא יורדים משכר הבסיס.',
+      'מהברוטו 98.33 ₪ הורדנו 10% הוצאות מטה ואז מע״מ 18% ← 75 ₪ נטו. חלק השותף לא יורד משכר הבסיס.',
     );
     expect(quote.explanations.remaining).toBe('העמלה שמגיעה לך 10,000 ₪ פחות מה שכבר התקבל 0 ₪ = 10,000 ₪.');
   });
@@ -961,5 +961,186 @@ describe('phase 4 deal quotes', () => {
     expect(quote.figures.ongoingAnnualGrossAgorot).toBeNull();
     expect(quote.message).toBe(labels.deposits.noMonthlyRule);
     expect(quote.lines.map((line) => line.text).join('\n')).not.toContain('84');
+  });
+
+  it('prices monthly net trailing for Menora savings and gemel on one million', () => {
+    const savingsRate = toCanonicalAnnualGross({
+      percentPoints: '0.018',
+      period: 'monthly',
+      basis: 'net',
+      vatRate: '0.18',
+      hqRate: '0.10',
+    });
+    const gemelRate = toCanonicalAnnualGross({
+      percentPoints: '0.0135',
+      period: 'monthly',
+      basis: 'net',
+      vatRate: '0.18',
+      hqRate: '0.10',
+    });
+    const savingsQuote = buildDealQuote(
+      request({
+        productId: savings,
+        productName: 'חיסכון',
+        institutionId: 'menora',
+        institutionTypeId: insurance,
+        rules: [
+          rule({
+            id: 'trail-savings-net',
+            versionId: early.id,
+            productId: savings,
+            variantId: null,
+            institutionTypeId: null,
+            institutionId: null,
+            kind: 'trailing',
+            rateType: 'percent',
+            rateValue: savingsRate,
+            capShekels: null,
+            calculationBase: 'aum',
+            paymentFrequency: 'monthly',
+            isException: false,
+            requiresManualAmount: false,
+            pendingConfirmation: false,
+          }),
+        ],
+      }),
+    );
+    const gemelQuote = buildDealQuote(
+      request({
+        productId: study,
+        productName: 'גמל והשתלמות',
+        institutionId: 'menora',
+        institutionTypeId: insurance,
+        rules: [
+          rule({
+            id: 'trail-gemel-net',
+            versionId: early.id,
+            productId: study,
+            variantId: null,
+            institutionTypeId: null,
+            institutionId: null,
+            kind: 'trailing',
+            rateType: 'percent',
+            rateValue: gemelRate,
+            capShekels: null,
+            calculationBase: 'aum',
+            paymentFrequency: 'monthly',
+            isException: false,
+            requiresManualAmount: false,
+            pendingConfirmation: false,
+          }),
+        ],
+      }),
+    );
+    expect(savingsQuote.legacy.netMonthly).toBe('180.00');
+    expect(gemelQuote.legacy.netMonthly).toBe('135.00');
+  });
+
+  it('prices pension transfer gross at 3,000 for Menora and 0 for Clal', () => {
+    const menora = buildDealQuote(
+      request({
+        productId: pension,
+        productName: 'פנסיה',
+        variantId: transfer,
+        institutionId: 'menora',
+        institutionTypeId: insurance,
+        rules: [perMillion('pension-insurance-live', pension, '3000', { variantId: transfer, institutionTypeId: insurance })],
+      }),
+    );
+    const clalQuote = buildDealQuote(
+      request({
+        productId: pension,
+        productName: 'פנסיה',
+        variantId: transfer,
+        institutionId: clal,
+        institutionTypeId: insurance,
+        rules: [
+          perMillion('pension-insurance-live', pension, '3000', { variantId: transfer, institutionTypeId: insurance }),
+          perMillion('pension-clal-zero', pension, '0', {
+            variantId: transfer,
+            institutionTypeId: null,
+            institutionId: clal,
+            requiresManualAmount: false,
+          }),
+        ],
+      }),
+    );
+    expect(menora.legacy.grossScope).toBe('3000.00');
+    expect(clalQuote.legacy.grossScope).toBe('0.00');
+    expect(clalQuote.ready).toBe(true);
+  });
+
+  it('gives an agent appointment no scope and no raise, with trailing only at an insurer', () => {
+    const houseQuote = buildDealQuote(
+      request({
+        productId: savings,
+        productName: 'חיסכון',
+        institutionId: altshuler,
+        institutionTypeId: house,
+        countsAsRaise: false,
+        commissionPolicy: { paysScope: false, trailingPolicy: 'insurer_only', manufacturerType: 'INVESTMENT_HOUSE' },
+      }),
+    );
+    expect(houseQuote.countsAsRaise).toBe(false);
+    expect(houseQuote.figures.scopeGrossAgorot).toBeNull();
+    expect(houseQuote.figures.trailingMonthlyNetAgorot).toBeNull();
+    expect(houseQuote.ready).toBe(true);
+
+    const insurer = buildDealQuote(
+      request({
+        productId: savings,
+        productName: 'חיסכון',
+        institutionId: 'menora',
+        institutionTypeId: insurance,
+        countsAsRaise: false,
+        commissionPolicy: { paysScope: false, trailingPolicy: 'insurer_only', manufacturerType: 'INSURANCE' },
+        rules: rules.filter((item) => item.kind === 'trailing'),
+      }),
+    );
+    expect(insurer.figures.scopeGrossAgorot).toBeNull();
+    expect(insurer.figures.trailingAnnualGrossAgorot).not.toBeNull();
+    expect(insurer.countsAsRaise).toBe(false);
+  });
+
+  it('shows an undefined rate for a structured product and flags an open pension deposit base', () => {
+    const structured = buildDealQuote(
+      request({ productId: 'structured', productName: 'מוצר מובנה', institutionId: 'menora', rules: [] }),
+    );
+    expect(structured.ready).toBe(true);
+    expect(structured.lines.some((line) => line.text === labels.rateUndefined)).toBe(true);
+
+    const pensionOngoing = buildDealQuote(
+      request({
+        productId: pension,
+        productName: 'פנסיה',
+        variantId: ongoing,
+        institutionId: 'menora',
+        institutionTypeId: insurance,
+        separateBaseAgorot: shekelsToAgorot('10000'),
+        decisions: [...decisions, { versionId: early.id, key: 'pension_ongoing_base', status: 'open', value: null }],
+        rules: [
+          rule({
+            id: 'pension-ongoing',
+            versionId: early.id,
+            productId: pension,
+            variantId: ongoing,
+            institutionTypeId: insurance,
+            institutionId: null,
+            kind: 'ongoing_deposits',
+            rateType: 'percent',
+            rateValue: '0.10',
+            capShekels: null,
+            calculationBase: 'deposit',
+            paymentFrequency: 'annual',
+            isException: false,
+            requiresManualAmount: false,
+            pendingConfirmation: false,
+          }),
+        ],
+      }),
+    );
+    expect(pensionOngoing.lines.some((line) => line.text === labels.pensionBaseOpen)).toBe(true);
+    expect(pensionOngoing.calculationBaseLabel).toBe(labels.depositPercent);
+    expect(pensionOngoing.figures.ongoingAnnualGrossAgorot).toBe(shekelsToAgorot('1000').toString());
   });
 });

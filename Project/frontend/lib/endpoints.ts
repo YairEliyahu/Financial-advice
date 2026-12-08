@@ -19,6 +19,7 @@ export interface ClientListFilter {
   sort?: 'name' | 'age' | 'joined';
   archived?: boolean;
   quietMonths?: 3 | 6;
+  staleQuarter?: boolean;
   page?: number;
   pageSize?: number;
   scope?: string;
@@ -68,6 +69,7 @@ export function fetchClientPage(filter: ClientListFilter = {}): Promise<ClientLi
       sort: filter.sort,
       archived: filter.archived ? 'true' : undefined,
       quietMonths: filter.quietMonths,
+      staleQuarter: filter.staleQuarter ? 'true' : undefined,
       page: filter.page ?? 1,
       pageSize: filter.pageSize ?? PAGE_SIZE,
     })}`,
@@ -143,12 +145,14 @@ export function fetchTasks(filter: { due?: string; q?: string; page?: number; pa
 
 export interface TaskRow {
   id: string;
-  clientId: string;
+  clientId: string | null;
   clientName: string;
   kindName: string;
   title: string;
   dueOn: string;
   overdue: boolean;
+  portfolioQuarter?: string | null;
+  progressLabel?: string | null;
 }
 
 export function fetchClientTasks(clientId: string) {
@@ -178,8 +182,8 @@ export interface FeedbackRow {
   createdAt: string;
 }
 
-export function fetchDashboard(filter: { range: string; month?: string; from?: string; to?: string }) {
-  return api<Dashboard>(`/api/dashboard${params({ range: filter.range, month: filter.month, from: filter.from, to: filter.to })}`);
+export function fetchDashboard(filter: { range: string; month?: string; from?: string; to?: string; track?: string }) {
+  return api<Dashboard>(`/api/dashboard${params({ range: filter.range, month: filter.month, from: filter.from, to: filter.to, track: filter.track })}`);
 }
 
 export interface PortfolioFilter {
@@ -253,7 +257,30 @@ export interface TargetsPayload {
   isCurrentMonth: boolean;
   products: Array<{ productType: string; label: string }>;
   rows: Array<{ productType: string | null; productLabel: string; oneTime: TargetMetric; monthly: TargetMetric; commission: TargetMetric }>;
+  groups: Array<{ id: string; name: string; measure: 'raise' | 'standing_order'; actual: number; target: number; remaining: number | null; percent: number; defined: boolean }>;
+  total: { id: string; name: string; measure: 'raise' | 'standing_order'; actual: number; target: number; remaining: number | null; percent: number; defined: boolean };
   message?: string;
+}
+
+export function fetchFollowUps(filter: { status?: string; archived?: boolean } = {}) {
+  const search = new URLSearchParams();
+  if (filter.status) search.set('status', filter.status);
+  if (filter.archived) search.set('archived', '1');
+  const query = search.toString();
+  return api<{ followUps: FollowUpRow[] }>(`/api/follow-ups${query ? `?${query}` : ''}`);
+}
+
+export interface FollowUpRow {
+  id: string;
+  clientId: string;
+  clientName: string;
+  meetingOn: string;
+  potential: number;
+  nextMeetingOn: string | null;
+  status: 'open' | 'won' | 'lost';
+  note: string;
+  linkedDealId: string | null;
+  archived: boolean;
 }
 
 export interface TargetMetric {
@@ -318,6 +345,10 @@ export function fetchStatuses() {
 
 export function fetchDealKinds() {
   return api<{ dealKinds: NamedOption[] }>('/api/settings/deal-kinds');
+}
+
+export function fetchInvestmentTracks() {
+  return api<{ tracks: Array<NamedOption & { active: boolean; sortOrder: number }> }>('/api/settings/investment-tracks');
 }
 
 export function fetchTaskKinds() {

@@ -8,6 +8,7 @@ export const mutationNames = [
   'importClients',
   'importWorkbook',
   'saveHolding',
+  'saveBalances',
   'saveDeal',
   'saveExpected',
   'executeExpected',
@@ -20,6 +21,7 @@ export const mutationNames = [
   'saveSettings',
   'saveAgreement',
   'saveCompany',
+  'saveFollowUp',
 ] as const;
 
 export type MutationName = (typeof mutationNames)[number];
@@ -70,6 +72,7 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
         queryRoots.deals,
         queryRoots.dashboardTrailing,
         queryRoots.holdings,
+        queryRoots.tasks,
         ['clientActivity'],
       ];
     case 'saveHolding':
@@ -80,6 +83,20 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
         queryRoots.deals,
         queryRoots.dashboard,
         queryRoots.dashboardTrailing,
+        queryRoots.targets,
+        queryRoots.portfolio,
+        queryRoots.followUps,
+        ['clientActivity', scope.clientId ?? ''],
+      ];
+    case 'saveBalances':
+      return [
+        scoped(queryRoots.client, scope.clientId),
+        scoped(queryRoots.holdings, scope.clientId),
+        queryRoots.clients,
+        queryRoots.deals,
+        queryRoots.dashboard,
+        queryRoots.dashboardTrailing,
+        queryRoots.tasks,
         queryRoots.targets,
         queryRoots.portfolio,
         ['clientActivity', scope.clientId ?? ''],
@@ -112,7 +129,9 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
     case 'setFeedbackStatus':
       return [queryRoots.feedback];
     case 'saveTarget':
-      return [scope.month ? ['targets', scope.month] : queryRoots.targets, queryRoots.dashboard];
+      return [queryRoots.targets, queryRoots.dashboard];
+    case 'saveFollowUp':
+      return [queryRoots.followUps, queryRoots.dashboard];
     case 'saveSettings':
       return [queryRoots.settings, queryRoots.rules];
     case 'saveAgreement':

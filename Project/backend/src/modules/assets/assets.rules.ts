@@ -41,6 +41,7 @@ export interface AssetDraft {
   variantId: string | null;
   institutionId: string;
   trackName: string | null;
+  investmentTrackId: string | null;
   managedByMe: boolean;
   status: AssetStatus;
   openedOn: string;
@@ -157,6 +158,7 @@ export function createAssetDraft(input: {
   variant: CatalogVariant | null;
   variantId: string | null;
   trackName: string | null;
+  investmentTrackId?: string | null;
   managedByMe: boolean;
   openedOn: string;
   today: string;
@@ -170,6 +172,7 @@ export function createAssetDraft(input: {
     variantId: catalog.variant?.id ?? null,
     institutionId: catalog.institution.id,
     trackName: input.trackName,
+    investmentTrackId: input.investmentTrackId ?? null,
     managedByMe: input.managedByMe,
     status: 'active',
     openedOn: input.openedOn,
@@ -189,6 +192,7 @@ export function applyAssetEdit(
   current: AssetDraft,
   patch: {
     trackName?: string | null;
+    investmentTrackId?: string | null;
     managedByMe?: boolean;
     openedOn?: string;
     status?: 'active' | 'transferred';
@@ -208,6 +212,9 @@ export function applyAssetEdit(
   }
   if (patch.trackName !== undefined) {
     next.trackName = patch.trackName;
+  }
+  if (patch.investmentTrackId !== undefined) {
+    next.investmentTrackId = patch.investmentTrackId;
   }
   if (patch.managedByMe !== undefined) {
     next.managedByMe = patch.managedByMe;

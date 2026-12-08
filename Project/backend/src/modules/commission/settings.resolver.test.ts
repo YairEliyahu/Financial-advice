@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { labels } from '../../../../shared/labels.js';
-import { formatAgorot, scopeNetAgorot, shekelsToAgorot, trailingNetAgorot, parseDecimal } from './money.js';
+import { formatAgorot, scopeNetAgorot, shekelsToAgorot, trailingPocketAgorot, parseDecimal } from './money.js';
 import {
   clawbackForDate,
   quoteSettings,
@@ -359,15 +359,15 @@ describe('settings resolver', () => {
     expect(formatAgorot(net)).toBe('5,338.98');
   });
 
-  it('extracts only VAT from trailing and does not apply HQ or the partner split', () => {
+  it('deducts HQ and VAT from trailing and does not apply the partner split', () => {
     const lines = waterfallLines('trailing', '1180', '0.10', '0.50', '0.18');
     const text = lines.map((line) => line.text).join('\n');
-    expect(text).toContain('1,000.00');
-    expect(text).not.toContain(labels.afterHq);
+    expect(text).toContain('900.00');
+    expect(text).toContain(labels.afterHq);
     expect(text).not.toContain(labels.afterSplit);
-    const trailing = trailingNetAgorot(shekelsToAgorot('1180'), parseDecimal('0.18'));
+    const trailing = trailingPocketAgorot(shekelsToAgorot('1180'), parseDecimal('0.18'), parseDecimal('0.10'));
     const scope = scopeNetAgorot(shekelsToAgorot('1180'), parseDecimal('0.10'), parseDecimal('0.50'), parseDecimal('0.18'));
-    expect(formatAgorot(trailing)).toBe('1,000.00');
+    expect(formatAgorot(trailing)).toBe('900.00');
     expect(trailing).not.toBe(scope);
     expect(formatAgorot(scope)).toBe('450.00');
   });

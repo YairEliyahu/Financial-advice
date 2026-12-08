@@ -42,6 +42,7 @@ function ClientsBody() {
   const [productId, setProductId] = useState('');
   const [archived, setArchived] = useState(false);
   const [quietMonths, setQuietMonths] = useState<3 | 6 | null>(null);
+  const [staleQuarter, setStaleQuarter] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Client | null>(null);
   const [page, setPage] = useState(1);
   const list = useClientsList({
@@ -54,6 +55,7 @@ function ClientsBody() {
     sort,
     archived,
     ...(quietMonths ? { quietMonths } : {}),
+    ...(staleQuarter ? { staleQuarter: true } : {}),
     page,
     pageSize: PAGE_SIZE,
   });
@@ -94,7 +96,7 @@ function ClientsBody() {
 
   useEffect(() => {
     setPage(1);
-  }, [query, needsReview, sourceId, statusId, sort, manufacturerId, productId, archived, quietMonths]);
+  }, [query, needsReview, sourceId, statusId, sort, manufacturerId, productId, archived, quietMonths, staleQuarter]);
 
   useEffect(() => {
     setSelected((current) => current.filter((id) => clients.some((client) => client.id === id)));
@@ -331,6 +333,14 @@ function ClientsBody() {
         >
           {text.quiet6}
         </button>
+        <button
+          className={staleQuarter ? 'btn btn-primary' : 'btn btn-ghost'}
+          type="button"
+          aria-pressed={staleQuarter}
+          onClick={() => setStaleQuarter((value) => !value)}
+        >
+          {text.staleQuarter}
+        </button>
         {archived ? null : (
           <button className="btn btn-secondary" type="button" disabled={picked.length !== 2} onClick={() => setMerging(true)}>
             {text.merge}
@@ -349,13 +359,13 @@ function ClientsBody() {
         {!list.isPending && clients.length === 0 ? (
           <div className="empty-card">
             <p className="empty">
-              {archived && !query && !needsReview && !sourceId && !statusId && !manufacturerId && !productId
+              {archived && !query && !needsReview && !sourceId && !statusId && !manufacturerId && !productId && !staleQuarter
                 ? text.emptyArchived
-                : query || needsReview || sourceId || statusId || manufacturerId || productId
+                : query || needsReview || sourceId || statusId || manufacturerId || productId || staleQuarter
                   ? text.emptyFilter
                   : text.empty}
             </p>
-            {!archived && !query && !needsReview && !sourceId && !statusId && !manufacturerId && !productId ? (
+            {!archived && !query && !needsReview && !sourceId && !statusId && !manufacturerId && !productId && !staleQuarter ? (
               <button className="btn btn-primary" type="button" onClick={() => setCreating(true)}>
                 {text.newClient}
               </button>
@@ -426,6 +436,7 @@ function ClientsBody() {
                   </td>
                   <td data-label={text.needsReview}>
                     {client.needsReview ? <span className="chip review">{text.needsReview}</span> : <span className="muted">{text.no}</span>}
+                    {client.staleQuarter ? <span className="chip warn">{text.staleQuarter}</span> : null}
                   </td>
                   <td data-label="פעולות">
                     <div className="actions">

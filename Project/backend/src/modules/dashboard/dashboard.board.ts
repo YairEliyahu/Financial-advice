@@ -5,6 +5,7 @@ import { isProductType } from '../commission/catalog.js';
 import { estimateOn } from '../expected/expected.service.js';
 import type { DepositKind } from '../expected/expected.rules.js';
 import { forecastShekels, loadAnnualForecast } from '../forecast/forecast.js';
+import { salesFollowUpSummary } from '../followups/followups.service.js';
 import { recruitmentSummary } from '../targets/targets.service.js';
 import { loadRaises, loadScopeNet } from './dashboard.income.js';
 import {
@@ -20,6 +21,7 @@ import {
 } from './dashboard.metrics.js';
 import { monthBounds, trailingMonthKeys, type DashboardRange } from './dates.js';
 import { loadTrailingBook } from './trailingBook.js';
+import { syncPortfolioTask } from '../balances/balances.model.js';
 
 const TENANT = `NULLIF(current_setting('app.tenant_id', true), '')::uuid`;
 
@@ -60,6 +62,24 @@ export interface DashboardBoard {
     defined: boolean;
     explanation: string;
     note: string;
+    groups: Array<{
+      id: string;
+      name: string;
+      measure: 'raise' | 'standing_order';
+      actual: number;
+      target: number;
+      remaining: number | null;
+      percent: number;
+      defined: boolean;
+    }>;
+  };
+  salesFollowUps: {
+    href: string;
+    count: number;
+    openCount: number;
+    lostCount: number;
+    potential: number;
+    explanation: string;
   };
   revenue: {
     href: string;
@@ -96,7 +116,9 @@ export interface DashboardBoard {
     gathering: Array<{ month: string; raises: number; redemptions: number }>;
     byProduct: BoardSlice[];
     byInstitution: BoardSlice[];
+    byTrack: BoardSlice[];
   };
+  tracks: Array<{ id: string; name: string }>;
 }
 
 interface PeriodFacts {
@@ -136,7 +158,7 @@ const ACTIVE_AT = `
   AND c.archive_reason IS DISTINCT FROM 'mistake'
 `;
 
-async function loadAum(db: Db, periodEnd: string): Promise<MoneyFigure> {
+async function loadAum(db: Db, periodEnd: string, trackId: string | null = null): Promise<MoneyFigure> {
   const rows = await queryRows<{ active: string; with_reading: string; total: string }>(
     db,
     `SELECT
@@ -154,8 +176,9 @@ async function loadAum(db: Db, periodEnd: string): Promise<MoneyFigure> {
        ORDER BY b.as_of DESC, b.created_at DESC
        LIMIT 1
      ) latest ON true
-     WHERE ${ACTIVE_AT}`,
-    [periodEnd],
+     WHERE ${ACTIVE_AT}
+       AND ($2::uuid IS NULL OR a.investment_track_id = $2::uuid)`,
+    [periodEnd, trackId],
   );
   const row = rows[0];
   if (!row) return aumFigure(0, 0, 0);
@@ -264,11 +287,11 @@ async function loadExpectedScope(db: Db, start: string, end: string): Promise<Mo
   return { ...expectedScopeFigure(rows.length, quoted, agorot / 100), unquoted: rows.length - quoted };
 }
 
-async function loadFacts(db: Db, start: string, end: string): Promise<PeriodFacts> {
+async function loadFacts(db: Db, start: string, end: string, trackId: string | null = null): Promise<PeriodFacts> {
   const lastDay = new Date(`${end}T00:00:00Z`);
   lastDay.setUTCDate(lastDay.getUTCDate() - 1);
   const trailMonth = monthBounds(lastDay.getUTCFullYear(), lastDay.getUTCMonth() + 1);
-  const aum = await loadAum(db, end);
+  const aum = await loadAum(db, end, trackId);
   const scope = await loadScopeNet(db, start, end);
   const raises = await loadRaises(db, start, end);
   const redemptions = await loadRedemptions(db, start, end);
@@ -354,22 +377,26 @@ export async function loadBoard(
     previous: { start: string; end: string };
     today: string;
     monthLabel: string;
+    trackId?: string | null;
   },
 ): Promise<DashboardBoard> {
+  const portfolio = await syncPortfolioTask(db, input.today);
   const anchor = monthBounds(input.year, input.month);
   const ytd = { start: `${input.year}-01-01`, end: anchor.end };
-  const current = await loadFacts(db, input.bounds.start, input.bounds.end);
-  const prior = await loadFacts(db, input.previous.start, input.previous.end);
+  const trackId = input.trackId ?? null;
+  const current = await loadFacts(db, input.bounds.start, input.bounds.end, trackId);
+  const prior = await loadFacts(db, input.previous.start, input.previous.end, trackId);
   const ytdRaises = await loadRaises(db, ytd.start, ytd.end);
   const priorYtd = await loadRaises(db, `${input.year - 1}-01-01`, monthBounds(input.year - 1, input.month).end);
   const forecast = await loadAnnualForecast(db, input.year);
   const recruitment = await recruitmentSummary(db, anchor.start, anchor.end);
+  const followUpSummary = await salesFollowUpSummary(db);
   const forecastNet = forecastShekels(forecast.totals.totalNetAgorot);
   const priorForecast = await loadAnnualForecast(db, input.year - 1);
   const priorForecastNet = forecastShekels(priorForecast.totals.totalNetAgorot);
   const monthFacts = input.bounds.start === anchor.start && input.bounds.end === anchor.end
     ? current
-    : await loadFacts(db, anchor.start, anchor.end);
+    : await loadFacts(db, anchor.start, anchor.end, trackId);
   const revenueRows = await queryRows<{ target: string }>(
     db,
     `SELECT target_agorot::text AS target
@@ -448,25 +475,33 @@ export async function loadBoard(
   const potentialAgorot = openExpected.reduce((sum, row) => sum + Number(row.amount), 0);
   const submittedAmount = shekels(submitted[0]?.amount ?? '0');
   const potential = potentialAgorot / 100 + submittedAmount;
-  const tasks = await queryRows<{ id: string; title: string; client_id: string; client_name: string; key: string; due_on: string }>(
+  const tasks = await queryRows<{
+    id: string;
+    title: string;
+    client_id: string | null;
+    client_name: string | null;
+    key: string;
+    due_on: string;
+    portfolio_quarter: string | null;
+  }>(
     db,
-    `SELECT t.id, t.title, t.client_id, c.full_name AS client_name, k.key, t.due_on::text AS due_on
+    `SELECT t.id, t.title, t.client_id, c.full_name AS client_name, k.key, t.due_on::text AS due_on, t.portfolio_quarter
      FROM tasks t
-     JOIN clients c ON c.id = t.client_id AND c.tenant_id = ${TENANT}
+     LEFT JOIN clients c ON c.id = t.client_id AND c.tenant_id = ${TENANT}
      JOIN task_kinds k ON k.id = t.task_kind_id
      WHERE t.tenant_id = ${TENANT}
        AND t.done_at IS NULL
        AND t.due_on <= $1::date
-       AND c.archived_at IS NULL
+       AND (t.client_id IS NULL OR c.archived_at IS NULL)
      ORDER BY t.due_on, t.created_at
      LIMIT 40`,
     [input.today],
   );
-  const linkTask = (row: { id: string; title: string; client_id: string; client_name: string }) => ({
+  const linkTask = (row: { id: string; title: string; client_id: string | null; client_name: string | null; portfolio_quarter: string | null }) => ({
     id: row.id,
     title: row.title,
-    clientName: row.client_name,
-    href: `/clients?client=${row.client_id}`,
+    clientName: row.portfolio_quarter ? portfolio.label : (row.client_name ?? ''),
+    href: row.client_id ? `/clients?client=${row.client_id}` : '/import',
   });
   const todayRows = tasks.filter((row) => row.due_on === input.today);
   const quiet = await queryRows<{ id: string; full_name: string; last_contact: string | null }>(
@@ -556,10 +591,11 @@ export async function loadBoard(
            AND (a.closed_on IS NULL OR a.closed_on >= cuts.as_of)
            AND c.merged_into_client_id IS NULL
            AND c.archive_reason IS DISTINCT FROM 'mistake'
+           AND ($2::uuid IS NULL OR a.investment_track_id = $2::uuid)
        )::text AS total
      FROM cuts
      ORDER BY cuts.as_of`,
-    [input.bounds.end],
+    [input.bounds.end, trackId],
   );
   const byProduct = slices(
     await queryRows<{ id: string; name: string; amount: string }>(
@@ -576,8 +612,9 @@ export async function loadBoard(
          LIMIT 1
        ) latest ON true
        WHERE ${ACTIVE_AT}
+         AND ($2::uuid IS NULL OR a.investment_track_id = $2::uuid)
        GROUP BY p.id, p.name_he`,
-      [input.bounds.end],
+      [input.bounds.end, trackId],
     ),
   );
   const byInstitution = slices(
@@ -595,9 +632,35 @@ export async function loadBoard(
          LIMIT 1
        ) latest ON true
        WHERE ${ACTIVE_AT}
+         AND ($2::uuid IS NULL OR a.investment_track_id = $2::uuid)
        GROUP BY m.id, m.name_he`,
+      [input.bounds.end, trackId],
+    ),
+  );
+  const byTrack = slices(
+    await queryRows<{ id: string; name: string; amount: string }>(
+      db,
+      `SELECT COALESCE(it.id::text, 'none') AS id,
+              COALESCE(it.name_he, 'ללא מסלול') AS name,
+              COALESCE(SUM(latest.balance_agorot), 0)::text AS amount
+       FROM client_assets a
+       JOIN clients c ON c.id = a.client_id
+       LEFT JOIN investment_tracks it ON it.id = a.investment_track_id
+       JOIN LATERAL (
+         SELECT b.balance_agorot
+         FROM client_asset_balances b
+         WHERE b.asset_id = a.id AND b.tenant_id = ${TENANT} AND b.as_of < $1::date
+         ORDER BY b.as_of DESC, b.created_at DESC
+         LIMIT 1
+       ) latest ON true
+       WHERE ${ACTIVE_AT}
+       GROUP BY it.id, it.name_he`,
       [input.bounds.end],
     ),
+  );
+  const tracks = await queryRows<{ id: string; name: string }>(
+    db,
+    `SELECT id::text AS id, name_he AS name FROM investment_tracks WHERE active ORDER BY sort_order, name_he`,
   );
   const revenueDefined = revenueTarget > 0;
   const revenuePercent = revenueDefined ? Math.round((monthFacts.income / revenueTarget) * 1000) / 10 : 0;
@@ -753,6 +816,15 @@ export async function loadBoard(
       defined: recruitment.defined,
       explanation: recruitment.explanation,
       note: recruitment.note,
+      groups: recruitment.groups,
+    },
+    salesFollowUps: {
+      href: '/today',
+      count: followUpSummary.count,
+      openCount: followUpSummary.openCount,
+      lostCount: followUpSummary.lostCount,
+      potential: followUpSummary.potential,
+      explanation: 'הספירה היא רשימת הפולואפים במסך היום. היא לא מתווספת לעסקאות הצפויות, כדי שאותו סכום לא ייספר פעמיים.',
     },
     revenue: {
       href: `/targets?month=${anchor.start.slice(0, 7)}`,
@@ -810,7 +882,9 @@ export async function loadBoard(
       gathering,
       byProduct,
       byInstitution,
+      byTrack,
     },
+    tracks: tracks.map((row) => ({ id: row.id, name: row.name })),
   };
 }
 

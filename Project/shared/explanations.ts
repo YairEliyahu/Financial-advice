@@ -32,16 +32,22 @@ export function scopeExplanation(input: {
   return `לקחנו את העמלה ברוטו ${input.gross}, הורדנו ${input.hq} הוצאות מטה ← ${input.afterHq}, לקחנו את החלק שלך (${input.split}) ← ${input.afterSplit}, והורדנו מע״מ ${input.vat} ← ${input.net} נטו. לפי ההסכם שבתוקף מ-${input.versionDate}.`;
 }
 
-export function trailingAnnualExplanation(input: { gross: string; vat: string; net: string; versionDate: string }): string {
-  return `מהסכום ${input.gross} הורדנו רק מע״מ ${input.vat} ← ${input.net} נטו. בנפרעים אין הוצאות מטה וחלק שותף. לפי ההסכם שבתוקף מ-${input.versionDate}.`;
+export function trailingAnnualExplanation(input: {
+  gross: string;
+  hq: string;
+  vat: string;
+  net: string;
+  versionDate: string;
+}): string {
+  return `מהסכום ${input.gross} הורדנו ${input.hq} הוצאות מטה ואז מע״מ ${input.vat} ← ${input.net} נטו. חלק השותף לא יורד משכר הבסיס. לפי ההסכם שבתוקף מ-${input.versionDate}.`;
 }
 
 export function trailingMonthlyExplanation(input: { annual: string; monthly: string }): string {
-  return `הסכום השנתי ${input.annual} חלקי 12 ← ${input.monthly} ברוטו, לפני חילוץ מע״מ.`;
+  return `הסכום השנתי ${input.annual} חלקי 12 ← ${input.monthly} ברוטו, לפני הוצאות מטה ומע״מ.`;
 }
 
-export function trailingNetExplanation(input: { gross: string; vat: string; net: string }): string {
-  return `מהברוטו ${input.gross} מחלצים רק מע״מ ${input.vat} ← ${input.net} נטו. חלק הסוכנות והוצאות המטה לא יורדים משכר הבסיס.`;
+export function trailingNetExplanation(input: { gross: string; hq: string; vat: string; net: string }): string {
+  return `מהברוטו ${input.gross} הורדנו ${input.hq} הוצאות מטה ואז מע״מ ${input.vat} ← ${input.net} נטו. חלק השותף לא יורד משכר הבסיס.`;
 }
 
 export function agencyShareExplanation(input: {

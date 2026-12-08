@@ -20,6 +20,7 @@ export interface FormProductInput {
   institutionId: string;
   productId: string;
   policyNumber?: string | null | undefined;
+  investmentTrackId?: string | null | undefined;
   balanceAgorot?: number | null | undefined;
   monthlyDepositAgorot?: number | null | undefined;
   oneTimeDepositAgorot?: number | null | undefined;
@@ -67,6 +68,7 @@ function toWrite(row: FormProductInput, index: number, today: string, productNam
     productId: row.productId,
     productName,
     trackName: null,
+    investmentTrackId: row.investmentTrackId ?? null,
     policyNumber: row.policyNumber?.trim() ? row.policyNumber.trim() : null,
     balanceAgorot: row.balanceAgorot ?? null,
     monthlyAgorot: row.monthlyDepositAgorot ?? null,

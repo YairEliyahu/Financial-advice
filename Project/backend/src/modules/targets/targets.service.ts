@@ -8,8 +8,8 @@ import { queryRows, withTenantTransaction, type Db } from '../../db/transaction.
 import { isProductType, listProducts, PRODUCT_LABELS, type ProductType } from '../commission/catalog.js';
 import { agorotToNumeric, formatAgorotWords, shekelsToAgorot } from '../commission/money.js';
 import { hebrewMonthLabel, jerusalemToday, monthBounds } from '../dashboard/dates.js';
-import { loadRaises } from '../dashboard/dashboard.income.js';
 import { estimateOn } from '../expected/expected.service.js';
+import { loadGroupProgress, totalGroup, type TargetGroupView } from './targets.groups.js';
 import type { DepositKind } from '../expected/expected.rules.js';
 import { previousMonth, progress, sumActuals, sumPipeline, type ActualSlice, type PipelineSlice } from './targets.math.js';
 
@@ -51,6 +51,8 @@ export interface TargetsView {
   isCurrentMonth: boolean;
   products: Array<{ productType: ProductType; label: string }>;
   rows: TargetRowView[];
+  groups: TargetGroupView[];
+  total: TargetGroupView;
 }
 
 interface TargetDb {
@@ -274,6 +276,7 @@ async function buildView(db: Db, start: string): Promise<TargetsView> {
       ),
     ),
   ];
+  const groups = await loadGroupProgress(db, start, end);
   return {
     month: start,
     monthKey: start.slice(0, 7),
@@ -281,6 +284,8 @@ async function buildView(db: Db, start: string): Promise<TargetsView> {
     isCurrentMonth: showPipeline,
     products: listProducts(),
     rows,
+    groups,
+    total: totalGroup(groups),
   };
 }
 
@@ -357,35 +362,29 @@ export async function copyPreviousTargets(tenantId: string, month: string): Prom
 }
 
 export async function recruitmentSummary(db: Db, monthStartDate: string, monthEndDate: string) {
-  const raisesShekels = await loadRaises(db, monthStartDate, monthEndDate);
-  const actualAgorot = Math.round(raisesShekels * 100);
+  const groups = await loadGroupProgress(db, monthStartDate, monthEndDate);
+  const total = totalGroup(groups);
   const data = await slices(db, monthStartDate, monthEndDate);
   const pipeline = sumPipeline(data.pipeline, monthStartDate, monthEndDate, null);
-  const saved = await queryRows<{ one_time_target_agorot: string }>(
-    db,
-    `SELECT one_time_target_agorot::text FROM monthly_targets
-     WHERE month = $1::date AND product_type IS NULL
-       AND tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`,
-    [monthStartDate],
-  );
-  const target = agorot(saved[0]?.one_time_target_agorot ?? 0);
-  const state = progress(actualAgorot, target);
+  const actualAgorot = Math.round(total.actual * 100);
+  const target = Math.round(total.target * 100);
   const actualLabel = words(actualAgorot);
   const targetLabel = words(target);
   const pipelineLabel = words(pipeline.oneTimeAgorot);
   return {
-    valueShekels: actualAgorot / 100,
-    targetShekels: target / 100,
-    remainingShekels: state.defined ? Math.max(0, target - actualAgorot) / 100 : null,
-    percent: state.percent,
-    defined: state.defined,
-    note: state.defined ? `${state.percent}% · יעד ${targetLabel}` : text.undefined,
+    valueShekels: total.actual,
+    targetShekels: total.target,
+    remainingShekels: total.remaining,
+    percent: total.percent,
+    defined: total.defined,
+    note: total.defined ? `${total.percent}% · יעד ${targetLabel}` : text.undefined,
     explanation: recruitmentCardExplanation({
       actual: actualLabel,
       target: targetLabel,
       pipeline: pipelineLabel,
-      defined: state.defined,
+      defined: total.defined,
     }),
+    groups,
   };
 }
 

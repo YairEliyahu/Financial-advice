@@ -1,25 +1,29 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { labels } from '../../../shared/labels';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { RefetchMark } from '../../components/RefetchMark';
 import { Shell } from '../../components/Shell';
-import { useTasks } from '../../hooks/useAppData';
-import { useCompleteTask } from '../../hooks/useAppMutation';
-import { formatDate } from '../../lib/format';
+import { useClientOptions, useFollowUps, useTasks } from '../../hooks/useAppData';
+import { useAppMutation, useCompleteTask } from '../../hooks/useAppMutation';
+import { api, ApiError } from '../../lib/api';
+import type { FollowUpRow } from '../../lib/endpoints';
+import { formatDate, formatIls } from '../../lib/format';
 
 const text = labels.tasks;
 
 interface TodayTask {
   id: string;
-  clientId: string;
+  clientId: string | null;
   clientName: string;
   kindName: string;
   title: string;
   dueOn: string;
   overdue: boolean;
+  portfolioQuarter?: string | null;
+  progressLabel?: string | null;
 }
 
 export default function TodayPage() {
@@ -46,6 +50,7 @@ function TodayBody() {
 
   return (
     <section>
+      <FollowUps />
       <header className="page-head">
         <h1 className="page-title">
           {text.today}
@@ -58,6 +63,148 @@ function TodayBody() {
       <TaskGroup title={text.overdue} tasks={overdue} onDone={markDone} />
       <TaskGroup title={text.dueToday} tasks={dueToday} onDone={markDone} />
     </section>
+  );
+}
+
+const STATUS_LABEL = { open: 'פתוח', won: 'סגר', lost: 'לא סגר' } as const;
+
+function FollowUps() {
+  const [filter, setFilter] = useState<'all' | 'open' | 'won' | 'lost' | 'archived'>('all');
+  const query = useFollowUps(filter === 'all' ? {} : filter === 'archived' ? { archived: true } : { status: filter });
+  const clients = useClientOptions().data ?? [];
+  const save = useAppMutation('saveFollowUp', (body: object) => api('/api/follow-ups', { method: 'POST', body: JSON.stringify(body) }));
+  const [clientId, setClientId] = useState('');
+  const [meetingOn, setMeetingOn] = useState('');
+  const [potential, setPotential] = useState('');
+  const [nextMeetingOn, setNextMeetingOn] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const rows = query.data?.followUps ?? [];
+
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    try {
+      await save.mutateAsync({
+        clientId,
+        meetingOn,
+        potentialShekels: potential,
+        nextMeetingOn: nextMeetingOn || null,
+        note,
+      });
+      setPotential('');
+      setNote('');
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'שמירת הפולואפ נכשלה');
+    }
+  }
+
+  async function act(path: string) {
+    setError(null);
+    try {
+      await api(path, { method: 'POST', body: '{}' });
+      await query.refetch();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'עדכון הפולואפ נכשל');
+    }
+  }
+
+  return (
+    <section>
+      <header className="page-head">
+        <h1 className="page-title">
+          פולואפים
+          <RefetchMark active={query.isFetching && !query.isPending} />
+        </h1>
+      </header>
+      {error || query.error ? <p className="error">{error ?? (query.error instanceof Error ? query.error.message : '')}</p> : null}
+      <form className="card" onSubmit={(event) => void create(event)}>
+        <div className="form-grid">
+          <div>
+            <label htmlFor="follow-client">לקוח</label>
+            <select id="follow-client" value={clientId} onChange={(event) => setClientId(event.target.value)} required>
+              <option value="">בחירה</option>
+              {clients.map((client) => (
+                <option key={client.id} value={client.id}>{client.fullName}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="follow-meeting">תאריך פגישה</label>
+            <input id="follow-meeting" type="date" value={meetingOn} onChange={(event) => setMeetingOn(event.target.value)} required />
+          </div>
+          <div>
+            <label htmlFor="follow-potential">פוטנציאל (₪)</label>
+            <input id="follow-potential" inputMode="decimal" value={potential} onChange={(event) => setPotential(event.target.value)} required />
+          </div>
+          <div>
+            <label htmlFor="follow-next">פגישה הבאה</label>
+            <input id="follow-next" type="date" value={nextMeetingOn} onChange={(event) => setNextMeetingOn(event.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="follow-note">הערה</label>
+            <input id="follow-note" value={note} onChange={(event) => setNote(event.target.value)} />
+          </div>
+        </div>
+        <button className="btn" type="submit">שמירת פולואפ</button>
+      </form>
+      <div className="follow-up-filters" role="group" aria-label="סינון פולואפים">
+        {([
+          ['all', 'הכל'],
+          ['open', 'פתוח'],
+          ['won', 'סגר'],
+          ['lost', 'לא סגר'],
+          ['archived', 'ארכיון'],
+        ] as const).map(([key, label]) => (
+          <button key={key} className={filter === key ? 'btn' : 'btn btn-ghost'} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {query.isPending ? <LoadingIndicator /> : null}
+      {!query.isPending && rows.length === 0 ? <p className="empty-card">אין פולואפים ברשימה הזו</p> : null}
+      {rows.length > 0 ? (
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>לקוח</th>
+              <th>תאריך פגישה</th>
+              <th>פוטנציאל (₪)</th>
+              <th>פגישה הבאה</th>
+              <th>סטטוס</th>
+              <th>הערה</th>
+              <th>פעולות</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <FollowUpLine key={row.id} row={row} onAct={act} />
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+    </section>
+  );
+}
+
+function FollowUpLine({ row, onAct }: { row: FollowUpRow; onAct: (path: string) => Promise<void> }) {
+  const closed = `/deals?client=${row.clientId}&amount=${row.potential}&followUp=${row.id}`;
+  return (
+    <tr className={row.status === 'lost' ? 'follow-up-lost' : undefined}>
+      <td data-label="לקוח">{row.clientName}</td>
+      <td data-label="תאריך פגישה">{formatDate(row.meetingOn)}</td>
+      <td data-label="פוטנציאל (₪)">{formatIls(row.potential)}</td>
+      <td data-label="פגישה הבאה">{row.nextMeetingOn ? formatDate(row.nextMeetingOn) : '—'}</td>
+      <td data-label="סטטוס">{STATUS_LABEL[row.status]}</td>
+      <td data-label="הערה">{row.note || '—'}</td>
+      <td data-label="פעולות">
+        <div className="follow-up-actions">
+          {row.status === 'open' ? <Link className="btn btn-ghost" href={closed}>סגר</Link> : null}
+          {row.status === 'open' ? <button className="btn btn-ghost" type="button" onClick={() => void onAct(`/api/follow-ups/${row.id}/lost`)}>לא סגר</button> : null}
+          <button className="btn btn-ghost" type="button" onClick={() => void onAct(`/api/follow-ups/${row.id}/archive`)}>ארכיון</button>
+        </div>
+      </td>
+    </tr>
   );
 }
 
@@ -79,10 +226,17 @@ function TaskGroup({
           <article key={task.id} className={task.overdue ? 'task-row overdue' : 'task-row'}>
             <div>
               <h3>
-                <Link href={`/clients?client=${task.clientId}`}>{task.clientName}</Link>
+                {task.portfolioQuarter ? (
+                  <Link href="/import">{task.title}</Link>
+                ) : (
+                  <Link href={`/clients?client=${task.clientId}`}>{task.clientName}</Link>
+                )}
               </h3>
               <p className="task-meta">
-                {task.kindName} · {task.title} · {formatDate(task.dueOn)}
+                {task.kindName}
+                {task.progressLabel ? ` · ${task.progressLabel}` : task.portfolioQuarter ? '' : ` · ${task.title}`}
+                {' · '}
+                {formatDate(task.dueOn)}
                 {task.overdue ? <span className="task-flag"> · {text.overdue}</span> : null}
               </p>
             </div>

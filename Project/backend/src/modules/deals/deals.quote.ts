@@ -29,7 +29,7 @@ import {
   scaleAgorot,
   scopeNetAgorot,
   shekelsToAgorot,
-  trailingNetAgorot,
+  trailingPocketAgorot,
   roundDiv,
 } from '../commission/money.js';
 import {
@@ -81,6 +81,11 @@ export interface DealQuoteRequest {
   manualGrossAgorot: bigint | null;
   countsAsRaise: boolean;
   dealKindId: string;
+  commissionPolicy?: {
+    paysScope: boolean;
+    trailingPolicy: 'standard' | 'none' | 'insurer_only';
+    manufacturerType: 'INVESTMENT_HOUSE' | 'INSURANCE' | null;
+  };
   deposit?: DealDeposit | null;
   monthlyVariantId?: string | null;
   versions: SettingsVersion[];
@@ -113,7 +118,7 @@ export interface DealQuote {
   countsAsRaise: boolean;
   dealKindId: string;
   entersAum: boolean;
-  calculationBase: 'aum' | 'annual_deposits' | 'premium' | null;
+  calculationBase: 'aum' | 'annual_deposits' | 'premium' | 'deposit' | null;
   calculationBaseLabel: string | null;
   ruleIds: {
     scope: string | null;
@@ -136,7 +141,15 @@ export interface DealQuote {
   deposit: StoredDeposit | null;
 }
 
-const SEPARATE = new Set(['annual_deposits', 'premium']);
+const SEPARATE = new Set(['annual_deposits', 'premium', 'deposit']);
+const INSURER_TRAILING_PRODUCTS = new Set(['גמל והשתלמות', 'גמל', 'השתלמות', 'גמל להשקעה', 'חיסכון']);
+
+function baseName(base: string | null | undefined): string | null {
+  if (base === 'premium') return 'פרמיה';
+  if (base === 'deposit') return labels.depositPercent;
+  if (base === 'annual_deposits') return 'הפקדות שנתיות';
+  return null;
+}
 
 function matchedRule(
   rules: SettingsRateRule[],
@@ -231,12 +244,13 @@ export function scopeWaterfallLines(gross: bigint, hqRate: string, splitRate: st
   ];
 }
 
-export function trailingWaterfallLines(annualGross: bigint, vatRate: string): QuoteLine[] {
-  const vat = parseDecimal(vatRate);
+export function trailingWaterfallLines(annualGross: bigint, vatRate: string, hqRate: string): QuoteLine[] {
+  const net = trailingPocketAgorot(annualGross, parseDecimal(vatRate), parseDecimal(hqRate));
   return [
     moneyLine(labels.annualTrailing, annualGross),
-    moneyLine(labels.vatExtracted, trailingNetAgorot(annualGross, vat)),
-    moneyLine(labels.agentNet, trailingNetAgorot(annualGross, vat)),
+    { text: `${labels.afterHq} ${formatRatePlain(hqRate)}` },
+    moneyLine(labels.vatExtracted, net),
+    moneyLine(labels.agentNet, net),
   ];
 }
 
@@ -332,11 +346,14 @@ function explanationsFor(input: {
   const received = formatAgorotWords(0n);
   return {
     scope: scope && input.successFeeOpen ? `${scope} ${successFeeOpenExplanation()}` : scope,
-    trailingAnnual: trailingGross && trailingNet ? trailingAnnualExplanation({ gross: trailingGross, vat, net: trailingNet, versionDate }) : null,
+    trailingAnnual:
+      trailingGross && trailingNet
+        ? trailingAnnualExplanation({ gross: trailingGross, hq, vat, net: trailingNet, versionDate })
+        : null,
     trailingMonthly: trailingGross && trailingMonthly ? trailingMonthlyExplanation({ annual: trailingGross, monthly: trailingMonthly }) : null,
     trailingNet:
       trailingMonthly && trailingMonthlyNet
-        ? trailingNetExplanation({ gross: trailingMonthly, vat, net: trailingMonthlyNet })
+        ? trailingNetExplanation({ gross: trailingMonthly, hq, vat, net: trailingMonthlyNet })
         : null,
     agencyShare: afterHq && agency ? agencyShareExplanation({ hq, afterHq, agencyPercent: formatComplementPlain(input.splitRate), agency, versionDate }) : null,
     myShare: scope ?? (net ? myShareExplanation({ net, hq, split, vat, versionDate }) : null),
@@ -418,6 +435,20 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     ]),
   ) as Record<(typeof kinds)[number], SettingsRateRule | null>;
 
+  const policy = input.commissionPolicy ?? {
+    paysScope: true,
+    trailingPolicy: 'standard' as const,
+    manufacturerType: null,
+  };
+  if (!policy.paysScope) matched.scope = null;
+  if (
+    policy.trailingPolicy === 'none' ||
+    (policy.trailingPolicy === 'insurer_only' &&
+      (policy.manufacturerType !== 'INSURANCE' || !INSURER_TRAILING_PRODUCTS.has(input.productName)))
+  ) {
+    matched.trailing = null;
+  }
+
   const deposit = input.deposit ?? null;
   if (deposit) {
     const monthlyVariantId = input.monthlyVariantId ?? null;
@@ -459,8 +490,7 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
 
   const separateRule = kinds.map((kind) => matched[kind]).find((rule) => needsSeparate(rule)) ?? null;
   const showSeparateBase = separateRule != null && deposit == null;
-  const calculationBaseLabel =
-    separateRule?.calculationBase === 'premium' ? 'פרמיה' : separateRule ? 'הפקדות שנתיות' : null;
+  const calculationBaseLabel = separateRule ? baseName(separateRule.calculationBase) : null;
   if (showSeparateBase && input.separateBaseAgorot == null) {
     return baseResult({
       showSeparateBase: true,
@@ -557,14 +587,15 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     const annual = BigInt(trailingQuote.grossAgorot);
     const monthly = roundDiv(annual, 12n);
     const vat = parseDecimal(version.vatRate);
+    const hq = parseDecimal(version.hqOverheadRate);
     figures.trailingAnnualGrossAgorot = annual.toString();
-    figures.trailingAnnualNetAgorot = trailingNetAgorot(annual, vat).toString();
+    figures.trailingAnnualNetAgorot = trailingPocketAgorot(annual, vat, hq).toString();
     figures.trailingMonthlyGrossAgorot = monthly.toString();
-    figures.trailingMonthlyNetAgorot = trailingNetAgorot(monthly, vat).toString();
+    figures.trailingMonthlyNetAgorot = trailingPocketAgorot(monthly, vat, hq).toString();
     lines.push(
       { text: labels.kind.trailing },
       ...descriptive(trailingQuote.lines).filter((line) => !line.text.startsWith(labels.monthlyTrailing)),
-      ...trailingWaterfallLines(annual, version.vatRate),
+      ...trailingWaterfallLines(annual, version.vatRate, version.hqOverheadRate),
     );
   }
 
@@ -583,6 +614,12 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     figures.ongoingAnnualGrossAgorot = ongoingQuote.grossAgorot;
     lines.push({ text: labels.kind.ongoing_deposits }, ...descriptive(ongoingQuote.lines));
     lines.push(moneyLine(labels.kind.ongoing_deposits, BigInt(ongoingQuote.grossAgorot)));
+    if (
+      matched.ongoing_deposits?.calculationBase === 'deposit' &&
+      input.decisions.some((item) => item.key === 'pension_ongoing_base' && item.status === 'open')
+    ) {
+      lines.push({ text: labels.pensionBaseOpen });
+    }
     const month = paymentMonth(input.decisions, version.id);
     if (month == null) {
       figures.ongoingExpectedPayment = null;
@@ -634,6 +671,33 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
   }
 
   const hasMoney = scopeGross != null || figures.trailingAnnualGrossAgorot != null || figures.ongoingAnnualGrossAgorot != null;
+  if (!hasMoney && !policy.paysScope) {
+    lines.push({ text: labels.agentAppointmentNote });
+    return baseResult({
+      ready: true,
+      blocked: false,
+      manualRequired: false,
+      showSeparateBase,
+      message: labels.agentAppointmentNote,
+      lines,
+      figures,
+      ruleIds: {
+        scope: null,
+        trailing: trailingQuote?.ruleId ?? null,
+        ongoing: ongoingQuote?.ruleId ?? null,
+        successFee: null,
+      },
+    });
+  }
+  if (!hasMoney && input.productName === 'מוצר מובנה') {
+    return baseResult({
+      ready: true,
+      blocked: false,
+      message: labels.rateUndefined,
+      lines: [{ text: labels.rateUndefined }],
+      figures,
+    });
+  }
   if (!hasMoney) {
     return baseResult({
       blocked: true,

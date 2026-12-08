@@ -576,6 +576,7 @@ export interface Phase4Columns {
   variantId: string | null;
   dealKindId: string | null;
   assetId: string | null;
+  investmentTrackId?: string | null;
   calculationSnapshot: unknown;
 }
 
@@ -586,7 +587,8 @@ export async function savePhase4(db: Db, dealId: string, input: Phase4Columns): 
        variant_id = $3,
        deal_kind_id = $4,
        asset_id = $5,
-       calculation_snapshot = $6::jsonb,
+       investment_track_id = COALESCE($6, investment_track_id),
+       calculation_snapshot = $7::jsonb,
        updated_at = now()
      WHERE id = $1`,
     [
@@ -595,6 +597,7 @@ export async function savePhase4(db: Db, dealId: string, input: Phase4Columns): 
       input.variantId,
       input.dealKindId,
       input.assetId,
+      input.investmentTrackId ?? null,
       JSON.stringify(input.calculationSnapshot),
     ],
   );

@@ -15,6 +15,7 @@ const DECISIONS = new Set<DecisionKey>([
   'phoenix_entity',
   'migdal_entity',
   'clawback_base',
+  'pension_ongoing_base',
 ]);
 
 function decisionValueLabel(key: string, value: string | null): string | null {
@@ -216,6 +217,20 @@ export async function updateDealKind(
   if (!row) {
     throw new DomainError('SETTINGS_NOT_FOUND');
   }
+  return row;
+}
+
+export async function listInvestmentTracks(tenantId: string) {
+  return withTenantTransaction(tenantId, (db) => settingsModel.listInvestmentTracks(db));
+}
+
+export async function createInvestmentTrack(tenantId: string, nameHe: string) {
+  return withTenantTransaction(tenantId, (db) => settingsModel.insertInvestmentTrack(db, tenantId, nameHe));
+}
+
+export async function renameInvestmentTrack(tenantId: string, id: string, nameHe: string) {
+  const row = await withTenantTransaction(tenantId, (db) => settingsModel.updateInvestmentTrack(db, id, nameHe));
+  if (!row) throw new DomainError('SETTINGS_NOT_FOUND');
   return row;
 }
 

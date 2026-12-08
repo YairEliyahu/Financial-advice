@@ -1,5 +1,5 @@
-import { calculateNetCommission, type WaterfallRates } from '../commission/commission.rules.js';
-import { percentGrossAgorot, roundDiv } from '../commission/money.js';
+import type { WaterfallRates } from '../commission/commission.rules.js';
+import { parseDecimal, percentGrossAgorot, roundDiv, trailingPocketAgorot } from '../commission/money.js';
 import { queryRows, type Db } from '../../db/transaction.js';
 
 export interface TrailingHolding {
@@ -22,7 +22,13 @@ export function monthlyTrailingGrossAgorot(balanceAgorot: bigint, annualRate: st
 export function holdingTrailingNetAgorot(holding: TrailingHolding): number | null {
   if (!holding.annualRate) return null;
   if (holding.balanceAgorot <= 0n) return 0;
-  return calculateNetCommission(Number(monthlyTrailingGrossAgorot(holding.balanceAgorot, holding.annualRate)), holding.rates);
+  return Number(
+    trailingPocketAgorot(
+      monthlyTrailingGrossAgorot(holding.balanceAgorot, holding.annualRate),
+      parseDecimal(String(holding.rates.vatRate)),
+      parseDecimal(String(holding.rates.hqOverheadRate)),
+    ),
+  );
 }
 
 export function summarizeTrailingBook(holdings: readonly TrailingHolding[]): TrailingBook {

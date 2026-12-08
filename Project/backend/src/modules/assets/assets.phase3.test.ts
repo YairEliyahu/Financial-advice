@@ -30,6 +30,7 @@ function draft(partial?: Partial<AssetDraft>): AssetDraft {
     variantId: null,
     institutionId: company.id,
     trackName: '7788',
+    investmentTrackId: null,
     managedByMe: true,
     status: 'active',
     openedOn: '2026-01-01',

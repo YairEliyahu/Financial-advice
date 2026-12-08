@@ -15,12 +15,14 @@ describe.skipIf(!databaseUrl)('recruitment target uses the same raises as גיו
   const clientId = randomUUID();
   const makerId = randomUUID();
   const internalKindId = randomUUID();
+  const groupId = randomUUID();
 
   afterAll(async () => {
     if (!databaseUrl) return;
     await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`DELETE FROM deals WHERE tenant_id = $1`, [tenantId]);
       await db.query(`DELETE FROM monthly_targets WHERE tenant_id = $1`, [tenantId]);
+      await db.query(`DELETE FROM target_groups WHERE tenant_id = $1`, [tenantId]);
       await db.query(`DELETE FROM deal_kinds WHERE tenant_id = $1`, [tenantId]);
       await db.query(`DELETE FROM clients WHERE tenant_id = $1`, [tenantId]);
       await db.query(`DELETE FROM manufacturers WHERE tenant_id = $1`, [tenantId]);
@@ -48,6 +50,16 @@ describe.skipIf(!databaseUrl)('recruitment target uses the same raises as גיו
         `INSERT INTO monthly_targets (tenant_id, month, one_time_target_agorot, monthly_target_agorot, commission_target_agorot)
          VALUES ($1, '2026-12-01', 20000000, 0, 0)`,
         [tenantId],
+      );
+      await db.query(
+        `INSERT INTO target_groups (id, tenant_id, name_he, sort_order, measure, target_agorot)
+         VALUES ($1, $2, 'חיסכון', 1, 'raise', 20000000)`,
+        [groupId, tenantId],
+      );
+      await db.query(
+        `INSERT INTO target_group_members (group_id, tenant_id, product_type)
+         VALUES ($1, $2, 'SAVINGS')`,
+        [groupId, tenantId],
       );
       await db.query(
         `INSERT INTO deals (
@@ -102,6 +114,8 @@ describe.skipIf(!databaseUrl)('recruitment target uses the same raises as גיו
     const raises = board.kpis.find((kpi) => kpi.id === 'raises');
     expect(raises?.label).toBe('גיוסים החודש');
     expect(raises?.value).toBe(150_000);
+    const savings = board.recruitment.groups.find((group) => group.name === 'חיסכון');
+    expect(savings?.actual).toBe(raises?.value);
     expect(board.recruitment.actual).toBe(raises?.value);
     expect(board.recruitment.percent).toBe(75);
   });

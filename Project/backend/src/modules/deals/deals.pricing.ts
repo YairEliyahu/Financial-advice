@@ -103,6 +103,7 @@ function legacyProductType(productName: string, variantName: string | null): Pro
 function legacyBase(value: DealQuote['calculationBase']): CalculationBase {
   if (value === 'annual_deposits') return 'ANNUAL_DEPOSITS';
   if (value === 'premium') return 'PREMIUM';
+  if (value === 'deposit') return 'DEPOSIT';
   return 'AUM';
 }
 
@@ -183,7 +184,8 @@ export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal
       key !== 'annual_payment_month' &&
       key !== 'phoenix_entity' &&
       key !== 'migdal_entity' &&
-      key !== 'clawback_base'
+      key !== 'clawback_base' &&
+      key !== 'pension_ongoing_base'
     ) {
       return [];
     }
@@ -215,6 +217,14 @@ export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal
     monthlyVariantId: monthlyVariant?.id ?? null,
     countsAsRaise: kind.countsAsRaise,
     dealKindId: kind.id,
+    commissionPolicy: {
+      paysScope: kind.paysScope,
+      trailingPolicy: kind.trailingPolicy,
+      manufacturerType:
+        institution.manufacturerType === 'INVESTMENT_HOUSE' || institution.manufacturerType === 'INSURANCE'
+          ? institution.manufacturerType
+          : null,
+    },
     versions: context.versions.map((version) => ({
       id: version.id,
       validFrom: version.validFrom,

@@ -29,6 +29,7 @@ export interface QuoteRequest {
   variantId?: string | null;
   dealKindId?: string;
   assetId?: string | null;
+  investmentTrackId?: string | null;
   manufacturerId: string;
   dealDate: string;
   aumAmount: string | number;
@@ -281,12 +282,19 @@ async function persistLines(db: Db, tenantId: string, dealId: string, priced: Pr
   }
 }
 
-async function savePriced(db: Db, dealId: string, priced: PricedDeal, tenantId: string): Promise<void> {
+async function savePriced(
+  db: Db,
+  dealId: string,
+  priced: PricedDeal,
+  tenantId: string,
+  investmentTrackId: string | null = null,
+): Promise<void> {
   await dealsModel.savePhase4(db, dealId, {
     productId: priced.productId,
     variantId: priced.variantId,
     dealKindId: priced.dealKindId,
     assetId: priced.assetId,
+    investmentTrackId,
     calculationSnapshot: priced.snapshot,
   });
   await persistLines(db, tenantId, dealId, priced);
@@ -378,15 +386,23 @@ export async function createDealOn(
     agreementVersionId: priced.quote.versionId,
     ruleSnapshot: priced.snapshot,
   });
-  await savePriced(db, deal.id, priced, tenantId);
+  await savePriced(db, deal.id, priced, tenantId, input.investmentTrackId ?? null);
   return shown(db, (await dealsModel.findDealForUpdate(db, deal.id)) ?? deal);
 }
 
 export async function createDeal(
   tenantId: string,
   input: QuoteRequest & { clientId: string },
+  followUpId?: string,
 ) {
-  return withTenantTransaction(tenantId, (db) => createDealOn(db, tenantId, input));
+  return withTenantTransaction(tenantId, async (db) => {
+    const deal = await createDealOn(db, tenantId, input);
+    if (followUpId) {
+      const { linkFollowUp } = await import('../followups/followups.service.js');
+      await linkFollowUp(db, followUpId, deal.id, input.clientId);
+    }
+    return deal;
+  });
 }
 
 export async function absorbDealOn(
@@ -482,6 +498,7 @@ export interface DealPatch {
   productId?: string;
   variantId?: string | null;
   dealKindId?: string;
+  investmentTrackId?: string | null;
   assetId?: string | null;
   dealDate?: string;
   expectedAmount?: string | number;
@@ -589,7 +606,7 @@ export async function updateDeal(tenantId: string, dealId: string, input: DealPa
         ruleSnapshot: priced.snapshot,
         note,
       });
-      await savePriced(db, deal.id, priced, tenantId);
+      await savePriced(db, deal.id, priced, tenantId, input.investmentTrackId ?? null);
       return shown(db, (await dealsModel.findDealForUpdate(db, deal.id)) ?? deal);
     }
 

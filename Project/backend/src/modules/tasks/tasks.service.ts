@@ -2,16 +2,22 @@ import { randomUUID } from 'node:crypto';
 import { DomainError } from '../../domain/errors.js';
 import { withTenantTransaction } from '../../db/transaction.js';
 import { jerusalemToday } from '../dashboard/dates.js';
+import { syncPortfolioTask } from '../balances/balances.model.js';
 import { pageWindow } from '../pagination.js';
 import * as tasksModel from './tasks.model.js';
 import type { TaskDue } from './tasks.model.js';
 
 export interface TaskView extends tasksModel.TaskRecord {
   overdue: boolean;
+  progressLabel: string | null;
 }
 
-function present(task: tasksModel.TaskRecord, today: string): TaskView {
-  return { ...task, overdue: task.doneAt == null && task.dueOn < today };
+function present(task: tasksModel.TaskRecord, today: string, progressLabel: string | null = null): TaskView {
+  return {
+    ...task,
+    overdue: task.doneAt == null && task.dueOn < today,
+    progressLabel: task.portfolioQuarter ? progressLabel : null,
+  };
 }
 
 async function requireClient(db: Parameters<typeof tasksModel.clientExists>[0], clientId: string) {
@@ -36,6 +42,7 @@ export async function listDue(
   const today = jerusalemToday(now);
   const window = pageWindow(page);
   return withTenantTransaction(tenantId, async (db) => {
+    const progress = await syncPortfolioTask(db, today);
     const listed = await tasksModel.listTasksByDue(db, due, today, {
       ...(page.q ? { q: page.q } : {}),
       limit: window.limit,
@@ -43,7 +50,7 @@ export async function listDue(
     });
     return {
       today,
-      tasks: listed.tasks.map((task) => present(task, today)),
+      tasks: listed.tasks.map((task) => present(task, today, task.portfolioQuarter === progress.key ? progress.label : null)),
       total: listed.total,
       limit: window.limit,
       offset: window.offset,
@@ -107,6 +114,17 @@ export async function patchForClient(
     await tasksModel.refreshClientContact(db, clientId, completing ? today : null);
     const contact = await tasksModel.clientContact(db, clientId);
     return { task: present(task, today), ...contact };
+  });
+}
+
+export async function completePortfolioTask(tenantId: string, taskId: string, now = new Date()) {
+  const today = jerusalemToday(now);
+  return withTenantTransaction(tenantId, async (db) => {
+    const existing = await tasksModel.findTask(db, taskId);
+    if (!existing || existing.clientId) throw new DomainError('TASK_NOT_FOUND');
+    const task = await tasksModel.updateTask(db, taskId, { done: true });
+    if (!task) throw new DomainError('TASK_NOT_FOUND');
+    return { task: present(task, today, null) };
   });
 }
 

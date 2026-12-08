@@ -313,8 +313,8 @@ describe.skipIf(!databaseUrl)('phase 5 tasks', () => {
       return { columns: columns.map((column) => column.column_name).sort(), kinds, forced };
     });
     expect(rows.columns).toEqual(['last_contact_on', 'next_contact_on']);
-    expect(rows.kinds.map((kind) => kind.name_he)).toEqual(['שיחה', 'פגישה', 'מעקב', 'שימור']);
-    expect(rows.kinds.map((kind) => kind.key)).toEqual(['call', 'meeting', 'follow_up', 'retention']);
+    expect(rows.kinds.map((kind) => kind.name_he)).toEqual(['שיחה', 'פגישה', 'מעקב', 'שימור', 'עדכון תיקים']);
+    expect(rows.kinds.map((kind) => kind.key)).toEqual(['call', 'meeting', 'follow_up', 'retention', 'portfolio']);
     expect(rows.forced).toHaveLength(2);
     expect(rows.forced.every((table) => table.relrowsecurity && table.relforcerowsecurity)).toBe(true);
   }, 30000);

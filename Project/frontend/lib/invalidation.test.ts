@@ -75,6 +75,7 @@ describe('invalidation map', () => {
       ['dashboard', 'trailing'],
       ['targets'],
       ['portfolio'],
+      ['followUps'],
       ['clientActivity', 'c1'],
     ]);
     expect(invalidationKeys('saveDeal', { clientId: 'c1' })).toEqual(invalidationKeys('saveHolding', { clientId: 'c1' }));

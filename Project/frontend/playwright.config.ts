@@ -9,8 +9,10 @@ if (!e2eDatabaseUrl) {
 }
 assertNotNeonHost(e2eDatabaseUrl, 'E2E_DATABASE_URL');
 
-const frontendOrigin = 'http://127.0.0.1:3100';
-const apiOrigin = 'http://127.0.0.1:4100';
+const frontendPort = process.env.E2E_FRONTEND_PORT?.trim() || '3100';
+const apiPort = process.env.E2E_API_PORT?.trim() || '4100';
+const frontendOrigin = `http://127.0.0.1:${frontendPort}`;
+const apiOrigin = `http://127.0.0.1:${apiPort}`;
 // Production server is the default so Fast Refresh cannot reload mid-test.
 // E2E_DEV=1 keeps `next dev` for local debugging only.
 const devFrontend = process.env.E2E_DEV === '1';
@@ -88,7 +90,7 @@ export default defineConfig({
     },
     {
       name: 'iphone',
-      dependencies: ['desktop'],
+      dependencies: process.env.E2E_SKIP_PROJECT_DEPS ? [] : ['desktop'],
       use: iphoneUse,
     },
   ],
@@ -99,7 +101,7 @@ export default defineConfig({
       url: `${apiOrigin}/health`,
       timeout: 180_000,
       reuseExistingServer: false,
-      env: childEnv('4100', {
+      env: childEnv(apiPort, {
         HOST: '127.0.0.1',
         FRONTEND_ORIGIN: frontendOrigin,
         COOKIE_SECURE: 'false',
@@ -109,13 +111,13 @@ export default defineConfig({
     },
     {
       command: devFrontend
-        ? 'npx next dev --hostname 127.0.0.1 --port 3100'
-        : 'npx next build && npx next start --hostname 127.0.0.1 --port 3100',
+        ? `npx next dev --hostname 127.0.0.1 --port ${frontendPort}`
+        : `npx next build && npx next start --hostname 127.0.0.1 --port ${frontendPort}`,
       cwd: here,
       url: frontendOrigin,
       timeout: devFrontend ? 180_000 : 300_000,
       reuseExistingServer: false,
-      env: childEnv('3100', {
+      env: childEnv(frontendPort, {
         NEXT_PUBLIC_API_URL: apiOrigin,
         BACKEND_API_URL: apiOrigin,
         PLAYWRIGHT: '1',

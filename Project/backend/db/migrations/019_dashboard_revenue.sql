@@ -9,6 +9,7 @@ ALTER TABLE client_asset_balances
 
 DO $$
 BEGIN
+  -- Keep 020's wider list (quarterly, manual). This name is only added when missing.
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint WHERE conname = 'client_asset_balances_source_check'
   ) THEN

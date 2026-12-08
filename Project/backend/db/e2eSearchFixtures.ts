@@ -23,11 +23,12 @@ async function main(): Promise<void> {
   await withTenantTransaction(seed.tenantId, async (db) => {
     await db.query(`DELETE FROM client_asset_balances`);
     await db.query(`DELETE FROM client_assets`);
-    const product = await db.query<{ id: string }>(`SELECT id FROM products WHERE name_he = 'חיסכון' LIMIT 1`);
+    const product = await db.query<{ id: string }>(`SELECT id FROM products WHERE name_he = 'חיסכון' AND tenant_id = $1 LIMIT 1`, [seed.tenantId]);
     const phoenix = await db.query<{ id: string }>(
-      `SELECT id FROM manufacturers WHERE name_he = 'הפניקס' AND merged_into_manufacturer_id IS NULL LIMIT 1`,
+      `SELECT id FROM manufacturers WHERE name_he = 'הפניקס' AND merged_into_manufacturer_id IS NULL AND tenant_id = $1 LIMIT 1`,
+      [seed.tenantId],
     );
-    const clal = await db.query<{ id: string }>(`SELECT id FROM manufacturers WHERE name_he = 'כלל' LIMIT 1`);
+    const clal = await db.query<{ id: string }>(`SELECT id FROM manufacturers WHERE name_he = 'כלל' AND tenant_id = $1 LIMIT 1`, [seed.tenantId]);
     const ruth = await db.query<{ id: string }>(`SELECT id FROM clients WHERE full_name = 'רותי חיפוש' LIMIT 1`);
     const first = await db.query<{ id: string }>(`SELECT id FROM clients WHERE full_name = 'לקוח בדיקה 1' LIMIT 1`);
     const second = await db.query<{ id: string }>(`SELECT id FROM clients WHERE full_name = 'לקוח בדיקה 2' LIMIT 1`);

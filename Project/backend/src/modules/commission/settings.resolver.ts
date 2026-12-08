@@ -8,7 +8,7 @@ import {
   roundDiv,
   scopeNetAgorot,
   shekelsToAgorot,
-  trailingNetAgorot,
+  trailingPocketAgorot,
 } from './money.js';
 
 export type RateType = 'per_million' | 'percent' | 'fixed' | 'none';
@@ -33,7 +33,7 @@ export interface SettingsRateRule {
   rateType: RateType;
   rateValue: string | null;
   capShekels: string | null;
-  calculationBase: 'aum' | 'annual_deposits' | 'premium' | null;
+  calculationBase: 'aum' | 'annual_deposits' | 'premium' | 'deposit' | null;
   paymentFrequency: PaymentFrequency;
   isException: boolean;
   requiresManualAmount: boolean;
@@ -247,10 +247,11 @@ export function quoteSettings(input: QuoteRequest): SettingsQuote {
   const hq = parseDecimal(version.hqOverheadRate);
   if (input.kind === 'trailing') {
     const monthlyGross = roundDiv(gross, 12n);
-    const monthlyNet = trailingNetAgorot(monthlyGross, vat);
-    const annualNet = trailingNetAgorot(gross, vat);
+    const monthlyNet = trailingPocketAgorot(monthlyGross, vat, hq);
+    const annualNet = trailingPocketAgorot(gross, vat, hq);
     lines.push({ text: `${labels.annualTrailing}: ${formatAgorot(gross)} ₪` });
     lines.push({ text: `${labels.monthlyTrailing}: ${formatAgorot(monthlyGross)} ₪` });
+    lines.push({ text: `${labels.afterHq} ${formatRatePercent(version.hqOverheadRate)}` });
     lines.push({ text: `${labels.vatExtracted}: ${formatAgorot(monthlyNet)} ₪` });
     lines.push({ text: `${labels.agentNet}: ${formatAgorot(monthlyNet)} ₪` });
     return {
@@ -327,9 +328,10 @@ export function waterfallLines(kind: 'scope' | 'trailing', grossShekels: string,
   const gross = shekelsToAgorot(grossShekels);
   const vatRate = parseDecimal(vat);
   if (kind === 'trailing') {
-    const net = trailingNetAgorot(gross, vatRate);
+    const net = trailingPocketAgorot(gross, vatRate, parseDecimal(hq));
     return [
       { text: `${labels.grossInclVat}: ${formatAgorot(gross)} ₪` },
+      { text: `${labels.afterHq} ${formatRatePercent(hq)}` },
       { text: `${labels.vatExtracted}: ${formatAgorot(net)} ₪` },
       { text: `${labels.agentNet}: ${formatAgorot(net)} ₪` },
     ];

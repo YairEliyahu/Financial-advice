@@ -4,7 +4,7 @@ import { closePool, getPool } from '../../db/pool.js';
 import { ensureRlsTester } from '../../db/rlsTester.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
 import { withTenantTransaction , withOwnerTenantTransaction } from '../../db/transaction.js';
-import { calculateNetCommission } from '../commission/commission.rules.js';
+import { parseDecimal, trailingPocketAgorot } from '../commission/money.js';
 import { loadTrailingBook, monthlyTrailingGrossAgorot } from './trailingBook.js';
 
 installTestDatabaseEnv();
@@ -85,8 +85,13 @@ describe.skipIf(!databaseUrl)('trailing book rows', () => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'נפרעים ב')`, [tenantB]);
     });
 
-    const rates = { vatRate: 0.18, hqOverheadRate: 0.1, partnerSplitRate: 0.5 };
-    const expected = calculateNetCommission(Number(monthlyTrailingGrossAgorot(10_000_000n, '0.004')), rates);
+    const expected = Number(
+      trailingPocketAgorot(
+        monthlyTrailingGrossAgorot(10_000_000n, '0.004'),
+        parseDecimal('0.18'),
+        parseDecimal('0.10'),
+      ),
+    );
 
     const visible = await withTenantTransaction(tenantA, async (db) => {
       await db.query('SET LOCAL ROLE shadow_rls_tester');

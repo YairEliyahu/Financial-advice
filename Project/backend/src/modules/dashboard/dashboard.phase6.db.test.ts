@@ -314,7 +314,7 @@ describe.skipIf(!databaseUrl || !ownerUrl)('phase 6 dashboard', () => {
     expect(card('scopeIncome').value).toBe(5438.98);
     expect(card('annualForecast').href).toBe('/forecast?year=2026');
     expect(card('annualForecast').value).toBeGreaterThan(0);
-    expect(card('tasksToday').value).toBe(1);
+    expect(card('tasksToday').value).toBe(2);
     expect(card('raisesMonth').href).toBe('/deals?month=2026-11');
     expect(card('raisesYear').href).toBe('/deals?year=2026');
     expect(card('tasksToday').href).toBe('/tasks?due=today');

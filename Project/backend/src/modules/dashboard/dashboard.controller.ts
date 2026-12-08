@@ -64,7 +64,9 @@ dashboardRouter.get(
         month = Number(to.slice(5, 7));
       }
     }
-    const payload = await dashboardService.dashboard(auth.tenantId, year, month, range, custom);
+    const track = typeof req.query.track === 'string' ? req.query.track : '';
+    const trackId = z.string().uuid().safeParse(track).success ? track : null;
+    const payload = await dashboardService.dashboard(auth.tenantId, year, month, range, custom, trackId);
     res.json(payload);
   }),
 );

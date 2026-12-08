@@ -12,6 +12,8 @@ export interface AssetRow {
   institutionId: string;
   institutionName: string;
   trackName: string | null;
+  investmentTrackId: string | null;
+  investmentTrackName: string | null;
   policyNumber: string | null;
   hasDeal: boolean;
   managedByMe: boolean;
@@ -35,6 +37,8 @@ interface AssetSqlRow {
   institution_id: string;
   institution_name: string;
   track_name: string | null;
+  investment_track_id: string | null;
+  investment_track_name: string | null;
   policy_number: string | null;
   has_deal: boolean;
   managed_by_me: boolean;
@@ -57,12 +61,14 @@ const ASSET_SELECT = `
   SELECT a.id, a.client_id, a.product_id, p.name_he AS product_name,
          a.variant_id, v.name_he AS variant_name,
          a.institution_id, m.name_he AS institution_name,
-         a.track_name, a.policy_number, a.managed_by_me, a.status, a.opened_on, a.closed_on,
+         a.track_name, a.investment_track_id, it.name_he AS investment_track_name,
+         a.policy_number, a.managed_by_me, a.status, a.opened_on, a.closed_on,
          EXISTS (SELECT 1 FROM deals d WHERE d.asset_id = a.id) AS has_deal
   FROM client_assets a
   JOIN products p ON p.id = a.product_id
   JOIN manufacturers m ON m.id = a.institution_id
   LEFT JOIN product_variants v ON v.id = a.variant_id
+  LEFT JOIN investment_tracks it ON it.id = a.investment_track_id
 `;
 
 function agorot(value: string | null): number | null {
@@ -90,6 +96,8 @@ function mapAsset(row: AssetSqlRow): AssetRow {
     institutionId: row.institution_id,
     institutionName: row.institution_name,
     trackName: row.track_name,
+    investmentTrackId: row.investment_track_id,
+    investmentTrackName: row.investment_track_name,
     policyNumber: row.policy_number,
     hasDeal: row.has_deal,
     managedByMe: row.managed_by_me,
@@ -154,6 +162,7 @@ export async function insertAsset(
     variantId: string | null;
     institutionId: string;
     trackName: string | null;
+    investmentTrackId?: string | null;
     policyNumber?: string | null;
     managedByMe: boolean;
     openedOn: string;
@@ -162,8 +171,8 @@ export async function insertAsset(
   const rows = await queryRows<{ id: string }>(
     db,
     `INSERT INTO client_assets (
-       tenant_id, client_id, product_id, variant_id, institution_id, track_name, policy_number, managed_by_me, opened_on
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       tenant_id, client_id, product_id, variant_id, institution_id, track_name, investment_track_id, policy_number, managed_by_me, opened_on
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      RETURNING id`,
     [
       tenantId,
@@ -172,6 +181,7 @@ export async function insertAsset(
       asset.variantId,
       asset.institutionId,
       asset.trackName,
+      asset.investmentTrackId ?? null,
       asset.policyNumber ?? null,
       asset.managedByMe,
       asset.openedOn,
@@ -189,11 +199,12 @@ export async function insertReading(
   tenantId: string,
   assetId: string,
   reading: BalanceReading,
+  source: 'reading' | 'import' | 'cancel' | 'correction' | 'quarterly' | 'manual' = 'reading',
 ): Promise<void> {
   await db.query(
     `INSERT INTO client_asset_balances (
-       tenant_id, asset_id, as_of, balance_agorot, management_fee_rate, monthly_deposit_agorot, one_time_deposit_agorot
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+       tenant_id, asset_id, as_of, balance_agorot, management_fee_rate, monthly_deposit_agorot, one_time_deposit_agorot, source
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
     [
       tenantId,
       assetId,
@@ -202,6 +213,7 @@ export async function insertReading(
       reading.managementFeeRate,
       reading.monthlyDepositAgorot,
       reading.oneTimeDepositAgorot ?? null,
+      source,
     ],
   );
 }
@@ -214,6 +226,7 @@ export async function updateAsset(
     variantId: string | null;
     institutionId: string;
     trackName: string | null;
+    investmentTrackId?: string | null;
     managedByMe: boolean;
     status: AssetStatus;
     openedOn: string;
@@ -226,10 +239,11 @@ export async function updateAsset(
          variant_id = $3,
          institution_id = $4,
          track_name = $5,
-         managed_by_me = $6,
-         status = $7,
-         opened_on = $8,
-         closed_on = $9
+         investment_track_id = $6,
+         managed_by_me = $7,
+         status = $8,
+         opened_on = $9,
+         closed_on = $10
      WHERE id = $1`,
     [
       id,
@@ -237,6 +251,7 @@ export async function updateAsset(
       asset.variantId,
       asset.institutionId,
       asset.trackName,
+      asset.investmentTrackId ?? null,
       asset.managedByMe,
       asset.status,
       asset.openedOn,

@@ -6,7 +6,7 @@ import { TableSkeleton } from '../../components/TableSkeleton';
 import { Pager } from '../../components/Pager';
 import { RefetchMark } from '../../components/RefetchMark';
 import { RouteLoading } from '../../components/RouteLoading';
-import { useClientOptions, useDealKinds, useDealsList, useInstitutions, useProducts } from '../../hooks/useAppData';
+import { useClientOptions, useDealKinds, useDealsList, useInstitutions, useInvestmentTracks, useProducts } from '../../hooks/useAppData';
 import { useAppMutation } from '../../hooks/useAppMutation';
 import { PAGE_SIZE } from '../../lib/endpoints';
 import { useSearchParams } from 'next/navigation';
@@ -29,6 +29,7 @@ interface CatalogProduct {
   id: string;
   nameHe: string;
   active: boolean;
+  allowsInvestmentTrack?: boolean;
 }
 
 interface CatalogVariant {
@@ -92,19 +93,24 @@ function DealsBody({ today }: { today: string }) {
   const products = ((productPayload?.products ?? []).filter((product) => product.active)) as CatalogProduct[];
   const variants = (productPayload?.variants ?? []) as CatalogVariant[];
   const kinds = (useDealKinds().data?.dealKinds ?? []) as DealKindOption[];
+  const tracks = (useInvestmentTracks().data?.tracks ?? []).filter((track) => track.active);
   const create = useAppMutation(
     'saveDeal',
     (body: object & { clientId: string }) => api('/api/deals', { method: 'POST', body: JSON.stringify(body) }),
     (body) => ({ clientId: body.clientId }),
   );
-  const [clientId, setClientId] = useState('');
+  const presetClient = search.get('client') ?? '';
+  const presetAmount = search.get('amount') ?? '';
+  const followUpId = search.get('followUp') ?? '';
+  const [clientId, setClientId] = useState(presetClient);
   const [manufacturerId, setManufacturerId] = useState('');
   const [productId, setProductId] = useState('');
   const [variantId, setVariantId] = useState('');
+  const [investmentTrackId, setInvestmentTrackId] = useState('');
   const [dealKindId, setDealKindId] = useState('');
   const [dealDate, setDealDate] = useState(today);
-  const [depositKind, setDepositKind] = useState<DepositChoice>('both');
-  const [expectedAmount, setExpectedAmount] = useState('');
+  const [depositKind, setDepositKind] = useState<DepositChoice>(presetAmount ? 'one_time' : 'both');
+  const [expectedAmount, setExpectedAmount] = useState(presetAmount);
   const [monthlyDeposit, setMonthlyDeposit] = useState('');
   const [calculationBaseAmount, setCalculationBaseAmount] = useState('');
   const [manualAmount, setManualAmount] = useState('');
@@ -138,6 +144,7 @@ function DealsBody({ today }: { today: string }) {
         manufacturerId,
         productId,
         variantId: variantId || null,
+        investmentTrackId: investmentTrackId || null,
         dealKindId,
         dealDate,
         clientId: clientId || undefined,
@@ -153,7 +160,7 @@ function DealsBody({ today }: { today: string }) {
         });
     }, 250);
     return () => window.clearTimeout(handle);
-  }, [manufacturerId, productId, variantId, dealKindId, dealDate, depositKind, expectedAmount, monthlyDeposit, calculationBaseAmount, manualAmount, clientId]);
+  }, [manufacturerId, productId, variantId, investmentTrackId, dealKindId, dealDate, depositKind, expectedAmount, monthlyDeposit, calculationBaseAmount, manualAmount, clientId]);
 
   async function createDeal(event: FormEvent) {
     event.preventDefault();
@@ -164,11 +171,13 @@ function DealsBody({ today }: { today: string }) {
           manufacturerId,
           productId,
           variantId: variantId || null,
+          investmentTrackId: investmentTrackId || null,
           dealKindId,
           dealDate,
           ...depositBody(depositKind, expectedAmount, monthlyDeposit),
           ...(calculationBaseAmount !== '' ? { calculationBaseAmount } : {}),
           ...(manualAmount !== '' ? { manualAmount } : {}),
+          ...(followUpId ? { followUpId } : {}),
       } as object & { clientId: string });
       setExpectedAmount('');
       setMonthlyDeposit('');
@@ -250,6 +259,17 @@ function DealsBody({ today }: { today: string }) {
                 ))}
               </select>
             </div>
+            {products.find((product) => product.id === productId)?.allowsInvestmentTrack ? (
+              <div>
+                <label htmlFor="investmentTrackId">{labels.investmentTrack}</label>
+                <select id="investmentTrackId" value={investmentTrackId} onChange={(event) => setInvestmentTrackId(event.target.value)}>
+                  <option value="">{labels.noInvestmentTrack}</option>
+                  {tracks.map((track) => (
+                    <option key={track.id} value={track.id}>{track.nameHe}</option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
             {productVariants.length > 0 ? (
               <div>
                 <label htmlFor="variantId">{labels.assets.variant}</label>

@@ -97,6 +97,7 @@ export async function dashboard(
   month: number,
   range: DashboardRange,
   custom?: { from: string; to: string },
+  trackId?: string | null,
 ) {
   return withTenantTransaction(tenantId, async (db) => {
     const deals = await dealsModel.listDeals(db);
@@ -287,6 +288,7 @@ export async function dashboard(
       previous,
       today,
       monthLabel: hebrewMonthLabel(year, month),
+      trackId: trackId ?? null,
     });
     const cards = await loadCards(db, {
       year,

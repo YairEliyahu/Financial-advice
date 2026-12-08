@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { labels } from '../../shared/labels';
-import { useHoldings, useInstitutions, useProducts } from '../hooks/useAppData';
+import { useHoldings, useInstitutions, useInvestmentTracks, useProducts } from '../hooks/useAppData';
 import { api } from '../lib/api';
 import { jerusalemToday, shekelsToAgorot } from '../lib/format';
 import type { ClientAsset } from '../lib/types';
@@ -18,6 +18,7 @@ export interface ProductDraft {
   institutionId: string;
   productId: string;
   policyNumber: string;
+  investmentTrackId: string;
   balance: string;
   monthly: string;
   oneTime: string;
@@ -55,6 +56,7 @@ export function draftFromAsset(asset: ClientAsset): ProductDraft {
     institutionId: asset.institutionId,
     productId: asset.productId,
     policyNumber: asset.policyNumber ?? '',
+    investmentTrackId: asset.investmentTrackId ?? '',
     balance: agorotInput(asset.current?.balanceAgorot),
     monthly: agorotInput(asset.current?.monthlyDepositAgorot),
     oneTime: agorotInput(asset.current?.oneTimeDepositAgorot),
@@ -71,6 +73,7 @@ export function emptyDraft(): ProductDraft {
     institutionId: '',
     productId: '',
     policyNumber: '',
+    investmentTrackId: '',
     balance: '',
     monthly: '',
     oneTime: '',
@@ -91,6 +94,7 @@ export function productsPayload(rows: ProductDraft[]) {
       institutionId: row.institutionId,
       productId: row.productId,
       policyNumber: row.policyNumber.trim() || null,
+      investmentTrackId: row.investmentTrackId || null,
       balanceAgorot: balance,
       monthlyDepositAgorot: monthly,
       oneTimeDepositAgorot: oneTime,
@@ -106,6 +110,7 @@ function ProductRow({
   error,
   institutions,
   products,
+  tracks,
   onChange,
   onRemove,
 }: {
@@ -113,7 +118,8 @@ function ProductRow({
   index: number;
   error?: string;
   institutions: Array<{ id: string; nameHe: string }>;
-  products: Array<{ id: string; nameHe: string; active: boolean }>;
+  products: Array<{ id: string; nameHe: string; active: boolean; allowsInvestmentTrack?: boolean }>;
+  tracks: Array<{ id: string; nameHe: string }>;
   onChange: (next: ProductDraft) => void;
   onRemove: () => void;
 }) {
@@ -197,6 +203,21 @@ function ProductRow({
           </option>
         ))}
       </select>
+      {product?.allowsInvestmentTrack ? (
+        <>
+          <label htmlFor={`${base}-track`}>{labels.investmentTrack}</label>
+          <select
+            id={`${base}-track`}
+            value={row.investmentTrackId}
+            onChange={(event) => onChange({ ...row, investmentTrackId: event.target.value })}
+          >
+            <option value="">{labels.noInvestmentTrack}</option>
+            {tracks.map((track) => (
+              <option key={track.id} value={track.id}>{track.nameHe}</option>
+            ))}
+          </select>
+        </>
+      ) : null}
       <label htmlFor={`${base}-policy`}>{text.policy}</label>
       <input id={`${base}-policy`} value={row.policyNumber} onChange={(event) => onChange({ ...row, policyNumber: event.target.value })} />
       <label htmlFor={`${base}-balance`}>{text.balance}</label>
@@ -271,10 +292,12 @@ export function ClientProducts({
 }) {
   const catalog = useProducts();
   const institutions = useInstitutions();
+  const trackQuery = useInvestmentTracks();
   const holdings = useHoldings(clientId ?? '');
   const [removing, setRemoving] = useState<ProductDraft | null>(null);
   const seeded = useRef(false);
-  const products = (catalog.data?.products ?? []) as Array<{ id: string; nameHe: string; active: boolean }>;
+  const products = (catalog.data?.products ?? []) as Array<{ id: string; nameHe: string; active: boolean; allowsInvestmentTrack?: boolean }>;
+  const tracks = (trackQuery.data?.tracks ?? []).filter((track) => track.active);
   const companies = (institutions.data?.institutions ?? []) as Array<{ id: string; nameHe: string }>;
 
   useEffect(() => {
@@ -301,6 +324,7 @@ export function ClientProducts({
           error={errors.find((item) => item.index === index)?.message}
           institutions={companies}
           products={products}
+          tracks={tracks}
           onChange={(next) => onChange(rows.map((item) => (item.key === row.key ? next : item)))}
           onRemove={() => {
             if (row.assetId) setRemoving(row);

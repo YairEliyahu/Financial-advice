@@ -179,6 +179,44 @@ namedRoutes('statuses');
 namedRoutes('deal-kinds');
 
 settingsRouter.get(
+  '/investment-tracks',
+  asyncHandler(async (req, res) => {
+    const tenantId = authTenant(res, req.auth?.tenantId);
+    if (!tenantId) return;
+    res.json({ tracks: await settingsService.listInvestmentTracks(tenantId) });
+  }),
+);
+
+settingsRouter.post(
+  '/investment-tracks',
+  asyncHandler(async (req, res) => {
+    const tenantId = authTenant(res, req.auth?.tenantId);
+    if (!tenantId) return;
+    const parsed = nameSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'שם המסלול לא תקין' });
+      return;
+    }
+    res.status(201).json({ track: await settingsService.createInvestmentTrack(tenantId, parsed.data.nameHe) });
+  }),
+);
+
+settingsRouter.patch(
+  '/investment-tracks/:id',
+  asyncHandler(async (req, res) => {
+    const tenantId = authTenant(res, req.auth?.tenantId);
+    if (!tenantId) return;
+    const id = idSchema.safeParse(req.params.id);
+    const parsed = nameSchema.safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: 'שם המסלול לא תקין' });
+      return;
+    }
+    res.json({ track: await settingsService.renameInvestmentTrack(tenantId, id.data, parsed.data.nameHe) });
+  }),
+);
+
+settingsRouter.get(
   '/versions',
   asyncHandler(async (req, res) => {
     const tenantId = authTenant(res, req.auth?.tenantId);
@@ -358,6 +396,7 @@ settingsRouter.put(
           'phoenix_entity',
           'migdal_entity',
           'clawback_base',
+          'pension_ongoing_base',
         ]),
         status: z.enum(['open', 'decided']),
         value: z.string().trim().min(1).max(80).nullable(),

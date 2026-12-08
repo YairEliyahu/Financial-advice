@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useId, useState } from 'react';
 import { AreaChart, Donut, PairBars, StackedBars } from '../../components/charts';
 import { Drawer } from '../../components/Drawer';
@@ -66,10 +66,13 @@ function DashboardBody({
   to: string | null;
 }) {
   const router = useRouter();
+  const search = useSearchParams();
+  const track = search.get('track');
   const filter = {
     range,
     ...(month ? { month } : {}),
     ...(range === 'custom' && from && to ? { from, to } : {}),
+    ...(track ? { track } : {}),
   };
   const dashboard = useDashboard(filter);
   const data = dashboard.data ?? null;
@@ -294,12 +297,22 @@ function Targets({ board }: { board: Dashboard['board'] }) {
         <button className="btn btn-ghost" type="button" onClick={() => setEditing(true)}>ערוך יעדים</button>
       </div>
       <div className="target-bars">
+        {recruitment.groups.map((group) => (
+          <TargetBar
+            key={group.id}
+            label={group.name}
+            defined={group.defined}
+            percent={group.percent}
+            remaining={group.remaining == null ? null : `נותר ${formatDashboardIls(group.remaining)}`}
+            detail={group.defined ? `${formatDashboardIls(group.actual)} מתוך ${formatDashboardIls(group.target)}` : 'לא הוגדר יעד'}
+          />
+        ))}
         <TargetBar
-          label="גיוס"
+          label="סה״כ"
           defined={recruitment.defined}
           percent={recruitment.percent}
-          remaining={recruitment.remaining == null ? null : `נותר לגייס ${formatDashboardIls(recruitment.remaining)}`}
-          detail={recruitment.note}
+          remaining={recruitment.remaining == null ? null : `נותר ${formatDashboardIls(recruitment.remaining)}`}
+          detail={recruitment.defined ? `${formatDashboardIls(recruitment.actual)} מתוך ${formatDashboardIls(recruitment.target)}` : 'לא הוגדר יעד'}
         />
         <TargetBar
           label="הכנסה"
@@ -352,7 +365,7 @@ function TargetEditor({ board, onClose }: { board: Dashboard['board']; onClose: 
   );
   return (
     <Drawer title="עריכת יעדים" onClose={onClose}>
-      <p className="meta">יעד הגיוס נשמר במסך היעדים, בלי שינוי החישוב.</p>
+      <p className="meta">יעדי קבוצות המוצר נשמרים במסך היעדים. הסכום חוזר על עצמו בכל חודש עד שמשנים אותו.</p>
       <Link className="btn btn-ghost" href={board.recruitment.href}>{labels.nav.targets}</Link>
       <form
         className="inline-save"
@@ -457,6 +470,10 @@ function Activity({ board }: { board: Dashboard['board'] }) {
           משימות להיום <strong>{formatCount(tasksToday?.value ?? activity.tasks.length)}</strong>
         </Link>
         <span className="count-chip">מעקבים <strong>{formatCount(activity.followUps.length)}</strong></span>
+        <Link className="count-chip" href={board.salesFollowUps.href}>
+          פולואפים <strong>{formatCount(board.salesFollowUps.count)}</strong>
+          <HelpTip text={board.salesFollowUps.explanation} />
+        </Link>
         <Link className={`count-chip${activity.overdueCount > 0 ? ' danger' : ''}`} href={activity.overdueHref}>
           באיחור <strong>{formatCount(activity.overdueCount)}</strong>
         </Link>
@@ -528,6 +545,32 @@ function chartHasMoney(points: Array<{ trailing?: number; scope?: number; raises
   return points.some((point) => (point.trailing ?? 0) !== 0 || (point.scope ?? 0) !== 0 || (point.raises ?? 0) !== 0 || (point.redemptions ?? 0) !== 0 || (point.value ?? 0) !== 0);
 }
 
+function TrackFilter({ tracks }: { tracks: Array<{ id: string; name: string }> }) {
+  const router = useRouter();
+  const search = useSearchParams();
+  const current = search.get('track') ?? '';
+  return (
+    <label className="muted">
+      {labels.investmentTrack}
+      <select
+        aria-label={labels.investmentTrack}
+        value={current}
+        onChange={(event) => {
+          const next = new URLSearchParams(search.toString());
+          if (event.target.value) next.set('track', event.target.value);
+          else next.delete('track');
+          router.replace(`/dashboard?${next.toString()}`);
+        }}
+      >
+        <option value="">{labels.noInvestmentTrack}</option>
+        {tracks.map((track) => (
+          <option key={track.id} value={track.id}>{track.name}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function Charts({ board }: { board: Dashboard['board'] }) {
   const charts = board.charts;
   const aumReady = charts.aum.length >= 2 && chartHasMoney(charts.aum);
@@ -535,6 +578,7 @@ function Charts({ board }: { board: Dashboard['board'] }) {
   const gatheringReady = chartHasMoney(charts.gathering);
   const productReady = charts.byProduct.some((item) => item.amount !== 0);
   const institutionReady = charts.byInstitution.some((item) => item.amount !== 0);
+  const trackReady = (charts.byTrack ?? []).some((item) => item.amount !== 0);
   return (
     <section className="chart-grid">
       <article className={aumReady ? 'panel chart-card' : 'panel chart-card is-empty'}>
@@ -556,6 +600,11 @@ function Charts({ board }: { board: Dashboard['board'] }) {
       <article className={institutionReady ? 'panel chart-card' : 'panel chart-card is-empty'}>
         <h2>נכסים לפי מוסד</h2>
         {institutionReady ? <Donut items={charts.byInstitution} activeId={null} onSelect={() => undefined} label="נכסים לפי מוסד" /> : <p className="today-line">{EMPTY_CHART}</p>}
+      </article>
+      <article className={trackReady ? 'panel chart-card' : 'panel chart-card is-empty'}>
+        <h2>נכסים לפי מסלול</h2>
+        <TrackFilter tracks={board.tracks ?? []} />
+        {trackReady ? <Donut items={charts.byTrack} activeId={null} onSelect={() => undefined} label="נכסים לפי מסלול" /> : <p className="today-line">{EMPTY_CHART}</p>}
       </article>
       <BirthdayPreview />
     </section>

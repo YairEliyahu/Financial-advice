@@ -73,6 +73,7 @@ async function assessBuffer(db: Db, buffer: Buffer, today: string): Promise<Work
   const sources = await settingsModel.listSources(db);
   const institutions = await settingsModel.listInstitutions(db);
   const catalogProducts = await settingsModel.listProducts(db);
+  const tracks = await settingsModel.listInvestmentTracks(db);
   const activeNames = await clientsModel.listActiveNames(db);
   const digits = collectDigits(parsed);
   const knownByDigits = await lookupClients(db, digits);
@@ -99,6 +100,7 @@ async function assessBuffer(db: Db, buffer: Buffer, today: string): Promise<Work
     sources,
     institutions,
     catalogProducts,
+    tracks,
     knownByDigits,
     knownAssets,
     activeNames,
@@ -148,10 +150,12 @@ export async function buildTenantTemplate(tenantId: string): Promise<Buffer> {
     const sources = await settingsModel.listSources(db);
     const institutions = await settingsModel.listInstitutions(db);
     const products = await settingsModel.listProducts(db);
+    const tracks = await settingsModel.listInvestmentTracks(db);
     return buildImportTemplate({
       sources: sources.map((item) => item.nameHe),
       institutions: institutions.map((item) => item.nameHe),
       products: products.filter((item) => item.active).map((item) => item.nameHe),
+      tracks: tracks.filter((item) => item.active).map((item) => item.nameHe),
     });
   });
 }
@@ -243,6 +247,7 @@ async function updateNamedProduct(db: Db, tenantId: string, clientId: string, pr
       productId: product.productId,
       institutionId: product.institutionId,
       trackName: product.trackName,
+      ...(product.investmentTrackId ? { investmentTrackId: product.investmentTrackId } : {}),
       openedOn: product.openedOn,
     });
   }
@@ -286,6 +291,7 @@ export async function saveClientProduct(
       institutionId: product.institutionId,
       variantId: null,
       trackName: product.trackName,
+      ...(product.investmentTrackId ? { investmentTrackId: product.investmentTrackId } : {}),
       policyNumber: product.policyNumber,
       managedByMe: true,
       openedOn: product.openedOn,

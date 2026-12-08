@@ -45,6 +45,18 @@ DO $$
 DECLARE
   constraint_name text;
 BEGIN
+  -- 021 widened this check with pension_ongoing_base. Replaying the short list
+  -- would reject those rows and shrink the constraint.
+  IF EXISTS (
+    SELECT 1
+    FROM pg_constraint con
+    JOIN pg_class rel ON rel.oid = con.conrelid
+    WHERE rel.relname = 'rule_decisions'
+      AND con.contype = 'c'
+      AND pg_get_constraintdef(con.oid) LIKE '%pension_ongoing_base%'
+  ) THEN
+    RETURN;
+  END IF;
   FOR constraint_name IN
     SELECT con.conname
     FROM pg_constraint con
@@ -55,18 +67,17 @@ BEGIN
   LOOP
     EXECUTE format('ALTER TABLE rule_decisions DROP CONSTRAINT %I', constraint_name);
   END LOOP;
+  ALTER TABLE rule_decisions
+    ADD CONSTRAINT rule_decisions_decision_key_check
+    CHECK (decision_key IN (
+      'scope_precedence',
+      'success_fee_base',
+      'annual_payment_month',
+      'phoenix_entity',
+      'migdal_entity',
+      'clawback_base'
+    ));
 END $$;
-
-ALTER TABLE rule_decisions
-  ADD CONSTRAINT rule_decisions_decision_key_check
-  CHECK (decision_key IN (
-    'scope_precedence',
-    'success_fee_base',
-    'annual_payment_month',
-    'phoenix_entity',
-    'migdal_entity',
-    'clawback_base'
-  ));
 
 DO $$
 DECLARE

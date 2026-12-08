@@ -9,6 +9,7 @@ export interface ProductRow extends NamedRow {
   active: boolean;
   sortOrder: number;
   ruleCount: number;
+  allowsInvestmentTrack: boolean;
 }
 
 export interface InstitutionRow extends NamedRow {
@@ -23,6 +24,9 @@ export interface StatusRow extends NamedRow {
 
 export interface DealKindRow extends NamedRow {
   countsAsRaise: boolean;
+  paysScope: boolean;
+  trailingPolicy: 'standard' | 'none' | 'insurer_only';
+  clawbackApplies: boolean;
 }
 
 export interface VersionRow {
@@ -93,9 +97,11 @@ export async function listProducts(db: Db): Promise<ProductRow[]> {
     active: boolean;
     sort_order: number;
     rule_count: number;
+    allows_investment_track: boolean;
   }>(
     db,
-    `SELECT p.id, p.name_he, p.active, p.sort_order, count(r.id)::int AS rule_count
+    `SELECT p.id, p.name_he, p.active, p.sort_order, p.allows_investment_track,
+            count(r.id)::int AS rule_count
      FROM products p
      LEFT JOIN rate_rules r ON r.product_id = p.id
      GROUP BY p.id
@@ -107,6 +113,7 @@ export async function listProducts(db: Db): Promise<ProductRow[]> {
     active: row.active,
     sortOrder: row.sort_order,
     ruleCount: row.rule_count,
+    allowsInvestmentTrack: row.allows_investment_track,
   }));
 }
 
@@ -276,11 +283,61 @@ export async function updateStatus(db: Db, id: string, nameHe: string): Promise<
 }
 
 export async function listDealKinds(db: Db): Promise<DealKindRow[]> {
-  const rows = await queryRows<{ id: string; name_he: string; counts_as_raise: boolean }>(
+  const rows = await queryRows<{
+    id: string;
+    name_he: string;
+    counts_as_raise: boolean;
+    pays_scope: boolean;
+    trailing_policy: string;
+    clawback_applies: boolean;
+  }>(
     db,
-    `SELECT id, name_he, counts_as_raise FROM deal_kinds ORDER BY name_he`,
+    `SELECT id, name_he, counts_as_raise, pays_scope, trailing_policy, clawback_applies
+     FROM deal_kinds ORDER BY name_he`,
   );
-  return rows.map((row) => ({ id: row.id, nameHe: row.name_he, countsAsRaise: row.counts_as_raise }));
+  return rows.map((row) => ({
+    id: row.id,
+    nameHe: row.name_he,
+    countsAsRaise: row.counts_as_raise,
+    paysScope: row.pays_scope,
+    trailingPolicy: row.trailing_policy === 'none' || row.trailing_policy === 'insurer_only' ? row.trailing_policy : 'standard',
+    clawbackApplies: row.clawback_applies,
+  }));
+}
+
+export async function listInvestmentTracks(db: Db): Promise<Array<{ id: string; nameHe: string; active: boolean; sortOrder: number }>> {
+  const rows = await queryRows<{ id: string; name_he: string; active: boolean; sort_order: number }>(
+    db,
+    `SELECT id, name_he, active, sort_order FROM investment_tracks ORDER BY sort_order, name_he`,
+  );
+  return rows.map((row) => ({ id: row.id, nameHe: row.name_he, active: row.active, sortOrder: row.sort_order }));
+}
+
+export async function insertInvestmentTrack(
+  db: Db,
+  tenantId: string,
+  nameHe: string,
+): Promise<{ id: string; nameHe: string }> {
+  const rows = await queryRows<{ id: string; name_he: string }>(
+    db,
+    `INSERT INTO investment_tracks (tenant_id, name_he, sort_order)
+     VALUES ($1, $2, (SELECT coalesce(max(sort_order), 0) + 1 FROM investment_tracks))
+     RETURNING id, name_he`,
+    [tenantId, nameHe],
+  );
+  const row = rows[0];
+  if (!row) throw new Error('TRACK_INSERT_FAILED');
+  return { id: row.id, nameHe: row.name_he };
+}
+
+export async function updateInvestmentTrack(db: Db, id: string, nameHe: string): Promise<{ id: string; nameHe: string } | null> {
+  const rows = await queryRows<{ id: string; name_he: string }>(
+    db,
+    `UPDATE investment_tracks SET name_he = $2 WHERE id = $1 RETURNING id, name_he`,
+    [id, nameHe],
+  );
+  const row = rows[0];
+  return row ? { id: row.id, nameHe: row.name_he } : null;
 }
 
 export async function insertDealKind(
@@ -288,18 +345,32 @@ export async function insertDealKind(
   tenantId: string,
   input: { nameHe: string; countsAsRaise: boolean },
 ): Promise<DealKindRow> {
-  const rows = await queryRows<{ id: string; name_he: string; counts_as_raise: boolean }>(
+  const rows = await queryRows<{
+    id: string;
+    name_he: string;
+    counts_as_raise: boolean;
+    pays_scope: boolean;
+    trailing_policy: string;
+    clawback_applies: boolean;
+  }>(
     db,
     `INSERT INTO deal_kinds (tenant_id, name_he, counts_as_raise)
      VALUES ($1, $2, $3)
-     RETURNING id, name_he, counts_as_raise`,
+     RETURNING id, name_he, counts_as_raise, pays_scope, trailing_policy, clawback_applies`,
     [tenantId, input.nameHe, input.countsAsRaise],
   );
   const row = rows[0];
   if (!row) {
     throw new Error('DEAL_KIND_INSERT_FAILED');
   }
-  return { id: row.id, nameHe: row.name_he, countsAsRaise: row.counts_as_raise };
+  return {
+    id: row.id,
+    nameHe: row.name_he,
+    countsAsRaise: row.counts_as_raise,
+    paysScope: row.pays_scope,
+    trailingPolicy: row.trailing_policy === 'none' || row.trailing_policy === 'insurer_only' ? row.trailing_policy : 'standard',
+    clawbackApplies: row.clawback_applies,
+  };
 }
 
 export async function updateDealKind(
@@ -307,17 +378,33 @@ export async function updateDealKind(
   id: string,
   input: { nameHe?: string; countsAsRaise?: boolean },
 ): Promise<DealKindRow | null> {
-  const rows = await queryRows<{ id: string; name_he: string; counts_as_raise: boolean }>(
+  const rows = await queryRows<{
+    id: string;
+    name_he: string;
+    counts_as_raise: boolean;
+    pays_scope: boolean;
+    trailing_policy: string;
+    clawback_applies: boolean;
+  }>(
     db,
     `UPDATE deal_kinds
      SET name_he = COALESCE($2, name_he),
          counts_as_raise = COALESCE($3, counts_as_raise)
      WHERE id = $1
-     RETURNING id, name_he, counts_as_raise`,
+     RETURNING id, name_he, counts_as_raise, pays_scope, trailing_policy, clawback_applies`,
     [id, input.nameHe ?? null, input.countsAsRaise ?? null],
   );
   const row = rows[0];
-  return row ? { id: row.id, nameHe: row.name_he, countsAsRaise: row.counts_as_raise } : null;
+  return row
+    ? {
+        id: row.id,
+        nameHe: row.name_he,
+        countsAsRaise: row.counts_as_raise,
+        paysScope: row.pays_scope,
+        trailingPolicy: row.trailing_policy === 'none' || row.trailing_policy === 'insurer_only' ? row.trailing_policy : 'standard',
+        clawbackApplies: row.clawback_applies,
+      }
+    : null;
 }
 
 export async function listVersions(db: Db): Promise<VersionRow[]> {

@@ -10,6 +10,7 @@ import { useAppMutation } from '../../hooks/useAppMutation';
 import { api, ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { percentPoints, showRate } from '../../lib/humanRates';
+import { fromCanonicalAnnualGross, type RateBasis, type RatePeriod } from '../../../shared/rateBasis';
 import type { Manufacturer } from '../../lib/types';
 import { labels, productName } from '../../../shared/labels';
 
@@ -189,7 +190,11 @@ function AgreementBody() {
             </div>
           </div>
           <button className="btn btn-primary" type="submit">שמירת גרסה</button>
-          <RateReadout rates={Array.isArray(versionDetail.data?.rates) ? (versionDetail.data.rates as PercentRate[]) : []} />
+          <RateReadout
+            rates={Array.isArray(versionDetail.data?.rates) ? (versionDetail.data.rates as PercentRate[]) : []}
+            vatRate={agreement.version.vatRate}
+            hqRate={agreement.version.hqOverheadRate}
+          />
         </form>
         <form className="panel rise" onSubmit={saveTargets}>
           <h2>יעדי גיוס</h2>
@@ -236,25 +241,57 @@ interface PercentRate {
   rateValue: string | null;
 }
 
-function RateReadout({ rates }: { rates: PercentRate[] }) {
+function RateReadout({ rates, vatRate, hqRate }: { rates: PercentRate[]; vatRate: number | string; hqRate: number | string }) {
+  const [period, setPeriod] = useState<RatePeriod>('monthly');
+  const [basis, setBasis] = useState<RateBasis>('net');
   const percents = rates.filter((rate) => rate.rateType === 'percent');
   const savings = percents.find(
     (rate) => rate.kind === 'trailing' && rate.productName === 'חיסכון' && rate.institutionId == null && rate.variantId == null,
   );
   if (percents.length === 0) return null;
+  const shown = (rate: PercentRate) =>
+    rate.kind === 'trailing' && rate.rateValue
+      ? `${fromCanonicalAnnualGross({
+          canonical: rate.rateValue,
+          period,
+          basis,
+          vatRate: String(vatRate),
+          hqRate: String(hqRate),
+        })}%`
+      : showRate(rate.rateType, rate.rateValue);
   return (
     <div>
-      <h3>תעריפים באחוזים</h3>
+      <h3>
+        תעריפים באחוזים
+        <HelpTip text={labels.trailingEntryHelp} />
+      </h3>
+      <p>{labels.trailingEntryHelp}</p>
+      <div className="form-grid two">
+        <div>
+          <label htmlFor="rate-period">{labels.ratePeriod}</label>
+          <select id="rate-period" value={period} onChange={(event) => setPeriod(event.target.value as RatePeriod)}>
+            <option value="monthly">{labels.periodMonthly}</option>
+            <option value="annual">{labels.periodAnnual}</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="rate-basis">{labels.rateBasis}</label>
+          <select id="rate-basis" value={basis} onChange={(event) => setBasis(event.target.value as RateBasis)}>
+            <option value="net">{labels.basisNet}</option>
+            <option value="gross">{labels.basisGross}</option>
+          </select>
+        </div>
+      </div>
       {savings ? (
         <p>
-          מנורה · {labels.clawbackScope.savings} · {labels.kind.trailing}: {showRate(savings.rateType, savings.rateValue)}
+          מנורה · {labels.clawbackScope.savings} · {labels.kind.trailing}: {shown(savings)}
         </p>
       ) : null}
       <ul>
         {percents.map((rate) => (
           <li key={rate.id}>
             {rate.institutionName ?? 'כללי'} · {rate.productName}
-            {rate.variantName ? ` · ${rate.variantName}` : ''} · {labels.kind[rate.kind]}: {showRate(rate.rateType, rate.rateValue)}
+            {rate.variantName ? ` · ${rate.variantName}` : ''} · {labels.kind[rate.kind]}: {shown(rate)}
           </li>
         ))}
       </ul>

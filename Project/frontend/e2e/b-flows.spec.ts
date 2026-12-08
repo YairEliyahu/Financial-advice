@@ -147,8 +147,8 @@ test('trailing net extracts VAT only and is shown as an annual amount', async ({
 
   await tap(annualRow.getByRole('button', { name: 'איך זה מחושב' }));
   const annual = page.getByRole('dialog', { name: 'איך זה מחושב' });
-  await expect(annual).toContainText('הורדנו רק מע״מ');
-  await expect(annual).toContainText('3,389.83 ₪');
+  await expect(annual).toContainText('הורדנו 10% הוצאות מטה ואז מע״מ 18%');
+  await expect(annual).toContainText('3,050.85 ₪');
   await expect(annual).toContainText('4,000 ₪');
   await expect(annual).not.toContainText('1,525.42');
   await expect(annual).not.toContainText('חלקי 12');

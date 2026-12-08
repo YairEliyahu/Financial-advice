@@ -15,6 +15,7 @@ import { applyAssetClawback } from '../clawback/clawback.apply.js';
 import { listAssets } from '../assets/assets.model.js';
 import { closeAsset } from '../assets/assets.rules.js';
 import { jerusalemToday } from '../dashboard/dates.js';
+import { quarterContaining } from '../../../../shared/quarter.js';
 
 export interface ClientView {
   id: string;
@@ -36,6 +37,7 @@ export interface ClientView {
   nextContactOn: string | null;
   needsReview: boolean;
   reviewReason: string | null;
+  staleQuarter: boolean;
 }
 
 export interface ClientDetail extends ClientView {
@@ -53,6 +55,7 @@ export interface ClientListQuery {
   sort?: 'name' | 'age' | 'joined';
   archived?: boolean;
   quietMonths?: 3 | 6;
+  staleQuarter?: boolean;
   page?: number;
   pageSize?: number;
   limit?: number;
@@ -122,6 +125,7 @@ function present(client: clientsModel.ClientRecord, now = new Date()): ClientVie
     nextContactOn: client.nextContactOn,
     needsReview: client.needsReview,
     reviewReason: client.reviewReason,
+    staleQuarter: client.staleQuarter,
   };
 }
 
@@ -200,10 +204,13 @@ export async function clientActivity(tenantId: string, clientId: string) {
 
 export async function listClients(tenantId: string, filter: ClientListQuery = {}): Promise<ClientListResult> {
   const window = pageWindow(filter);
+  const quarter = quarterContaining(jerusalemToday());
   const pageResult = await withTenantTransaction(tenantId, (db) =>
     clientsModel.listClients(db, {
       ...filter,
       idNumberHash: filter.q ? idNumberBlindIndex(filter.q) : null,
+      quarterStart: quarter.start,
+      quarterEnd: quarter.end,
       limit: window.limit,
       offset: window.offset,
     }),

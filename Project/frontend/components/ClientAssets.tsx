@@ -9,6 +9,7 @@ import { DateField } from './DateField';
 import { ProductRemovalPanel } from './ProductRemoval';
 import { DepositKindFields, type DepositChoice } from './DepositKindFields';
 import { HelpTip } from './HelpTip';
+import { BalanceChart } from './BalanceChart';
 import { api, ApiError } from '../lib/api';
 import { formatDate, jerusalemToday, shekelsToAgorot } from '../lib/format';
 import type { AssetBalance, ClientAsset, ClientAssetList } from '../lib/types';
@@ -70,7 +71,14 @@ export function ClientAssets({ clientId }: { clientId: string }) {
   const variants = (catalog.data?.variants ?? []) as CatalogVariant[];
   const institutions = (institutionQuery.data?.institutions ?? []) as CatalogInstitution[];
   const saveHolding = useAppMutation('saveHolding', (task: () => Promise<void>) => task(), { clientId });
+  const saveBalances = useAppMutation(
+    'saveBalances',
+    (body: { asOf: string; rows: Array<{ assetId: string; balanceAgorot: number }> }) =>
+      api(`/api/clients/${clientId}/balances`, { method: 'POST', body: JSON.stringify(body) }),
+    { clientId },
+  );
   const [adding, setAdding] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const activeProducts = products.filter((product) => product.active);
@@ -90,6 +98,9 @@ export function ClientAssets({ clientId }: { clientId: string }) {
         >
           {text.add}
         </button>
+        <button className="btn btn-secondary" type="button" aria-expanded={updating} onClick={() => setUpdating((value) => !value)}>
+          {text.updateAll}
+        </button>
       </div>
       {payload ? (
         <div className="asset-totals">
@@ -108,6 +119,37 @@ export function ClientAssets({ clientId }: { clientId: string }) {
             </strong>
           </div>
         </div>
+      ) : null}
+      {payload && payload.assets.some((asset) => asset.history.some((reading) => reading.balanceAgorot != null)) ? (
+        <BalanceChart
+          totalLabel={text.chartTotal}
+          chartTitle={text.chart}
+          changeLabel={text.quarterChange}
+          emptyLabel={text.noPriorQuarter}
+          series={payload.assets
+            .filter((asset) => asset.status !== 'closed')
+            .map((asset) => ({
+              id: asset.id,
+              label: `${asset.productName} · ${asset.institutionName}`,
+              history: asset.history.map((reading) => ({ asOf: reading.asOf, balanceAgorot: reading.balanceAgorot })),
+            }))}
+        />
+      ) : null}
+      {updating ? (
+        <BalanceUpdateForm
+          assets={(payload?.assets ?? []).filter((asset) => asset.status === 'active')}
+          pending={saveBalances.isPending}
+          onCancel={() => setUpdating(false)}
+          onSubmit={async (body) => {
+            setError(null);
+            try {
+              await saveBalances.mutateAsync(body);
+              setUpdating(false);
+            } catch (caught) {
+              setError(caught instanceof Error ? caught.message : 'עדכון היתרות נכשל');
+            }
+          }}
+        />
       ) : null}
       {holdings.isPending || catalog.isPending ? <LoadingIndicator /> : null}
       {error || holdings.error ? <p className="error">{error ?? (holdings.error instanceof Error ? holdings.error.message : '')}</p> : null}
@@ -134,6 +176,72 @@ export function ClientAssets({ clientId }: { clientId: string }) {
         save={(clientTask) => saveHolding.mutateAsync(clientTask)}
       />
     </section>
+  );
+}
+
+function BalanceUpdateForm({
+  assets,
+  pending,
+  onCancel,
+  onSubmit,
+}: {
+  assets: ClientAsset[];
+  pending: boolean;
+  onCancel: () => void;
+  onSubmit: (body: { asOf: string; rows: Array<{ assetId: string; balanceAgorot: number }> }) => Promise<void>;
+}) {
+  const [asOf, setAsOf] = useState(jerusalemToday());
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    try {
+      const rows = assets.flatMap((asset) => {
+        const raw = amounts[asset.id]?.trim() ?? '';
+        if (!raw) return [];
+        const balanceAgorot = shekelsToAgorot(raw);
+        if (balanceAgorot == null) return [];
+        return [{ assetId: asset.id, balanceAgorot }];
+      });
+      if (!asOf) throw new Error('צריך תאריך עדכון');
+      if (rows.length === 0) throw new Error(text.blankUnchanged);
+      await onSubmit({ asOf, rows });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'עדכון היתרות נכשל');
+    }
+  }
+
+  return (
+    <form className="card" onSubmit={(event) => void submit(event)} aria-label={text.updateAll}>
+      <p className="muted">{text.blankUnchanged}</p>
+      <label htmlFor="balances-asof">{text.asOf}</label>
+      <DateField id="balances-asof" max={jerusalemToday()} value={asOf} onChange={setAsOf} />
+      {assets.map((asset) => (
+        <div key={asset.id}>
+          <label htmlFor={`balance-${asset.id}`}>
+            {asset.productName} · {asset.institutionName}
+            {asset.policyNumber ? ` · ${asset.policyNumber}` : ''} ({asset.current?.balanceLabel ?? text.noAmount})
+          </label>
+          <input
+            id={`balance-${asset.id}`}
+            inputMode="decimal"
+            value={amounts[asset.id] ?? ''}
+            onChange={(event) => setAmounts((current) => ({ ...current, [asset.id]: event.target.value }))}
+          />
+        </div>
+      ))}
+      {error ? <p className="error">{error}</p> : null}
+      <div className="actions">
+        <button className="btn btn-ghost" type="button" onClick={onCancel}>
+          {text.cancel}
+        </button>
+        <button className="btn btn-primary" type="submit" disabled={pending}>
+          {text.saveAll}
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -253,6 +361,7 @@ function AssetCard({
             {asset.institutionName}
             {asset.variantName ? ` · ${asset.variantName}` : ''}
             {asset.trackName ? ` · ${asset.trackName}` : ''}
+            {asset.investmentTrackName ? ` · ${asset.investmentTrackName}` : ''}
           </p>
         </div>
         <span className={asset.status === 'active' ? 'chip ok' : asset.status === 'transferred' ? 'chip transferred' : 'chip'}>

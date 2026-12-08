@@ -19,12 +19,14 @@ const text = labels.tasks;
 
 interface TodayTask {
   id: string;
-  clientId: string;
+  clientId: string | null;
   clientName: string;
   kindName: string;
   title: string;
   dueOn: string;
   overdue: boolean;
+  portfolioQuarter?: string | null;
+  progressLabel?: string | null;
 }
 
 const DUE = {
@@ -107,10 +109,17 @@ function TaskGroup({
           <article key={task.id} className={task.overdue ? 'task-row overdue' : 'task-row'}>
             <div>
               <h3>
-                <Link href={`/clients?client=${task.clientId}`}>{task.clientName}</Link>
+                {task.portfolioQuarter ? (
+                  <Link href="/import">{task.title}</Link>
+                ) : (
+                  <Link href={`/clients?client=${task.clientId}`}>{task.clientName}</Link>
+                )}
               </h3>
               <p className="task-meta">
-                {task.kindName} · {task.title} · {formatDate(task.dueOn)}
+                {task.kindName}
+                {task.progressLabel ? ` · ${task.progressLabel}` : task.portfolioQuarter ? '' : ` · ${task.title}`}
+                {' · '}
+                {formatDate(task.dueOn)}
                 {task.overdue ? <span className="task-flag"> · {text.overdue}</span> : null}
               </p>
             </div>

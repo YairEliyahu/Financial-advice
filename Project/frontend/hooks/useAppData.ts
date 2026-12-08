@@ -16,11 +16,13 @@ import {
   fetchForecast,
   fetchHoldings,
   fetchInstitutions,
+  fetchInvestmentTracks,
   fetchManufacturers,
   fetchPortfolio,
   fetchProducts,
   fetchSources,
   fetchStatuses,
+  fetchFollowUps,
   fetchTargets,
   fetchTaskKinds,
   fetchTasks,
@@ -106,7 +108,7 @@ export function useFeedbackList(filter: { page?: number; q?: string } = {}) {
   });
 }
 
-export function useDashboard(filter: { range: string; month?: string; from?: string; to?: string }) {
+export function useDashboard(filter: { range: string; month?: string; from?: string; to?: string; track?: string }) {
   return useQuery({
     queryKey: queryKeys.dashboard(filter),
     queryFn: () => fetchDashboard(filter),
@@ -126,6 +128,13 @@ export function useBirthdays() {
   return useQuery({
     queryKey: queryKeys.birthdays(),
     queryFn: fetchBirthdays,
+  });
+}
+
+export function useFollowUps(filter: { status?: string; archived?: boolean }) {
+  return useQuery({
+    queryKey: queryKeys.followUps(filter),
+    queryFn: () => fetchFollowUps(filter),
   });
 }
 
@@ -166,6 +175,14 @@ export function useStatuses() {
 
 export function useDealKinds() {
   return useQuery({ queryKey: queryKeys.settings('dealKinds'), queryFn: fetchDealKinds, staleTime: REFERENCE_STALE_TIME });
+}
+
+export function useInvestmentTracks() {
+  return useQuery({
+    queryKey: queryKeys.settings('investmentTracks'),
+    queryFn: fetchInvestmentTracks,
+    staleTime: REFERENCE_STALE_TIME,
+  });
 }
 
 export function useTaskKinds() {

@@ -103,8 +103,6 @@ test('expected deal shows the estimate, is absorbed into the portfolio, and targ
     await expect(page.getByRole('heading', { name: 'יעדים חודשיים' })).toBeVisible();
   }).toPass();
   await page.locator('#target-one-time').fill('1000000');
-  await page.locator('#target-monthly').fill('0');
-  await page.locator('#target-commission').fill('0');
   await tap(page.getByRole('button', { name: 'שמירת יעדים' }));
   await expect(page.getByText('100%').first()).toBeVisible();
   await expectClean(page, onPhone);

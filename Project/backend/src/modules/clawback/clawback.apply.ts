@@ -93,7 +93,8 @@ async function gatheringDeals(db: Db, asset: { id: string; clientId: string; pro
        AND d.product_id = $3
        AND d.manufacturer_id = $4
        AND d.deal_status = 'ABSORBED'
-       AND COALESCE(dk.counts_as_raise, false)`,
+       AND COALESCE(dk.counts_as_raise, false)
+       AND COALESCE(dk.clawback_applies, true)`,
     [asset.id, asset.clientId, asset.productId, asset.institutionId],
   );
   return rows.filter((row) => gatheringCounts(row.kind_name));

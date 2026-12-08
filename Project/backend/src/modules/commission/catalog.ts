@@ -16,7 +16,7 @@ export type ProductType = (typeof PRODUCT_TYPES)[number];
 export const MANUFACTURER_TYPES = ['INVESTMENT_HOUSE', 'INSURANCE'] as const;
 export type ManufacturerType = (typeof MANUFACTURER_TYPES)[number];
 
-export const CALCULATION_BASES = ['AUM', 'ANNUAL_DEPOSITS', 'PREMIUM'] as const;
+export const CALCULATION_BASES = ['AUM', 'ANNUAL_DEPOSITS', 'PREMIUM', 'DEPOSIT'] as const;
 export type CalculationBase = (typeof CALCULATION_BASES)[number];
 
 export const PAYMENT_FREQUENCIES = ['ONE_TIME', 'ANNUAL', 'MONTHLY'] as const;
@@ -27,7 +27,7 @@ export type ManufacturerKey = (typeof MANUFACTURER_KEYS)[number];
 
 export const PRODUCT_LABELS: Record<ProductType, string> = {
   STUDY_FUND: 'גמל השתלמות',
-  INVESTMENT_PROVIDENT_ONGOING: 'גמל להשקעה שוטף',
+  INVESTMENT_PROVIDENT_ONGOING: 'גמל להשקעה הוראת קבע',
   SAVINGS: 'חיסכון',
   SAVINGS_ONGOING: 'חיסכון שוטף',
   RISK: 'סיכונים',
@@ -35,7 +35,7 @@ export const PRODUCT_LABELS: Record<ProductType, string> = {
   PENSION_ONGOING: 'פנסיה שוטף',
   PORTFOLIO_MANAGEMENT: 'ניהול תיקים',
   HEDGE_TRUST: 'תיק גידור בנאמנות',
-  STRUCTURED: 'מוצרים מובנים',
+  STRUCTURED: 'מוצר מובנה',
 };
 
 export const MANUFACTURER_TYPE_LABELS: Record<ManufacturerType, string> = {
@@ -47,6 +47,7 @@ export const CALCULATION_BASE_LABELS: Record<CalculationBase, string> = {
   AUM: 'שווי תיק',
   ANNUAL_DEPOSITS: 'הפקדות שנתיות',
   PREMIUM: 'פרמיה',
+  DEPOSIT: '% מהפקדה',
 };
 
 export function isProductType(value: string): value is ProductType {

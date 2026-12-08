@@ -7,6 +7,7 @@ import { parsePagination } from '../pagination.js';
 import * as clientsService from './clients.service.js';
 import { MAX_IMPORT_BYTES } from './bookImport.js';
 import * as bookImportService from './bookImport.service.js';
+import * as balanceService from '../balances/balances.service.js';
 import { previewFormProduct } from './clientFormProducts.js';
 import { withTenantTransaction } from '../../db/transaction.js';
 
@@ -20,6 +21,7 @@ const formProductSchema = z.object({
   institutionId: z.string().uuid(),
   productId: z.string().uuid(),
   policyNumber: z.string().trim().max(80).nullable().optional(),
+  investmentTrackId: z.string().uuid().nullable().optional(),
   balanceAgorot: agorotField.nullable().optional(),
   monthlyDepositAgorot: agorotField.nullable().optional(),
   oneTimeDepositAgorot: agorotField.nullable().optional(),
@@ -81,6 +83,7 @@ const listQuerySchema = z.object({
   sort: z.enum(['name', 'age', 'joined']).optional(),
   archived: z.enum(['true', 'false']).optional(),
   quietMonths: z.enum(['3', '6']).optional(),
+  staleQuarter: z.enum(['true', 'false']).optional(),
 });
 
 const upload = multer({
@@ -122,6 +125,7 @@ function listFilter(query: z.infer<typeof listQuerySchema>): clientsService.Clie
   if (query.sort) filter.sort = query.sort;
   if (query.archived === 'true') filter.archived = true;
   if (query.quietMonths === '3' || query.quietMonths === '6') filter.quietMonths = Number(query.quietMonths) as 3 | 6;
+  if (query.staleQuarter === 'true') filter.staleQuarter = true;
   return filter;
 }
 
@@ -151,6 +155,7 @@ clientsRouter.get(
       sort: queryValue(req.query.sort),
       archived: queryValue(req.query.archived),
       quietMonths: queryValue(req.query.quietMonths),
+      staleQuarter: queryValue(req.query.staleQuarter),
     });
     if (!parsed.success) {
       res.status(400).json({ error: 'הסינון לא תקין' });
@@ -189,6 +194,11 @@ clientsRouter.post(
     if (!file.originalname.toLowerCase().endsWith('.xlsx')) {
       throw new DomainError('IMPORT_FILE_TYPE');
     }
+    if (await balanceService.isBalanceWorkbook(file.buffer)) {
+      const preview = await balanceService.previewBalanceWorkbook(tenantId, file.buffer);
+      res.json({ preview });
+      return;
+    }
     const preview = await bookImportService.previewWorkbook(tenantId, file.buffer);
     res.json({ preview });
   }),
@@ -207,6 +217,11 @@ clientsRouter.post(
     }
     if (!file.originalname.toLowerCase().endsWith('.xlsx')) {
       throw new DomainError('IMPORT_FILE_TYPE');
+    }
+    if (await balanceService.isBalanceWorkbook(file.buffer)) {
+      const summary = await balanceService.commitBalanceWorkbook(tenantId, file.buffer);
+      res.status(201).json({ summary });
+      return;
     }
     const summary = await bookImportService.commitWorkbook(tenantId, file.buffer);
     res.status(201).json({ summary });
@@ -247,6 +262,7 @@ clientsRouter.get(
       sort: queryValue(req.query.sort),
       archived: queryValue(req.query.archived),
       quietMonths: queryValue(req.query.quietMonths),
+      staleQuarter: queryValue(req.query.staleQuarter),
     });
     const pagination = parsePagination(req.query);
     if (!parsed.success) {
@@ -305,6 +321,18 @@ clientsRouter.post(
     }
     const preview = await withTenantTransaction(tenantId, (db) => previewFormProduct(db, parsed.data));
     res.json({ preview });
+  }),
+);
+
+clientsRouter.get(
+  '/balance-export',
+  asyncHandler(async (req, res) => {
+    const tenantId = requireUser(req, res);
+    if (!tenantId) return;
+    const file = await balanceService.exportCurrentBalances(tenantId);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', "attachment; filename*=UTF-8''%D7%99%D7%AA%D7%A8%D7%95%D7%AA.xlsx");
+    res.send(file);
   }),
 );
 

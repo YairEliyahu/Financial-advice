@@ -7,11 +7,12 @@ import { HelpTip } from '../../components/HelpTip';
 import { FeedbackNotes } from '../../components/FeedbackNotes';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { Shell } from '../../components/Shell';
-import { useDealKinds, useInstitutions, useProducts, useSources, useStatuses, useTaskKinds, useVersion, useVersions } from '../../hooks/useAppData';
+import { useDealKinds, useInstitutions, useInvestmentTracks, useProducts, useSources, useStatuses, useTaskKinds, useVersion, useVersions } from '../../hooks/useAppData';
 import { useAppMutation } from '../../hooks/useAppMutation';
 import { api, ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { percentPoints, percentPointsToDecimal, rateInputToStored, showRate } from '../../lib/humanRates';
+import { fromCanonicalAnnualGross, toCanonicalAnnualGross, type RateBasis, type RatePeriod } from '../../../shared/rateBasis';
 
 interface Product {
   id: string;
@@ -73,7 +74,7 @@ interface RateRow {
   rateType: 'per_million' | 'percent' | 'fixed' | 'none';
   rateValue: string | null;
   capShekels: string | null;
-  calculationBase: 'aum' | 'annual_deposits' | 'premium' | null;
+  calculationBase: 'aum' | 'annual_deposits' | 'premium' | 'deposit' | null;
   paymentFrequency: 'one_time' | 'annual' | 'monthly';
   requiresManualAmount: boolean;
   pendingConfirmation: boolean;
@@ -124,6 +125,7 @@ function SettingsBody() {
   const sourcesQuery = useSources();
   const statusesQuery = useStatuses();
   const dealKindsQuery = useDealKinds();
+  const tracksQuery = useInvestmentTracks();
   const taskKindsQuery = useTaskKinds();
   const versionsQuery = useVersions();
   const products = (productsQuery.data?.products ?? []) as unknown as Product[];
@@ -133,6 +135,7 @@ function SettingsBody() {
   const sources = (sourcesQuery.data?.sources ?? []) as Named[];
   const statuses = (statusesQuery.data?.statuses ?? []) as Named[];
   const dealKinds = (dealKindsQuery.data?.dealKinds ?? []) as Named[];
+  const tracks = tracksQuery.data?.tracks ?? [];
   const taskKinds = (taskKindsQuery.data?.taskKinds ?? []) as TaskKind[];
   const versions = (versionsQuery.data?.versions ?? []) as VersionSummary[];
   const openVersionId = versions.find((version) => version.validTo == null)?.id ?? versions[0]?.id ?? null;
@@ -316,6 +319,7 @@ function SettingsBody() {
         <CatalogList title={labels.sources} rows={sources} onAdd={(name) => addNamed('/api/settings/sources', name)} />
         <CatalogList title={labels.statuses} rows={statuses} onAdd={(name) => addNamed('/api/settings/statuses', name)} />
         <CatalogList title={labels.dealKinds} rows={dealKinds.map((item) => ({ ...item, detail: item.countsAsRaise ? 'נחשב לגיוס' : 'לא נחשב לגיוס' }))} onAdd={(name) => addNamed('/api/settings/deal-kinds', name)} />
+        <CatalogList title={labels.investmentTrack} rows={tracks.map((item) => ({ id: item.id, nameHe: item.nameHe }))} onAdd={(name) => addNamed('/api/settings/investment-tracks', name)} />
         <TaskKindEditor kinds={taskKinds} />
       </article>
       ) : null}
@@ -345,6 +349,8 @@ function SettingsBody() {
                   <td data-label={labels.rates}>
                     <RateEditor
                       rate={rate}
+                      vatRate={detail.version.vatRate}
+                      hqRate={detail.version.hqOverheadRate}
                       onSave={async (next) => {
                         await saveSettings.mutateAsync({
                           path: '/api/settings/rates',
@@ -366,6 +372,8 @@ function SettingsBody() {
         </div>
         {detail ? (
           <AddRate
+            vatRate={detail.version.vatRate}
+            hqRate={detail.version.hqOverheadRate}
             products={products}
             variants={variants}
             institutions={institutions}
@@ -712,22 +720,35 @@ function ClawbackTierEditor({
 
 function RateEditor({
   rate,
+  vatRate,
+  hqRate,
   onSave,
   onDelete,
 }: {
   rate: RateRow;
+  vatRate: string;
+  hqRate: string;
   onSave: (body: object) => Promise<void>;
   onDelete: () => Promise<void>;
 }) {
+  const trailing = rate.kind === 'trailing';
+  const [period, setPeriod] = useState<RatePeriod>('monthly');
+  const [basis, setBasis] = useState<RateBasis>('net');
   const [rateType, setRateType] = useState(rate.rateType);
-  const [value, setValue] = useState(rate.rateType === 'percent' ? percentPoints(rate.rateValue) : (rate.rateValue ?? ''));
+  const [value, setValue] = useState(
+    trailing && rate.rateType === 'percent' && rate.rateValue
+      ? fromCanonicalAnnualGross({ canonical: rate.rateValue, period: 'monthly', basis: 'net', vatRate, hqRate })
+      : rate.rateType === 'percent'
+        ? percentPoints(rate.rateValue)
+        : (rate.rateValue ?? ''),
+  );
   const [cap, setCap] = useState(rate.capShekels ?? '');
   const [base, setBase] = useState(rate.calculationBase ?? '');
   const [frequency, setFrequency] = useState(rate.paymentFrequency);
   const [error, setError] = useState<string | null>(null);
   return (
     <form
-      className="actions"
+      className="actions rate-entry"
       onSubmit={(event) => {
         event.preventDefault();
         try {
@@ -739,7 +760,10 @@ function RateEditor({
             institutionId: rate.institutionId,
             kind: rate.kind,
             rateType,
-            rateValue: rateInputToStored(rateType, value),
+            rateValue:
+              trailing && rateType === 'percent'
+                ? toCanonicalAnnualGross({ percentPoints: value, period, basis, vatRate, hqRate })
+                : rateInputToStored(rateType, value),
             capShekels: cap.trim() === '' ? null : cap.replace(/,/g, ''),
             calculationBase: base || null,
             paymentFrequency: frequency,
@@ -750,7 +774,24 @@ function RateEditor({
         }
       }}
     >
-      <span>{showRate(rate.rateType, rate.rateValue)}</span>
+      <span>
+        {trailing && rate.rateType === 'percent' && rate.rateValue
+          ? `${fromCanonicalAnnualGross({ canonical: rate.rateValue, period, basis, vatRate, hqRate })}%`
+          : showRate(rate.rateType, rate.rateValue)}
+      </span>
+      {trailing && rateType === 'percent' ? (
+        <>
+          <select aria-label={labels.ratePeriod} value={period} onChange={(event) => setPeriod(event.target.value as RatePeriod)}>
+            <option value="monthly">{labels.periodMonthly}</option>
+            <option value="annual">{labels.periodAnnual}</option>
+          </select>
+          <select aria-label={labels.rateBasis} value={basis} onChange={(event) => setBasis(event.target.value as RateBasis)}>
+            <option value="net">{labels.basisNet}</option>
+            <option value="gross">{labels.basisGross}</option>
+          </select>
+          <HelpTip text={labels.trailingEntryHelp} />
+        </>
+      ) : null}
       <select aria-label="סוג תעריף" value={rateType} onChange={(event) => setRateType(event.target.value as RateRow['rateType'])}>
         <option value="per_million">₪ למיליון</option>
         <option value="percent">אחוז</option>
@@ -764,6 +805,7 @@ function RateEditor({
         <option value="">ללא בסיס</option>
         <option value="aum">יתרה</option>
         <option value="annual_deposits">הפקדות שנתיות</option>
+        <option value="deposit">{labels.depositPercent}</option>
         <option value="premium">פרמיה</option>
       </select>
       <select aria-label="תדירות" value={frequency} onChange={(event) => setFrequency(event.target.value as RateRow['paymentFrequency'])}>
@@ -780,12 +822,16 @@ function RateEditor({
 }
 
 function AddRate({
+  vatRate,
+  hqRate,
   products,
   variants,
   institutions,
   types,
   onSave,
 }: {
+  vatRate: string;
+  hqRate: string;
   products: Product[];
   variants: Variant[];
   institutions: Institution[];
@@ -814,7 +860,10 @@ function AddRate({
             institutionId: institutionId || null,
             kind,
             rateType,
-            rateValue: rateInputToStored(rateType, value),
+            rateValue:
+              kind === 'trailing' && rateType === 'percent'
+                ? toCanonicalAnnualGross({ percentPoints: value, period: 'monthly', basis: 'net', vatRate, hqRate })
+                : rateInputToStored(rateType, value),
             paymentFrequency: kind === 'trailing' ? 'monthly' : 'one_time',
             calculationBase: kind === 'ongoing_deposits' ? 'annual_deposits' : 'aum',
           }).catch((caught: Error) => setError(caught.message));

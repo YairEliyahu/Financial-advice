@@ -26,6 +26,8 @@ const messages: Record<string, { status: number; error: string }> = {
   IMPORT_EMPTY: { status: 400, error: 'הקובץ לא מכיל גיליון' },
   IMPORT_NO_NAME_COLUMN: { status: 400, error: 'בקובץ חסרה עמודה בשם «שם לקוח»' },
   IMPORT_FILE_TYPE: { status: 400, error: 'אפשר לייבא רק קובץ אקסל מסוג xlsx' },
+  BALANCE_IMPORT_SHEET: { status: 400, error: 'הקובץ אינו גיליון יתרות' },
+  BALANCE_IMPORT_BLOCKED: { status: 400, error: 'יש שגיאות בקובץ. תקנו אותן לפני האישור.' },
   IMPORT_TOO_LARGE: { status: 413, error: 'אפשר לייבא עד 5,000 שורות' },
   IMPORT_SHEET: { status: 400, error: 'בקובץ חסר גיליון לקוחות או גיליון מוצרים' },
   IMPORT_HEADERS: { status: 400, error: 'בגיליון חסרות עמודות חובה' },
@@ -54,6 +56,11 @@ const messages: Record<string, { status: number; error: string }> = {
   EXPECTED_LOCKED: { status: 409, error: 'העסקה נקלטה ואי אפשר לערוך אותה' },
   EXPECTED_CANCELLED: { status: 409, error: 'העסקה הצפויה בוטלה' },
   BAD_MONTH: { status: 400, error: 'חודש לא תקין' },
+  BAD_TARGET_GROUP: { status: 400, error: 'פרטי קבוצת היעד לא תקינים' },
+  TARGET_GROUP_NOT_FOUND: { status: 404, error: 'קבוצת היעד לא נמצאה' },
+  FOLLOW_UP_NOT_FOUND: { status: 404, error: 'הפולואפ לא נמצא' },
+  FOLLOW_UP_CLIENT: { status: 400, error: 'הלקוח לא תואם לפולואפ' },
+  FOLLOW_UP_ALREADY_LINKED: { status: 409, error: 'הפולואפ כבר מקושר לעסקה' },
 };
 
 export function domainErrorText(error: unknown): string {

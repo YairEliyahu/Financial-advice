@@ -27,8 +27,8 @@ async function main(): Promise<void> {
     await db.query(
       `UPDATE clients SET last_contact_on = CURRENT_DATE - interval '7 months' WHERE full_name = 'לקוח בדיקה 2'`,
     );
-    const product = await db.query<{ id: string }>(`SELECT id FROM products WHERE name_he = 'חיסכון' LIMIT 1`);
-    const clal = await db.query<{ id: string }>(`SELECT id FROM manufacturers WHERE name_he = 'כלל' LIMIT 1`);
+    const product = await db.query<{ id: string }>(`SELECT id FROM products WHERE name_he = 'חיסכון' AND tenant_id = $1 LIMIT 1`, [seed.tenantId]);
+    const clal = await db.query<{ id: string }>(`SELECT id FROM manufacturers WHERE name_he = 'כלל' AND tenant_id = $1 LIMIT 1`, [seed.tenantId]);
     const second = await db.query<{ id: string }>(`SELECT id FROM clients WHERE full_name = 'לקוח בדיקה 2' LIMIT 1`);
     if (!product.rows[0] || !clal.rows[0] || !second.rows[0]) throw new Error('E2E_CATALOG');
     await db.query(

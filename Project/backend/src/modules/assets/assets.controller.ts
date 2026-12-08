@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../../app/asyncHandler.js';
 import * as assetsService from './assets.service.js';
+import * as balanceService from '../balances/balances.service.js';
 import {
   assetInputError,
   balanceSchema,
@@ -84,11 +85,34 @@ clientAssetsRouter.post(
       institutionId: parsed.data.institutionId,
       variantId: parsed.data.variantId ?? null,
       trackName: parsed.data.trackName ?? null,
+      investmentTrackId: parsed.data.investmentTrackId ?? null,
       managedByMe: parsed.data.managedByMe ?? true,
       openedOn: parsed.data.openedOn,
       opening: openingFrom(parsed.data),
     });
     res.status(201).json({ asset });
+  }),
+);
+
+clientAssetsRouter.post(
+  '/:id/balances',
+  asyncHandler(async (req, res) => {
+    const tenantId = requireUser(req, res);
+    if (!tenantId) return;
+    const id = z.string().uuid().safeParse(req.params.id);
+    const parsed = z
+      .object({
+        asOf: isoDate,
+        rows: z.array(z.object({ assetId: z.string().uuid(), balanceAgorot: z.number().int().nonnegative() })).min(1).max(200),
+      })
+      .safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: 'פרטי היתרות לא תקינים' });
+      return;
+    }
+    const progress = await balanceService.updateClientBalances(tenantId, id.data, parsed.data);
+    const payload = await assetsService.listClientAssets(tenantId, id.data);
+    res.json({ ...payload, progressLabel: progress.label });
   }),
 );
 
@@ -221,6 +245,7 @@ assetsRouter.patch(
       ...(data.institutionId !== undefined ? { institutionId: data.institutionId } : {}),
       ...(data.variantId !== undefined ? { variantId: data.variantId } : {}),
       ...(data.trackName !== undefined ? { trackName: data.trackName } : {}),
+      ...(data.investmentTrackId !== undefined ? { investmentTrackId: data.investmentTrackId } : {}),
       ...(data.managedByMe !== undefined ? { managedByMe: data.managedByMe } : {}),
       ...(data.openedOn !== undefined ? { openedOn: data.openedOn } : {}),
       ...(data.status !== undefined ? { status: data.status } : {}),

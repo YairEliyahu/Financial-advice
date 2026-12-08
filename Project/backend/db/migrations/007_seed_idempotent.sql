@@ -14,8 +14,20 @@ CREATE UNIQUE INDEX IF NOT EXISTS partner_split_rules_version_product_idx
 
 DO $$
 BEGIN
+  -- 017 replaced this one-row key with clawback_rules_tier_idx. Re-adding it
+  -- rejects a version that already has more than one tier.
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint WHERE conname = 'clawback_rules_agreement_version_id_key'
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM pg_indexes
+    WHERE schemaname = 'public' AND indexname = 'clawback_rules_tier_idx'
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'clawback_rules'
+      AND column_name = 'from_month'
   ) THEN
     ALTER TABLE clawback_rules ADD CONSTRAINT clawback_rules_agreement_version_id_key UNIQUE (agreement_version_id);
   END IF;

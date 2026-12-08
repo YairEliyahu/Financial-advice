@@ -95,6 +95,7 @@ async function main(): Promise<void> {
       );
     }
     await db.query(`SELECT seed_settings_for_current_tenant()`);
+    await db.query(`SELECT seed_target_groups_for_current_tenant()`);
     await db.query(`SELECT seed_client_review_patterns_for_current_tenant()`);
     await db.query(`SELECT seed_task_kinds_for_current_tenant()`);
 
@@ -110,7 +111,8 @@ async function main(): Promise<void> {
     }
 
     const phoenix = await db.query<{ id: string }>(
-      `SELECT id FROM manufacturers WHERE name_he = 'הפניקס' LIMIT 1`,
+      `SELECT id FROM manufacturers WHERE name_he = 'הפניקס' AND tenant_id = $1 LIMIT 1`,
+      [TENANT_ID],
     );
     await db.query(
       `INSERT INTO deals (
@@ -143,9 +145,9 @@ async function main(): Promise<void> {
        ) VALUES ($1, 'רותי חיפוש', 'רותי חיפוש', 'ACTIVE', $2, $3, $4, $5)`,
       [TENANT_ID, encrypted.iv, encrypted.ciphertext, encrypted.authTag, hash],
     );
-    const product = await db.query<{ id: string }>(`SELECT id FROM products WHERE name_he = 'חיסכון' LIMIT 1`);
-    const phoenixRow = await db.query<{ id: string }>(`SELECT id FROM manufacturers WHERE name_he = 'הפניקס' LIMIT 1`);
-    const clal = await db.query<{ id: string }>(`SELECT id FROM manufacturers WHERE name_he = 'כלל' LIMIT 1`);
+    const product = await db.query<{ id: string }>(`SELECT id FROM products WHERE name_he = 'חיסכון' AND tenant_id = $1 LIMIT 1`, [TENANT_ID]);
+    const phoenixRow = await db.query<{ id: string }>(`SELECT id FROM manufacturers WHERE name_he = 'הפניקס' AND tenant_id = $1 LIMIT 1`, [TENANT_ID]);
+    const clal = await db.query<{ id: string }>(`SELECT id FROM manufacturers WHERE name_he = 'כלל' AND tenant_id = $1 LIMIT 1`, [TENANT_ID]);
     const ruth = await db.query<{ id: string }>(`SELECT id FROM clients WHERE full_name = 'רותי חיפוש' LIMIT 1`);
     const first = await db.query<{ id: string }>(`SELECT id FROM clients WHERE full_name = 'לקוח בדיקה 1' LIMIT 1`);
     const second = await db.query<{ id: string }>(`SELECT id FROM clients WHERE full_name = 'לקוח בדיקה 2' LIMIT 1`);

@@ -74,6 +74,21 @@ tasksRouter.get(
   }),
 );
 
+tasksRouter.patch(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const id = idSchema.safeParse(req.params.id);
+    const parsed = z.object({ done: z.literal(true) }).safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: 'עדכון המשימה לא תקין' });
+      return;
+    }
+    res.json(await tasksService.completePortfolioTask(tenantId, id.data));
+  }),
+);
+
 export const clientTasksRouter = Router();
 
 clientTasksRouter.get(

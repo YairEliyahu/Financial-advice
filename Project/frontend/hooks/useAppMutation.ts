@@ -22,12 +22,17 @@ export function useAppMutation<TVariables, TData = unknown>(
 export function useCompleteTask() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { clientId: string; taskId: string }) =>
+    mutationFn: (input: { clientId: string | null; taskId: string }) =>
       import('../lib/api').then(({ api }) =>
-        api(`/api/clients/${input.clientId}/tasks/${input.taskId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ done: true }),
-        }),
+        input.clientId
+          ? api(`/api/clients/${input.clientId}/tasks/${input.taskId}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ done: true }),
+            })
+          : api(`/api/tasks/${input.taskId}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ done: true }),
+            }),
       ),
     onMutate: async (input) => {
       await queryClient.cancelQueries({ queryKey: ['tasks'] });
@@ -49,7 +54,7 @@ export function useCompleteTask() {
       for (const [key, data] of context?.snapshots ?? []) queryClient.setQueryData(key, data);
     },
     onSettled: async (_data, _error, input) => {
-      await invalidateMutation(queryClient, 'completeTask', { clientId: input.clientId });
+      await invalidateMutation(queryClient, 'completeTask', input.clientId ? { clientId: input.clientId } : undefined);
     },
   });
 }

@@ -30,6 +30,7 @@ export interface ClientRecord {
   isArchived: boolean;
   dealCount: number;
   importLineCount: number;
+  staleQuarter: boolean;
 }
 
 interface ClientRow {
@@ -60,6 +61,7 @@ interface ClientRow {
   is_archived: boolean;
   deal_count?: number | string | null;
   import_line_count?: number | string | null;
+  stale_quarter?: boolean;
 }
 
 const CLIENT_SELECT = `
@@ -111,6 +113,7 @@ function mapClient(row: ClientRow): ClientRecord {
     isArchived: row.is_archived === true || row.archived_at != null,
     dealCount: countValue(row.deal_count),
     importLineCount: countValue(row.import_line_count),
+    staleQuarter: row.stale_quarter === true,
   };
 }
 
@@ -125,6 +128,9 @@ export interface ClientListFilter {
   sort?: 'name' | 'age' | 'joined';
   archived?: boolean;
   quietMonths?: 3 | 6;
+  staleQuarter?: boolean;
+  quarterStart?: string;
+  quarterEnd?: string;
   page?: number;
   pageSize?: number;
   limit?: number;
@@ -144,13 +150,36 @@ export interface ClientListPage {
   manufacturers: ManufacturerClientCount[];
 }
 
-function listWhere(filter: ClientListFilter, includeManufacturer: boolean): { where: string[]; params: unknown[] } {
+function staleQuarterSql(startRef: string, endRef: string): string {
+  return `EXISTS (
+      SELECT 1 FROM client_assets qa
+      WHERE qa.client_id = c.id
+        AND qa.status = 'active'
+        AND qa.tenant_id = c.tenant_id
+        AND NOT EXISTS (
+          SELECT 1 FROM client_asset_balances qb
+          WHERE qb.asset_id = qa.id
+            AND qb.as_of >= ${startRef}::date
+            AND qb.as_of <= ${endRef}::date
+        )
+    )`;
+}
+
+function listWhere(filter: ClientListFilter, includeManufacturer: boolean): { where: string[]; params: unknown[]; staleSql: string } {
   const params: unknown[] = [];
   const where = [
     `c.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`,
     'c.merged_into_client_id IS NULL',
     filter.archived ? 'c.archived_at IS NOT NULL' : 'c.archived_at IS NULL',
   ];
+  let staleSql = 'false';
+  if (filter.staleQuarter && filter.quarterStart && filter.quarterEnd) {
+    params.push(filter.quarterStart, filter.quarterEnd);
+    const start = `$${params.length - 1}`;
+    const end = `$${params.length}`;
+    staleSql = staleQuarterSql(start, end);
+    where.push(staleSql);
+  }
   if (filter.q) {
     const pattern = `%${filter.q.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
     params.push(pattern);
@@ -204,14 +233,20 @@ function listWhere(filter: ClientListFilter, includeManufacturer: boolean): { wh
        )`,
     );
   }
-  return { where, params };
+  return { where, params, staleSql };
 }
 
 export async function listClients(db: Db, filter: ClientListFilter = {}): Promise<ClientListPage> {
   const filtered = listWhere(filter, true);
   const counted = listWhere(filter, false);
   const sort = filter.sort ?? 'name';
-  const listParams = [...filtered.params, sort];
+  const listParams = [...filtered.params];
+  let staleSql = filtered.staleSql;
+  if (filter.quarterStart && filter.quarterEnd && !filter.staleQuarter) {
+    listParams.push(filter.quarterStart, filter.quarterEnd);
+    staleSql = staleQuarterSql(`$${listParams.length - 1}`, `$${listParams.length}`);
+  }
+  listParams.push(sort);
   const sortParam = `$${listParams.length}`;
   let limitSql = '';
   const limit = filter.limit ?? (filter.page != null && filter.pageSize != null ? filter.pageSize : undefined);
@@ -222,7 +257,8 @@ export async function listClients(db: Db, filter: ClientListFilter = {}): Promis
   }
   const rows = await queryRows<ClientRow>(
     db,
-    `SELECT ${CLIENT_SELECT}
+    `SELECT ${CLIENT_SELECT},
+            ${staleSql} AS stale_quarter
      ${CLIENT_FROM}
      WHERE ${filtered.where.join(' AND ')}
      ORDER BY

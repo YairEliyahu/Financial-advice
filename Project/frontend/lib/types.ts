@@ -24,6 +24,7 @@ export interface Client {
   nextContactOn: string | null;
   needsReview: boolean;
   reviewReason: string | null;
+  staleQuarter?: boolean;
 }
 
 export interface ClientDetail extends Client {
@@ -54,6 +55,8 @@ export interface ClientAsset {
   institutionId: string;
   institutionName: string;
   trackName: string | null;
+  investmentTrackId: string | null;
+  investmentTrackName: string | null;
   policyNumber: string | null;
   hasDeal: boolean;
   managedByMe: boolean;
@@ -269,6 +272,24 @@ export interface DashboardBoard {
     defined: boolean;
     explanation: string;
     note: string;
+    groups: Array<{
+      id: string;
+      name: string;
+      measure: 'raise' | 'standing_order';
+      actual: number;
+      target: number;
+      remaining: number | null;
+      percent: number;
+      defined: boolean;
+    }>;
+  };
+  salesFollowUps: {
+    href: string;
+    count: number;
+    openCount: number;
+    lostCount: number;
+    potential: number;
+    explanation: string;
   };
   revenue: {
     href: string;
@@ -305,7 +326,9 @@ export interface DashboardBoard {
     gathering: Array<{ month: string; raises: number; redemptions: number }>;
     byProduct: BoardSlice[];
     byInstitution: BoardSlice[];
+    byTrack: BoardSlice[];
   };
+  tracks: Array<{ id: string; name: string }>;
 }
 
 export interface DashboardCard {

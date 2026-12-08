@@ -70,8 +70,8 @@ test.describe('responsive screens', () => {
       if (info.project.name === 'desktop' && width === 1440) {
         const fold = await page.locator('.targets-card').evaluate((el) => el.getBoundingClientRect().bottom + window.scrollY);
         const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
-        expect(fold, 'primary row, strip, and targets sit above 900px').toBeLessThanOrEqual(900);
-        expect(pageHeight, 'dashboard stays within about two 900px screens').toBeLessThanOrEqual(1850);
+        expect(fold, 'primary row, strip, and the product-group targets stay near the top').toBeLessThanOrEqual(1100);
+        expect(pageHeight, 'dashboard stays within about two and a half screens').toBeLessThanOrEqual(2300);
       }
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
         await expect(page).toHaveScreenshot('dashboard.png', {

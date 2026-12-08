@@ -47,6 +47,8 @@ export interface AssetView {
   institutionId: string;
   institutionName: string;
   trackName: string | null;
+  investmentTrackId: string | null;
+  investmentTrackName: string | null;
   policyNumber: string | null;
   hasDeal: boolean;
   managedByMe: boolean;
@@ -76,6 +78,7 @@ export interface CreateAssetInput {
   institutionId: string;
   variantId: string | null;
   trackName: string | null;
+  investmentTrackId?: string | null;
   policyNumber?: string | null;
   managedByMe: boolean;
   openedOn: string;
@@ -87,6 +90,7 @@ export interface UpdateAssetInput {
   institutionId?: string;
   variantId?: string | null;
   trackName?: string | null;
+  investmentTrackId?: string | null;
   managedByMe?: boolean;
   openedOn?: string;
   status?: 'active' | 'transferred';
@@ -155,6 +159,8 @@ function presentAsset(row: assetsModel.AssetRow, readings: assetsModel.StoredRea
     institutionId: row.institutionId,
     institutionName: row.institutionName,
     trackName: row.trackName,
+    investmentTrackId: row.investmentTrackId,
+    investmentTrackName: row.investmentTrackName,
     policyNumber: row.policyNumber,
     hasDeal: row.hasDeal,
     managedByMe: row.managedByMe,
@@ -175,6 +181,7 @@ function draftFromRow(row: assetsModel.AssetRow): AssetDraft {
     variantId: row.variantId,
     institutionId: row.institutionId,
     trackName: row.trackName,
+    investmentTrackId: row.investmentTrackId,
     managedByMe: row.managedByMe,
     status: row.status,
     openedOn: row.openedOn,
@@ -277,6 +284,7 @@ export async function createClientAssetOn(
       variant,
       variantId: input.variantId,
       trackName: input.trackName,
+      investmentTrackId: input.investmentTrackId ?? null,
       managedByMe: input.managedByMe,
       openedOn: input.openedOn,
       today: jerusalemToday(),
@@ -324,6 +332,7 @@ export async function updateClientAssetOn(db: Db, assetId: string, input: Update
       draftFromRow(row),
       {
         ...(input.trackName !== undefined ? { trackName: input.trackName } : {}),
+        ...(input.investmentTrackId !== undefined ? { investmentTrackId: input.investmentTrackId } : {}),
         ...(input.managedByMe !== undefined ? { managedByMe: input.managedByMe } : {}),
         ...(input.openedOn !== undefined ? { openedOn: input.openedOn } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
@@ -415,7 +424,13 @@ export async function closeClientAsset(tenantId: string, assetId: string, closed
   });
 }
 
-export async function replaceBalanceOn(db: Db, tenantId: string, assetId: string, input: BalanceInput): Promise<void> {
+export async function replaceBalanceOn(
+  db: Db,
+  tenantId: string,
+  assetId: string,
+  input: BalanceInput,
+  source: 'reading' | 'import' | 'cancel' | 'correction' | 'quarterly' | 'manual' = 'reading',
+): Promise<void> {
   const row = await assetsModel.findAsset(db, assetId);
   if (!row) {
     throw new DomainError('ASSET_NOT_FOUND');
@@ -432,7 +447,7 @@ export async function replaceBalanceOn(db: Db, tenantId: string, assetId: string
   const kept = existing.filter((reading) => reading.asOf !== input.asOf);
   const appended = appendReading(kept, input, { amountOptional: row.productName.trim() === 'סיכונים' });
   await db.query(`DELETE FROM client_asset_balances WHERE asset_id = $1 AND as_of = $2::date`, [assetId, input.asOf]);
-  await assetsModel.insertReading(db, tenantId, assetId, appended.added);
+  await assetsModel.insertReading(db, tenantId, assetId, appended.added, source);
 }
 
 export async function addAssetBalance(tenantId: string, assetId: string, input: BalanceInput): Promise<AssetView> {
