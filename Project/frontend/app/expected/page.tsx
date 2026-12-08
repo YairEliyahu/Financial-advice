@@ -39,7 +39,7 @@ interface Estimate {
   ongoingLabel: string | null;
   commissionLabel: string;
   scopeExplanation: string;
-  ongoingExplanation: string;
+  ongoingExplanation: string | null;
   commissionExplanation: string;
 }
 
@@ -63,7 +63,7 @@ interface ExpectedDeal {
   scopeLabel: string | null;
   scopeExplanation: string;
   ongoingLabel: string | null;
-  ongoingExplanation: string;
+  ongoingExplanation: string | null;
   warning: string | null;
 }
 
@@ -217,7 +217,7 @@ function ExpectedBody() {
                     <span className="meta">
                       {' '}
                       {text.ongoing} {deal.ongoingLabel}
-                      <HelpTip text={deal.ongoingExplanation} />
+                      {deal.ongoingExplanation ? <HelpTip text={deal.ongoingExplanation} /> : null}
                     </span>
                   ) : null}
                   {deal.warning ? <span className="error">{deal.warning}</span> : null}
@@ -423,7 +423,7 @@ function AddExpected({
             </p>
             <p>
               {text.ongoing} {estimate.ongoingLabel ?? '—'}
-              <HelpTip text={estimate.ongoingExplanation} />
+              {estimate.ongoingExplanation ? <HelpTip text={estimate.ongoingExplanation} /> : null}
             </p>
             <p>
               <strong>

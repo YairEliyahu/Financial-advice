@@ -57,6 +57,22 @@ BEGIN
     SELECT 1 FROM institution_types existing WHERE existing.tenant_id = tid AND existing.name_he = seed.name_he
   );
 
+  INSERT INTO manufacturers (id, tenant_id, name_he, manufacturer_type)
+  SELECT gen_random_uuid(), tid, seed.name_he, seed.manufacturer_type
+  FROM (VALUES
+    ('איביאי', 'INVESTMENT_HOUSE'),
+    ('אנליסט', 'INVESTMENT_HOUSE'),
+    ('הראל', 'INSURANCE'),
+    ('מגדל', 'INSURANCE'),
+    ('מור', 'INVESTMENT_HOUSE'),
+    ('מיטב', 'INVESTMENT_HOUSE'),
+    ('מנורה', 'INSURANCE'),
+    ('מגדל שוקי הון', 'INVESTMENT_HOUSE')
+  ) AS seed(name_he, manufacturer_type)
+  WHERE NOT EXISTS (
+    SELECT 1 FROM manufacturers existing WHERE existing.tenant_id = tid AND existing.name_he = seed.name_he
+  );
+
   UPDATE manufacturers AS maker
   SET institution_type_id = institution.id
   FROM institution_types AS institution
@@ -67,13 +83,6 @@ BEGIN
       (maker.manufacturer_type = 'INVESTMENT_HOUSE' AND institution.name_he = 'בתי השקעות')
       OR (maker.manufacturer_type = 'INSURANCE' AND institution.name_he = 'חברות ביטוח')
     );
-
-  INSERT INTO manufacturers (id, tenant_id, name_he, manufacturer_type)
-  SELECT gen_random_uuid(), tid, name_he, NULL
-  FROM (VALUES ('איביאי'), ('אנליסט'), ('הראל'), ('מגדל'), ('מור'), ('מיטב'), ('מנורה'), ('מגדל שוקי הון')) AS seed(name_he)
-  WHERE NOT EXISTS (
-    SELECT 1 FROM manufacturers existing WHERE existing.tenant_id = tid AND existing.name_he = seed.name_he
-  );
 
   INSERT INTO products (tenant_id, name_he, sort_order)
   SELECT tid, name_he, sort_order

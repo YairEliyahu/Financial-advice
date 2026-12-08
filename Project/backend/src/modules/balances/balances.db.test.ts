@@ -8,8 +8,7 @@ import { installTestDatabaseEnv } from '../../db/testDatabase.js';
 import { queryRows, withOwnerTenantTransaction, withTenantTransaction } from '../../db/transaction.js';
 import { encryptIdNumber, idNumberBlindIndex } from '../clients/idNumber.js';
 import { replaceBalanceOn } from '../assets/assets.service.js';
-import { loadTrailingBook, monthlyTrailingGrossAgorot } from '../dashboard/trailingBook.js';
-import { calculateNetCommission } from '../commission/commission.rules.js';
+import { holdingTrailingNetAgorot, loadTrailingBook } from '../dashboard/trailingBook.js';
 import { commitBalanceWorkbook, exportCurrentBalances, previewBalanceWorkbook } from './balances.service.js';
 import { syncPortfolioTask } from './balances.model.js';
 import { BALANCE_HEADERS } from './balances.workbook.js';
@@ -138,8 +137,16 @@ describe.skipIf(!databaseUrl)('quarterly balance readings', () => {
       const november = await loadTrailingBook(db, '2026-11-01', '2026-12-01');
       const december = await loadTrailingBook(db, '2026-12-01', '2027-01-01');
       const rates = { vatRate: 0.18, hqOverheadRate: 0.1, partnerSplitRate: 0.5 };
-      const septemberNet = calculateNetCommission(Number(monthlyTrailingGrossAgorot(10_000_000n, '0.004')), rates);
-      const decemberNet = calculateNetCommission(Number(monthlyTrailingGrossAgorot(50_000_000n, '0.004')), rates);
+      const septemberNet = holdingTrailingNetAgorot({
+        balanceAgorot: 10_000_000n,
+        annualRate: '0.004',
+        rates,
+      });
+      const decemberNet = holdingTrailingNetAgorot({
+        balanceAgorot: 50_000_000n,
+        annualRate: '0.004',
+        rates,
+      });
       expect(november.monthlyNetAgorot).toBe(septemberNet);
       expect(december.monthlyNetAgorot).toBe(decemberNet);
       expect(november.monthlyNetAgorot).not.toBe(december.monthlyNetAgorot);

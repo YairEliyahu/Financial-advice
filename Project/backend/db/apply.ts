@@ -90,6 +90,12 @@ const MILESTONES: Array<{ file: string; probe: string }> = [
       AND to_regprocedure('public.seed_pension_variants_for_current_tenant()') IS NOT NULL
     ) AS ok`,
   },
+  {
+    file: '024_institution_types.sql',
+    probe: `SELECT (
+      to_regprocedure('public.seed_institution_types_for_current_tenant()') IS NOT NULL
+    ) AS ok`,
+  },
 ];
 
 export function verifiedBaselineFile(files: string[], passed: boolean[]): string | null {

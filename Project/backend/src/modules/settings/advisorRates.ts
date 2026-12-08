@@ -31,6 +31,12 @@ export interface RateChange {
   after: string;
 }
 
+export interface InstitutionTypeChange {
+  institution: string;
+  before: string;
+  after: string;
+}
+
 export interface AdvisorRateReport {
   openVersionId: string | null;
   openVersionStart: string | null;
@@ -39,6 +45,7 @@ export interface AdvisorRateReport {
   hqBefore: string | null;
   hqAfter: string | null;
   untypedInstitutions: string[];
+  institutionTypes: InstitutionTypeChange[];
   rules: RateChange[];
 }
 
@@ -472,6 +479,56 @@ async function writeRates(db: Db, versionId: string, savings: string, gemel: str
 }
 
 const PENSION_BASE_DECIDED = 'הפקדה חודשית × 12';
+const UNTYPED_INSTITUTION = 'ללא סוג';
+
+const INSTITUTION_TYPE_ASSIGNMENTS = [
+  { name: 'מגדל', typeName: 'חברות ביטוח', manufacturerType: 'INSURANCE' },
+  { name: 'איביאי', typeName: 'בתי השקעות', manufacturerType: 'INVESTMENT_HOUSE' },
+  { name: 'מגדל שוקי הון', typeName: 'בתי השקעות', manufacturerType: 'INVESTMENT_HOUSE' },
+] as const;
+
+async function readAssignedInstitutionTypes(db: Db): Promise<Map<string, string>> {
+  const rows = await queryRows<{ name_he: string; type_name: string | null }>(
+    db,
+    `SELECT m.name_he, t.name_he AS type_name
+     FROM manufacturers m
+     LEFT JOIN institution_types t ON t.id = m.institution_type_id
+     WHERE m.tenant_id = ${tenantSql()}
+       AND m.name_he = ANY($1::text[])`,
+    [INSTITUTION_TYPE_ASSIGNMENTS.map((row) => row.name)],
+  );
+  return new Map(rows.map((row) => [row.name_he, row.type_name ?? UNTYPED_INSTITUTION]));
+}
+
+async function assignInstitutionTypes(db: Db): Promise<void> {
+  await db.query(
+    `UPDATE manufacturers AS maker
+     SET institution_type_id = institution.id,
+         manufacturer_type = seed.manufacturer_type
+     FROM institution_types AS institution
+     JOIN (VALUES
+       ('מגדל', 'חברות ביטוח', 'INSURANCE'),
+       ('איביאי', 'בתי השקעות', 'INVESTMENT_HOUSE'),
+       ('מגדל שוקי הון', 'בתי השקעות', 'INVESTMENT_HOUSE')
+     ) AS seed(name_he, type_name, manufacturer_type) ON institution.name_he = seed.type_name
+     WHERE maker.tenant_id = ${tenantSql()}
+       AND institution.tenant_id = maker.tenant_id
+       AND maker.name_he = seed.name_he
+       AND (
+         maker.institution_type_id IS DISTINCT FROM institution.id
+         OR maker.manufacturer_type IS DISTINCT FROM seed.manufacturer_type
+       )`,
+  );
+}
+
+function institutionTypeChanges(before: Map<string, string>, after: Map<string, string>): InstitutionTypeChange[] {
+  return INSTITUTION_TYPE_ASSIGNMENTS.flatMap((row) => {
+    const previous = before.get(row.name);
+    const next = after.get(row.name);
+    if (previous == null && next == null) return [];
+    return [{ institution: row.name, before: previous ?? UNTYPED_INSTITUTION, after: next ?? UNTYPED_INSTITUTION }];
+  });
+}
 
 async function pensionBaseLabel(db: Db, versionId: string): Promise<string> {
   const rows = await queryRows<{ status: string; value: string | null }>(
@@ -500,11 +557,13 @@ export async function applyAdvisorRates(db: Db, today = jerusalemToday()): Promi
       hqBefore: null,
       hqAfter: null,
       untypedInstitutions: [],
+      institutionTypes: [],
       rules: [],
     };
   }
 
   const before = await readRates(db, open.id);
+  const typesBefore = await readAssignedInstitutionTypes(db);
   const decisionBefore = await pensionBaseLabel(db, open.id);
   const deals = await dealsOnVersion(db, open.id);
   const savings = canonical('0.018');
@@ -533,7 +592,9 @@ export async function applyAdvisorRates(db: Db, today = jerusalemToday()): Promi
   }
 
   await writeRates(db, targetId, savings, gemel);
+  await assignInstitutionTypes(db);
   const after = await readRates(db, targetId);
+  const typesAfter = await readAssignedInstitutionTypes(db);
   const decisionAfter = await pensionBaseLabel(db, targetId);
   const hqUnchanged = Number(open.hq) === Number(HQ);
   const untyped = await queryRows<{ name_he: string }>(
@@ -552,6 +613,7 @@ export async function applyAdvisorRates(db: Db, today = jerusalemToday()): Promi
     hqBefore: open.hq,
     hqAfter: hqUnchanged ? open.hq : HQ,
     untypedInstitutions: untyped.map((row) => row.name_he),
+    institutionTypes: institutionTypeChanges(typesBefore, typesAfter),
     rules: [
       ...rateChanges(before, after, open.vat, open.hq, hqUnchanged ? open.hq : HQ),
       { rule: labels.decision.pension_ongoing_base, before: decisionBefore, after: decisionAfter },

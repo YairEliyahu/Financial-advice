@@ -212,8 +212,12 @@ describe.skipIf(!localShadow)('advisor rates on local shadow_test', () => {
     const pensionTrailing = report.rules.find((rule) => rule.rule === 'פנסיה · הפקדות שוטפות · שכר בסיס (נפרעים)');
     expect(pensionTrailing?.before).not.toBe('0% חודשי נטו');
     expect(pensionTrailing?.after).toBe('0% חודשי נטו');
-    expect(report.untypedInstitutions).toContain('איביאי');
-    expect(report.untypedInstitutions).not.toContain('הפניקס');
+    expect(report.untypedInstitutions).toEqual([]);
+    expect(report.institutionTypes).toEqual([
+      { institution: 'מגדל', before: 'חברות ביטוח', after: 'חברות ביטוח' },
+      { institution: 'איביאי', before: 'בתי השקעות', after: 'בתי השקעות' },
+      { institution: 'מגדל שוקי הון', before: 'בתי השקעות', after: 'בתי השקעות' },
+    ]);
     expect(million?.before).toBe('₪3,000 למיליון');
     expect(million?.after).toBe('₪3,000 למיליון');
     expect(JSON.stringify(report)).not.toContain('לקוח בדיקת גרסה');
@@ -339,9 +343,76 @@ describe.skipIf(!localShadow)('advisor rates on local shadow_test', () => {
     const after = await withOwnerTenantTransaction(futureTenant, (db) => stamp(db, futureTenant));
     expect(after).toBe(before);
   });
+
+  it('types the three institutions without rewriting rates, and seed leaves none untyped', async () => {
+    const tenantId = randomUUID();
+    const versionId = randomUUID();
+    try {
+      await withTenantTransaction(tenantId, async (db) => {
+        await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'סוגי מוסד')`, [tenantId]);
+        await db.query(
+          `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)
+           VALUES ($1, $2, $3::date, 0.18, 0.10, 0.50)`,
+          [versionId, tenantId, today],
+        );
+        await db.query(`SELECT seed_settings_for_current_tenant()`);
+        const untyped = await queryRows<{ count: number }>(
+          db,
+          `SELECT count(*)::int AS count FROM manufacturers WHERE tenant_id = $1 AND institution_type_id IS NULL`,
+          [tenantId],
+        );
+        expect(untyped[0]?.count).toBe(0);
+        const typed = await queryRows<{ name_he: string; type_name: string }>(
+          db,
+          `SELECT m.name_he, t.name_he AS type_name
+           FROM manufacturers m
+           JOIN institution_types t ON t.id = m.institution_type_id
+           WHERE m.tenant_id = $1 AND m.name_he IN ('מגדל', 'איביאי', 'מגדל שוקי הון')
+           ORDER BY m.name_he`,
+          [tenantId],
+        );
+        expect(typed).toEqual([
+          { name_he: 'איביאי', type_name: 'בתי השקעות' },
+          { name_he: 'מגדל', type_name: 'חברות ביטוח' },
+          { name_he: 'מגדל שוקי הון', type_name: 'בתי השקעות' },
+        ]);
+      });
+
+      await withTenantTransaction(tenantId, (db) => applyAdvisorRates(db, today));
+      await withTenantTransaction(tenantId, (db) =>
+        db.query(
+          `UPDATE manufacturers
+           SET institution_type_id = NULL, manufacturer_type = NULL
+           WHERE tenant_id = $1 AND name_he IN ('מגדל', 'איביאי', 'מגדל שוקי הון')`,
+          [tenantId],
+        ),
+      );
+
+      const ratesBefore = await withOwnerTenantTransaction(tenantId, (db) => stamp(db, tenantId));
+      const report = await withTenantTransaction(tenantId, (db) => applyAdvisorRates(db, today));
+      const ratesAfter = await withOwnerTenantTransaction(tenantId, (db) => stamp(db, tenantId));
+      expect(ratesAfter).toBe(ratesBefore);
+      expect(report.untypedInstitutions).toEqual([]);
+      expect(report.institutionTypes).toEqual([
+        { institution: 'מגדל', before: 'ללא סוג', after: 'חברות ביטוח' },
+        { institution: 'איביאי', before: 'ללא סוג', after: 'בתי השקעות' },
+        { institution: 'מגדל שוקי הון', before: 'ללא סוג', after: 'בתי השקעות' },
+      ]);
+      expect(JSON.stringify(report)).not.toContain('סוגי מוסד');
+
+      const beforeSecond = await withOwnerTenantTransaction(tenantId, (db) => stamp(db, tenantId));
+      const again = await withTenantTransaction(tenantId, (db) => applyAdvisorRates(db, today));
+      const afterSecond = await withOwnerTenantTransaction(tenantId, (db) => stamp(db, tenantId));
+      expect(again.untypedInstitutions).toEqual([]);
+      expect(again.institutionTypes.every((row) => row.before === row.after)).toBe(true);
+      expect(afterSecond).toBe(beforeSecond);
+    } finally {
+      await wipe(tenantId).catch(() => undefined);
+    }
+  }, 60000);
 });
 
-async function catalogStamp(client: pg.PoolClient): Promise<{ auth: string; tables: string }> {
+async function catalogStamp(client: pg.PoolClient, tenantId: string): Promise<{ auth: string; tables: string }> {
   const auth = await client.query<{ stamp: string }>(
     `SELECT md5(coalesce(string_agg(
         roleid::text || ':' || member::text || ':' || grantor::text || ':' || admin_option::text,
@@ -352,6 +423,7 @@ async function catalogStamp(client: pg.PoolClient): Promise<{ auth: string; tabl
     `SELECT c.relname AS name
      FROM pg_class c
      JOIN pg_namespace n ON n.oid = c.relnamespace
+     JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped
      WHERE n.nspname = 'public' AND c.relkind = 'r'
      ORDER BY c.relname`,
   );
@@ -360,7 +432,8 @@ async function catalogStamp(client: pg.PoolClient): Promise<{ auth: string; tabl
     const ident = `"${table.name.replace(/"/g, '""')}"`;
     const hash = await client.query<{ stamp: string }>(
       `SELECT md5(coalesce(string_agg(t.ctid::text || ':' || t.xmin::text || ':' || t.row_text, ',' ORDER BY t.ctid::text), '')) AS stamp
-       FROM (SELECT ctid, xmin, rec::text AS row_text FROM ${ident} AS rec) t`,
+       FROM (SELECT ctid, xmin, rec::text AS row_text FROM ${ident} AS rec WHERE tenant_id = $1) t`,
+      [tenantId],
     );
     parts.push(`${table.name}:${hash.rows[0]?.stamp ?? ''}`);
   }
@@ -374,7 +447,7 @@ describe.skipIf(!localShadow)('advisor rate dry run on local shadow_test', () =>
     try {
       const name = await client.query<{ name: string }>(`SELECT current_database() AS name`);
       expect(name.rows[0]?.name).toBe('shadow_test');
-      const before = await catalogStamp(client);
+      const before = await catalogStamp(client, PILOT_TENANT_ID);
       await expect(
         seedAdvisorRates({
           argv: ['node', 'advisorRates.ts', `--confirm-tenant=${OTHER_TENANT}`],
@@ -382,7 +455,7 @@ describe.skipIf(!localShadow)('advisor rate dry run on local shadow_test', () =>
           connectionString: databaseUrl,
         }),
       ).rejects.toThrow(/pilot tenant/);
-      const after = await catalogStamp(client);
+      const after = await catalogStamp(client, PILOT_TENANT_ID);
       expect(after).toEqual(before);
     } finally {
       client.release();
@@ -394,7 +467,7 @@ describe.skipIf(!localShadow)('advisor rate dry run on local shadow_test', () =>
     const pool = new pg.Pool({ connectionString: databaseUrl });
     const client = await pool.connect();
     try {
-      const before = await catalogStamp(client);
+      const before = await catalogStamp(client, PILOT_TENANT_ID);
       const open = await client.query<{ id: string; valid_from: string; deals: number }>(
         `SELECT v.id::text, v.valid_from::text,
                 (SELECT count(*)::int FROM deals d WHERE d.agreement_version_id = v.id) AS deals
@@ -415,7 +488,7 @@ describe.skipIf(!localShadow)('advisor rate dry run on local shadow_test', () =>
         seedTarget: undefined,
         connectionString: databaseUrl,
       });
-      const after = await catalogStamp(client);
+      const after = await catalogStamp(client, PILOT_TENANT_ID);
       expect(after).toEqual(before);
       expect(result.found).toBe(true);
       expect(result.mode).toBe('dry-run');

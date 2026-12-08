@@ -43,7 +43,7 @@ export interface EstimateView {
   ongoingLabel: string | null;
   commissionLabel: string;
   scopeExplanation: string;
-  ongoingExplanation: string;
+  ongoingExplanation: string | null;
   commissionExplanation: string;
 }
 
@@ -75,7 +75,7 @@ export interface ExpectedDealView {
   ongoingLabel: string | null;
   commissionLabel: string;
   scopeExplanation: string;
-  ongoingExplanation: string;
+  ongoingExplanation: string | null;
   commissionExplanation: string;
   warning: string | null;
   linkedDealId: string | null;
@@ -179,7 +179,8 @@ export async function estimateOn(db: Db, input: EstimateInput): Promise<Estimate
   const commissionAgorot = (scopeNetAgorot ?? 0) + (ongoingAgorot ?? 0);
   const commissionLabel = moneyLabel(commissionAgorot) ?? formatAgorotWords(0n);
   const scopeExplanation = priced.quote.explanations.scope ?? warning ?? labels.noRule;
-  const ongoingExplanation = priced.quote.figures.pensionOneTime
+  // Pension contribution is paid once as scope. Null means there is no recurring ongoing line.
+  const ongoingExplanation: string | null = priced.quote.figures.pensionOneTime
     ? null
     : priced.quote.explanations.ongoingAnnual ?? warning ?? labels.deposits.noMonthlyRule;
   return {
@@ -241,7 +242,7 @@ async function presentRow(db: Db, row: DbRow): Promise<ExpectedDealView> {
   let scopeNetAgorot: number | null = null;
   let ongoingAgorot: number | null = null;
   let scopeExplanation: string = labels.noRule;
-  let ongoingExplanation: string = labels.deposits.noMonthlyRule;
+  let ongoingExplanation: string | null = labels.deposits.noMonthlyRule;
   let warning: string | null = null;
   if (row.status === 'executed') {
     scopeNetAgorot = snapshotMoney(row.calculation_snapshot, 'scopeNetAgorot');

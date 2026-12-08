@@ -89,7 +89,7 @@ describe.skipIf(!databaseUrl)('sales follow-ups', () => {
     expect(hidden).toBe(0);
 
     await expect(
-      withTenantTransaction(tenantId, async (db) => {
+      withOwnerTenantTransaction(tenantId, async (db) => {
         await db.query(`REVOKE DELETE ON sales_follow_ups FROM shadow_app`);
         await db.query(`REVOKE DELETE ON sales_follow_ups FROM shadow_rls_tester`);
         await db.query(`SET LOCAL ROLE shadow_app`);
