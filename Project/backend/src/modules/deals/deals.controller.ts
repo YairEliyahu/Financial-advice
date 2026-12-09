@@ -28,6 +28,7 @@ const previewObject = z.object({
   depositType: depositType.optional(),
   oneTimeAmount: money.optional(),
   monthlyDeposit: money.optional(),
+  topUp: z.boolean().optional(),
 });
 
 const previewSchema = previewObject
@@ -100,6 +101,7 @@ function quoteFrom(data: z.infer<typeof previewSchema>): dealsService.QuoteReque
     ...(data.depositType != null ? { depositType: data.depositType } : {}),
     ...(data.oneTimeAmount != null ? { oneTimeAmount: data.oneTimeAmount } : {}),
     ...(data.monthlyDeposit != null ? { monthlyDeposit: data.monthlyDeposit } : {}),
+    ...(data.topUp != null ? { topUp: data.topUp } : {}),
   };
 }
 

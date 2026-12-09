@@ -87,6 +87,7 @@ interface Preview {
     aumLabel?: string;
     baseSalaryLabel?: string;
     missingSalaryRules?: number;
+    missingSalaryGroups?: Array<{ company: string; product: string; count: number }>;
     gatheringScopeLabel?: string;
     gatherings?: number;
     outsideLabel?: string | null;
@@ -446,7 +447,11 @@ function ImportBody() {
             <span>
               {preview.totals.clients} {text.clients} · {preview.totals.products} {text.products} · {text.aum} {preview.totals.aumLabel} ·{' '}
               {text.salary} {preview.totals.baseSalaryLabel}
-              {(preview.totals.missingSalaryRules ?? 0) > 0 ? ` · ${text.missingRule} ${preview.totals.missingSalaryRules}` : ''}
+              {(preview.totals.missingSalaryRules ?? 0) > 0
+                ? ` · ${text.missingRule} ${preview.totals.missingSalaryRules}${(preview.totals.missingSalaryGroups ?? [])
+                    .map((group) => ` · ${group.company} · ${group.product} ${group.count}`)
+                    .join('')}`
+                : ''}
             </span>
             <HelpTip text={salaryHelp} />
           </div>

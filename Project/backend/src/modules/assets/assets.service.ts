@@ -471,6 +471,38 @@ export async function replaceBalanceOn(
   await assetsModel.insertReading(db, tenantId, assetId, appended.added, source);
 }
 
+/** Adds a deposit on top of the latest reading and keeps every older reading. */
+export async function appendDepositSnapshot(
+  db: Db,
+  tenantId: string,
+  assetId: string,
+  input: { asOf: string; addedBalanceAgorot: number; addedMonthlyAgorot: number },
+): Promise<void> {
+  if (input.addedBalanceAgorot === 0 && input.addedMonthlyAgorot === 0) return;
+  const row = await assetsModel.findAsset(db, assetId);
+  if (!row) throw new DomainError('ASSET_NOT_FOUND');
+  if (row.outsideSystem) throw new DomainError('OUTSIDE_ASSET');
+  assertAcceptsBalance(row.status);
+  const today = jerusalemToday();
+  assertNotFuture(input.asOf, today);
+  assertOnOrAfterOpen(input.asOf, row.openedOn);
+  const existing = await assetsModel.listReadings(db, [assetId]);
+  const prior = latestReading(existing);
+  const balanceAgorot = (prior?.balanceAgorot ?? 0) + input.addedBalanceAgorot;
+  const monthlyDepositAgorot =
+    input.addedMonthlyAgorot > 0 ? (prior?.monthlyDepositAgorot ?? 0) + input.addedMonthlyAgorot : (prior?.monthlyDepositAgorot ?? null);
+  const oneTimeDepositAgorot = input.addedBalanceAgorot > 0 ? input.addedBalanceAgorot : (prior?.oneTimeDepositAgorot ?? null);
+  const next: BalanceInput = {
+    asOf: input.asOf,
+    balanceAgorot,
+    monthlyDepositAgorot,
+    oneTimeDepositAgorot,
+    ...(prior?.managementFeeRate != null ? { managementFeeRate: prior.managementFeeRate } : {}),
+  };
+  const appended = appendReading(existing, next, { amountOptional: row.productName.trim() === 'סיכונים' });
+  await assetsModel.insertReading(db, tenantId, assetId, appended.added);
+}
+
 export async function addAssetBalance(tenantId: string, assetId: string, input: BalanceInput): Promise<AssetView> {
   return withTenantTransaction(tenantId, async (db) => {
     const row = await assetsModel.findAsset(db, assetId);

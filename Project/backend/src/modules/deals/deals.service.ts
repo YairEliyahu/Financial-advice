@@ -5,6 +5,7 @@ import { queryRows, withTenantTransaction, type Db } from '../../db/transaction.
 import { CALCULATION_BASE_LABELS, PRODUCT_LABELS, type ProductType } from '../commission/catalog.js';
 import { formatAgorot, shekelsToAgorot } from '../commission/money.js';
 import * as clientsModel from '../clients/clients.model.js';
+import { appendDepositSnapshot } from '../assets/assets.service.js';
 import { jerusalemToday } from '../dashboard/dates.js';
 import { pageWindow } from '../pagination.js';
 import * as settingsModel from '../settings/settings.model.js';
@@ -39,6 +40,7 @@ export interface QuoteRequest {
   depositType?: DepositKind | null;
   oneTimeAmount?: string | number | null;
   monthlyDeposit?: string | number | null;
+  topUp?: boolean;
 }
 
 export interface PreviewResult {
@@ -297,6 +299,7 @@ async function savePriced(
   priced: PricedDeal,
   tenantId: string,
   investmentTrackId: string | null = null,
+  topUp = false,
 ): Promise<void> {
   await dealsModel.savePhase4(db, dealId, {
     productId: priced.productId,
@@ -304,7 +307,7 @@ async function savePriced(
     dealKindId: priced.dealKindId,
     assetId: priced.assetId,
     investmentTrackId,
-    calculationSnapshot: priced.snapshot,
+    calculationSnapshot: topUp ? { ...priced.snapshot, topUp: true } : priced.snapshot,
   });
   await persistLines(db, tenantId, dealId, priced);
 }
@@ -395,7 +398,7 @@ export async function createDealOn(
     agreementVersionId: priced.quote.versionId,
     ruleSnapshot: priced.snapshot,
   });
-  await savePriced(db, deal.id, priced, tenantId, input.investmentTrackId ?? null);
+  await savePriced(db, deal.id, priced, tenantId, input.investmentTrackId ?? null, input.topUp === true && input.assetId != null);
   return shown(db, (await dealsModel.findDealForUpdate(db, deal.id)) ?? deal);
 }
 
@@ -481,7 +484,19 @@ export async function absorbDealOn(
       agreementVersionId: priced.quote.versionId,
       ruleSnapshot: priced.snapshot,
     });
-    await savePriced(db, deal.id, priced, tenantId);
+    const topUp = readSnapshot(existing.calculationSnapshot)?.topUp === true && existing.assetId != null;
+    await savePriced(db, deal.id, priced, tenantId, null, topUp);
+    if (topUp && existing.assetId) {
+      const addedBalance =
+        depositType && depositType !== 'monthly' && oneTimeAmount != null ? Number(shekelsToAgorot(String(oneTimeAmount))) : 0;
+      const addedMonthly =
+        depositType && depositType !== 'one_time' && monthlyDeposit != null ? Number(shekelsToAgorot(String(monthlyDeposit))) : 0;
+      await appendDepositSnapshot(db, tenantId, existing.assetId, {
+        asOf: absorbedOn,
+        addedBalanceAgorot: addedBalance,
+        addedMonthlyAgorot: addedMonthly,
+      });
+    }
     return shown(db, (await dealsModel.findDealForUpdate(db, deal.id)) ?? deal);
 }
 
@@ -615,7 +630,14 @@ export async function updateDeal(tenantId: string, dealId: string, input: DealPa
         ruleSnapshot: priced.snapshot,
         note,
       });
-      await savePriced(db, deal.id, priced, tenantId, input.investmentTrackId ?? null);
+      await savePriced(
+        db,
+        deal.id,
+        priced,
+        tenantId,
+        input.investmentTrackId ?? null,
+        readSnapshot(existing.calculationSnapshot)?.topUp === true,
+      );
       return shown(db, (await dealsModel.findDealForUpdate(db, deal.id)) ?? deal);
     }
 
@@ -679,7 +701,7 @@ export async function updateDeal(tenantId: string, dealId: string, input: DealPa
         agreementVersionId: priced.quote.versionId,
         ruleSnapshot: priced.snapshot,
       });
-      await savePriced(db, dealId, priced, tenantId);
+      await savePriced(db, dealId, priced, tenantId, null, readSnapshot(existing.calculationSnapshot)?.topUp === true);
     }
 
     const nextStatus = input.reconciliationStatus ?? existing.reconciliationStatus;

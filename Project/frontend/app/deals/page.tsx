@@ -6,7 +6,7 @@ import { TableSkeleton } from '../../components/TableSkeleton';
 import { Pager } from '../../components/Pager';
 import { RefetchMark } from '../../components/RefetchMark';
 import { RouteLoading } from '../../components/RouteLoading';
-import { useClientOptions, useDealKinds, useDealsList, useInstitutions, useInvestmentTracks, useProducts } from '../../hooks/useAppData';
+import { useClientOptions, useDealKinds, useDealsList, useHoldings, useInstitutions, useInvestmentTracks, useProducts } from '../../hooks/useAppData';
 import { useAppMutation } from '../../hooks/useAppMutation';
 import { PAGE_SIZE } from '../../lib/endpoints';
 import { useSearchParams } from 'next/navigation';
@@ -18,7 +18,7 @@ import { HelpTip } from '../../components/HelpTip';
 import { Shell } from '../../components/Shell';
 import { api, ApiError } from '../../lib/api';
 import { formatDate, formatIls, shekelsToAgorot } from '../../lib/format';
-import type { Client, Deal, Preview } from '../../lib/types';
+import type { Client, ClientAsset, Deal, Preview } from '../../lib/types';
 
 interface InstitutionOption {
   id: string;
@@ -55,6 +55,10 @@ function depositBody(kind: DepositChoice, oneTime: string, monthly: string): Rec
     ...(one ? { oneTimeAmount: one } : {}),
     ...(month ? { monthlyDeposit: month } : {}),
   };
+}
+
+function assetOptionLabel(asset: ClientAsset): string {
+  return `${asset.institutionName} · ${asset.productName} · ${asset.policyNumber || labels.deposits.noPolicy}`;
 }
 
 function kindFromDeal(deal: Deal): DepositChoice {
@@ -103,6 +107,10 @@ function DealsBody({ today }: { today: string }) {
   const presetAmount = search.get('amount') ?? '';
   const followUpId = search.get('followUp') ?? '';
   const [clientId, setClientId] = useState(presetClient);
+  const [target, setTarget] = useState<'new' | 'existing'>('new');
+  const [existingAssetId, setExistingAssetId] = useState('');
+  const holdings = useHoldings(clientId);
+  const existingAssets = (holdings.data?.assets ?? []).filter((asset) => asset.status === 'active' && asset.outsideSystem !== true);
   const [manufacturerId, setManufacturerId] = useState('');
   const [productId, setProductId] = useState('');
   const [variantId, setVariantId] = useState('');
@@ -122,6 +130,11 @@ function DealsBody({ today }: { today: string }) {
   useEffect(() => {
     setDealPage(1);
   }, [month, year, dealStatus]);
+
+  useEffect(() => {
+    setTarget('new');
+    setExistingAssetId('');
+  }, [clientId]);
 
   useEffect(() => {
     if (dealKindId || kinds.length === 0) return;
@@ -178,6 +191,7 @@ function DealsBody({ today }: { today: string }) {
           ...(calculationBaseAmount !== '' ? { calculationBaseAmount } : {}),
           ...(manualAmount !== '' ? { manualAmount } : {}),
           ...(followUpId ? { followUpId } : {}),
+          ...(target === 'existing' && existingAssetId ? { assetId: existingAssetId, topUp: true } : {}),
       } as object & { clientId: string });
       setExpectedAmount('');
       setMonthlyDeposit('');
@@ -229,9 +243,52 @@ function DealsBody({ today }: { today: string }) {
                 ))}
               </select>
             </div>
+            {existingAssets.length > 0 ? (
+              <div className="deposit-kind">
+                <div className="deposit-kind-head">
+                  <span id="deal-target-label">{labels.deposits.existingProduct}</span>
+                  <HelpTip text={labels.deposits.existingHelp} />
+                </div>
+                <div className="segmented" role="group" aria-labelledby="deal-target-label" data-testid="deal-target">
+                  <button type="button" className={target === 'new' ? 'active' : undefined} aria-pressed={target === 'new'} onClick={() => { setTarget('new'); setExistingAssetId(''); }}>
+                    {labels.deposits.newProduct}
+                  </button>
+                  <button type="button" className={target === 'existing' ? 'active' : undefined} aria-pressed={target === 'existing'} onClick={() => setTarget('existing')}>
+                    {labels.deposits.existingProduct}
+                  </button>
+                </div>
+                {target === 'existing' ? (
+                  <div>
+                    <label htmlFor="existingAssetId">{labels.deposits.existingPick}</label>
+                    <select
+                      id="existingAssetId"
+                      value={existingAssetId}
+                      required
+                      onChange={(event) => {
+                        const id = event.target.value;
+                        setExistingAssetId(id);
+                        const asset = existingAssets.find((item) => item.id === id);
+                        if (!asset) return;
+                        setManufacturerId(asset.institutionId);
+                        setProductId(asset.productId);
+                        setVariantId(asset.variantId ?? '');
+                        setInvestmentTrackId(asset.investmentTrackId ?? '');
+                      }}
+                    >
+                      <option value="">בחירה</option>
+                      {existingAssets.map((asset) => (
+                        <option key={asset.id} value={asset.id}>
+                          {assetOptionLabel(asset)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
             <div>
               <label htmlFor="manufacturerId">{labels.institution}</label>
-              <select id="manufacturerId" value={manufacturerId} onChange={(event) => setManufacturerId(event.target.value)} required>
+              <select id="manufacturerId" value={manufacturerId} onChange={(event) => setManufacturerId(event.target.value)} required disabled={target === 'existing'}>
                 <option value="">בחירה</option>
                 {manufacturers.map((manufacturer) => (
                   <option key={manufacturer.id} value={manufacturer.id}>
@@ -250,6 +307,7 @@ function DealsBody({ today }: { today: string }) {
                   setVariantId('');
                 }}
                 required
+                disabled={target === 'existing'}
               >
                 <option value="">בחירה</option>
                 {products.map((product) => (
@@ -273,7 +331,7 @@ function DealsBody({ today }: { today: string }) {
             {productVariants.length > 0 ? (
               <div>
                 <label htmlFor="variantId">{labels.assets.variant}</label>
-                <select id="variantId" value={variantId} onChange={(event) => setVariantId(event.target.value)}>
+                <select id="variantId" value={variantId} onChange={(event) => setVariantId(event.target.value)} disabled={target === 'existing'}>
                   <option value="">{labels.assets.noVariant}</option>
                   {productVariants.map((variant) => (
                     <option key={variant.id} value={variant.id}>

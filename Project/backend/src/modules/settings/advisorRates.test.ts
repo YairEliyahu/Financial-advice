@@ -8,6 +8,7 @@ import { queryRows, withTenantTransaction, withOwnerTenantTransaction, type Db }
 import { jerusalemToday } from '../dashboard/dates.js';
 import { PILOT_TENANT_ID, applyAdvisorRates, humanRate } from './advisorRates.js';
 import { assertRateSeedTarget, confirmTenantFromArgv, seedAdvisorRates } from '../../../db/advisorRates.js';
+import { purgeTenant } from '../../test/purgeTenant.js';
 
 installTestDatabaseEnv();
 
@@ -197,6 +198,12 @@ describe.skipIf(!localShadow)('advisor rates on local shadow_test', () => {
     const million = report.rules.find((rule) => rule.rule.includes('ניהול תיקים') && rule.rule.includes('בתי השקעות') && rule.rule.includes('עמלת היקף'));
     expect(savings?.after).toBe('0.018% חודשי נטו');
     expect(gemel?.after).toBe('0.0135% חודשי נטו');
+    const investmentTrailing = report.rules.find((rule) => rule.rule === 'גמל להשקעה · שכר בסיס (נפרעים)');
+    expect(investmentTrailing?.after).toBe('0.0135% חודשי נטו');
+    const investmentHouse = report.rules.find((rule) => rule.rule === 'גמל להשקעה · בתי השקעות · עמלת היקף');
+    const investmentInsurer = report.rules.find((rule) => rule.rule === 'גמל להשקעה · חברות ביטוח · עמלת היקף');
+    expect(investmentHouse).toEqual({ rule: 'גמל להשקעה · בתי השקעות · עמלת היקף', before: '—', after: '₪7,000 למיליון' });
+    expect(investmentInsurer).toEqual({ rule: 'גמל להשקעה · חברות ביטוח · עמלת היקף', before: '—', after: '₪9,000 למיליון' });
     const pensionDeposits = report.rules.find((rule) => rule.rule === 'פנסיה · הפקדות שוטפות · בתי השקעות');
     expect(pensionDeposits?.before).toBe('7% · הפקדות שנתיות');
     expect(pensionDeposits?.after).toBe('7% · הפקדה');
@@ -235,6 +242,23 @@ describe.skipIf(!localShadow)('advisor rates on local shadow_test', () => {
     expect(versions[0]?.valid_to?.slice(0, 10)).toBe(dayBefore(today));
     expect(versions[1]?.valid_from.slice(0, 10)).toBe(today);
     expect(versions[1]?.valid_to).toBeNull();
+    const investmentScope = await withTenantTransaction(pastTenant, (db) =>
+      queryRows<{ versions: number; rate_value: string }>(
+        db,
+        `SELECT count(DISTINCT r.agreement_version_id)::int AS versions, r.rate_value::text
+         FROM rate_rules r
+         JOIN products p ON p.id = r.product_id AND p.name_he = 'גמל להשקעה'
+         JOIN institution_types t ON t.id = r.institution_type_id
+         WHERE r.tenant_id = $1 AND r.kind = 'scope' AND r.variant_id IS NULL AND r.institution_id IS NULL
+         GROUP BY r.rate_value
+         ORDER BY r.rate_value::numeric`,
+        [pastTenant],
+      ),
+    );
+    expect(investmentScope.map((row) => ({ versions: row.versions, rate: Number(row.rate_value) }))).toEqual([
+      { versions: 2, rate: 7000 },
+      { versions: 2, rate: 9000 },
+    ]);
 
     const kept = await withTenantTransaction(pastTenant, (db) =>
       queryRows<{ version_id: string; gross: string; net: string; snapshot: { frozen: boolean }; old_rate: string; new_rate: string }>(
@@ -467,6 +491,22 @@ describe.skipIf(!localShadow)('advisor rate dry run on local shadow_test', () =>
     const pool = new pg.Pool({ connectionString: databaseUrl });
     const client = await pool.connect();
     try {
+      await purgeTenant(PILOT_TENANT_ID).catch(() => undefined);
+      await client.query('BEGIN');
+      await client.query(`INSERT INTO tenants (id, name) VALUES ($1, 'דייר בדיקת תעריף')`, [PILOT_TENANT_ID]);
+      await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [PILOT_TENANT_ID]);
+      await client.query(
+        `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)
+         VALUES ($1, $2, '2020-01-01', 0.18, 0.10, 0.50)`,
+        [randomUUID(), PILOT_TENANT_ID],
+      );
+      await client.query(`SELECT seed_settings_for_current_tenant()`);
+      await client.query(
+        `INSERT INTO clients (id, tenant_id, full_name, normalized_name, status)
+         VALUES ($1, $2, 'לקוח בדיקת תעריף', 'לקוח בדיקת תעריף', 'ACTIVE')`,
+        [randomUUID(), PILOT_TENANT_ID],
+      );
+      await client.query('COMMIT');
       const before = await catalogStamp(client, PILOT_TENANT_ID);
       const open = await client.query<{ id: string; valid_from: string; deals: number }>(
         `SELECT v.id::text, v.valid_from::text,
@@ -502,8 +542,10 @@ describe.skipIf(!localShadow)('advisor rate dry run on local shadow_test', () =>
       const name = clientName.rows[0]?.full_name;
       if (name) expect(printed).not.toContain(name);
     } finally {
+      await client.query('ROLLBACK').catch(() => undefined);
       client.release();
       await pool.end();
+      await purgeTenant(PILOT_TENANT_ID).catch(() => undefined);
     }
   }, 60000);
 });

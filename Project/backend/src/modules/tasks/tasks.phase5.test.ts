@@ -193,18 +193,28 @@ describe.skipIf(!databaseUrl)('phase 5 tasks', () => {
     expect(closed.status).toBe(200);
 
     const eveningList = await listDue(tenantId, 'today', evening);
-    expect(eveningList.tasks.map((task) => task.id).sort()).toEqual([dueToday].sort());
+    const withoutPortfolio = (tasks: Array<{ id: string; portfolioQuarter: string | null }>) =>
+      tasks.filter((task) => task.portfolioQuarter == null).map((task) => task.id).sort();
+    const portfolio = (tasks: Array<{ portfolioQuarter: string | null; title: string; kindName: string; dueOn: string }>) =>
+      tasks.filter((task) => task.portfolioQuarter != null);
+    expect(withoutPortfolio(eveningList.tasks)).toEqual([dueToday].sort());
+    expect(portfolio(eveningList.tasks)).toEqual([
+      expect.objectContaining({ portfolioQuarter: '2026-Q3', title: 'עדכון תיקים – רבעון 3/2026', kindName: 'עדכון תיקים' }),
+    ]);
     expect(eveningList.tasks.some((task) => task.id === dueNext || task.id === dueLater || task.id === doneId)).toBe(false);
 
     const morningList = await listDue(tenantId, 'today', afterMidnight);
-    expect(morningList.tasks.map((task) => task.id).sort()).toEqual([dueToday, dueNext].sort());
+    expect(withoutPortfolio(morningList.tasks)).toEqual([dueToday, dueNext].sort());
+    expect(portfolio(morningList.tasks).map((task) => task.portfolioQuarter)).toEqual(['2026-Q3']);
     expect(morningList.tasks.find((task) => task.id === dueToday)?.overdue).toBe(true);
     expect(morningList.tasks.some((task) => task.id === dueLater || task.id === doneId)).toBe(false);
 
     const overdue = await listDue(tenantId, 'overdue', afterMidnight);
-    expect(overdue.tasks.map((task) => task.id)).toEqual([dueToday]);
+    expect(withoutPortfolio(overdue.tasks)).toEqual([dueToday]);
+    expect(portfolio(overdue.tasks).map((task) => task.portfolioQuarter)).toEqual(['2026-Q3']);
     const upcoming = await listDue(tenantId, 'upcoming', afterMidnight);
-    expect(upcoming.tasks.map((task) => task.id)).toEqual([dueLater]);
+    expect(withoutPortfolio(upcoming.tasks)).toEqual([dueLater]);
+    expect(portfolio(upcoming.tasks).every((task) => task.dueOn > '2026-07-16')).toBe(true);
 
     const today = jerusalemToday();
     const [year, month, day] = today.split('-').map(Number);

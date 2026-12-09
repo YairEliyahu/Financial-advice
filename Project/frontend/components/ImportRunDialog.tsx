@@ -53,6 +53,7 @@ export interface ImportRunSummary {
   whitespaceNames?: number;
   reviews?: ImportReviewLine[];
   namesSentence?: string | null;
+  managedRuleWarnings?: Array<{ company: string; product: string; count: number }>;
 }
 
 interface Running {
@@ -185,6 +186,7 @@ function SummaryBody({ summary }: { summary: ImportRunSummary }) {
   const companies = summary.byCompany ?? [];
   const gatherings = summary.gatheringLines ?? [];
   const reviews = summary.reviews ?? [];
+  const managedWarnings = summary.managedRuleWarnings ?? [];
   const pdfLines = [
     text.summaryTitle,
     `${text.clients}: ${summary.createdClients ?? 0} ${text.newClients} / ${summary.updatedClients ?? 0} ${text.updatedClients}`,
@@ -196,11 +198,18 @@ function SummaryBody({ summary }: { summary: ImportRunSummary }) {
     ...gatherings.map((line) => `${line.productName} · ${line.dealDate} · ${line.scopeLabel}`),
     ...products.map((row) => `${row.name}: ${row.count} · ${row.amountLabel} · ${row.shareLabel}`),
     ...companies.map((row) => `${row.name}: ${row.count} · ${row.amountLabel} · ${row.kindLabel ?? ''}`),
+    ...managedWarnings.map((row) => `${text.managedRuleWarning}: ${row.company} · ${row.product} ${row.count}`),
   ];
 
   return (
     <div className="import-run-summary">
       {summary.namesSentence ? <p className="import-run-names">{summary.namesSentence}</p> : null}
+      {managedWarnings.length > 0 ? (
+        <p className="import-rule-warning" data-testid="managed-rule-warning">
+          {text.managedRuleWarning}
+          {managedWarnings.map((row) => ` · ${row.company} · ${row.product} ${row.count}`).join('')}
+        </p>
+      ) : null}
       <div className="import-run-cards">
         <Card
           label={text.clients}

@@ -906,6 +906,8 @@ export interface CalculationSnapshot {
   productId: string;
   variantId: string | null;
   deposit: StoredDeposit | null;
+  /** True when this deal adds money to a holding that already existed. */
+  topUp?: boolean;
 }
 
 export function intakeQuoteDate(dealDate: string): string {

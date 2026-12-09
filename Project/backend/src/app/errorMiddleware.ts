@@ -38,6 +38,8 @@ const messages: Record<string, { status: number; error: string }> = {
   IMPORT_CONFLICT: { status: 409, error: 'הייבוא נעצר כי נוצרה כפילות. לא נשמר דבר.' },
   NAME_TOO_SHORT: { status: 400, error: 'השם קצר מדי' },
   ASSET_NOT_FOUND: { status: 404, error: 'הנכס לא נמצא' },
+  OUTSIDE_ASSET: { status: 422, error: 'מוצר שמנוהל בבנק לא מקבל הפקדה מהמערכת' },
+  ASSET_MISMATCH: { status: 422, error: 'ההפקדה לא תואמת את המוצר הקיים' },
   TASK_NOT_FOUND: { status: 404, error: 'המשימה לא נמצאה' },
   TASK_KIND_NOT_FOUND: { status: 404, error: 'סוג המשימה לא נמצא' },
   TASK_KIND_INACTIVE: { status: 422, error: 'סוג המשימה לא פעיל' },

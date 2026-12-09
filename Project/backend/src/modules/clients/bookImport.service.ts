@@ -66,6 +66,8 @@ export interface ImportPreview {
     aumLabel: string;
     baseSalaryLabel: string;
     missingSalaryRules: number;
+    /** Company and product type, with a count. No client names. */
+    missingSalaryGroups: Array<{ company: string; product: string; count: number }>;
     /** Net scope of the rows marked as new gathering. */
     gatheringScopeLabel: string;
     gatherings: number;
@@ -119,6 +121,8 @@ export interface ImportCommitSummary {
   whitespaceNames: number;
   reviews: ImportReviewLine[];
   namesSentence: string | null;
+  /** Managed-at-the-bank products that have no trailing rule. A warning, not a block. */
+  managedRuleWarnings: Array<{ company: string; product: string; count: number }>;
 }
 
 interface Assessed {
@@ -261,14 +265,55 @@ async function assessBuffer(
   return { format: parsed.format, assessment, unknownInstitutions, productMapping };
 }
 
-async function salaryFor(db: Db, products: readonly ProductWrite[]): Promise<{ agorot: number; missing: number }> {
+function rememberGap(
+  groups: Map<string, { company: string; product: string; count: number }>,
+  company: string,
+  product: string,
+): void {
+  const key = `${company}\0${product}`;
+  const current = groups.get(key) ?? { company, product, count: 0 };
+  current.count += 1;
+  groups.set(key, current);
+}
+
+function gapList(groups: Map<string, { company: string; product: string; count: number }>) {
+  return [...groups.values()].sort((left, right) => left.company.localeCompare(right.company, 'he') || left.product.localeCompare(right.product, 'he'));
+}
+
+async function salaryFor(
+  db: Db,
+  products: readonly ProductWrite[],
+): Promise<{
+  agorot: number;
+  missing: number;
+  groups: Array<{ company: string; product: string; count: number }>;
+  managedWarnings: Array<{ company: string; product: string; count: number }>;
+}> {
   let agorot = 0;
   let missing = 0;
+  const groups = new Map<string, { company: string; product: string; count: number }>();
+  const warnings = new Map<string, { company: string; product: string; count: number }>();
   for (const product of products) {
     const balance = BigInt(product.balanceAgorot ?? 0);
-    if (balance <= 0n || product.outsideSystem) continue;
+    if (balance <= 0n) continue;
+    const company = product.institutionName ?? '';
+    const managedProduct = product.outsideSystem === true || product.productName === 'מוצר מנוהל';
+    if (managedProduct) {
+      if (isPendingId(product.productId) || isPendingId(product.institutionId)) {
+        rememberGap(warnings, company, product.productName);
+        continue;
+      }
+      const net = await quoteTrailingNetAgorot(db, {
+        productId: product.productId,
+        institutionId: product.institutionId,
+        balanceAgorot: balance,
+      });
+      if (net == null) rememberGap(warnings, company, product.productName);
+      continue;
+    }
     if (isPendingId(product.productId) || isPendingId(product.institutionId)) {
       missing += 1;
+      rememberGap(groups, company, product.productName);
       continue;
     }
     const net = await quoteTrailingNetAgorot(db, {
@@ -278,11 +323,12 @@ async function salaryFor(db: Db, products: readonly ProductWrite[]): Promise<{ a
     });
     if (net == null) {
       missing += 1;
+      rememberGap(groups, company, product.productName);
       continue;
     }
     agorot += net;
   }
-  return { agorot, missing };
+  return { agorot, missing, groups: gapList(groups), managedWarnings: gapList(warnings) };
 }
 
 export function gatheringDepositOf(product: ProductWrite): ReturnType<typeof gatheringDeposit> {
@@ -355,7 +401,11 @@ async function priceGatherings(db: Db, assessed: Assessed): Promise<{ netAgorot:
 
 function previewFrom(
   assessed: Assessed,
-  salary: { agorot: number; missing: number },
+  salary: {
+    agorot: number;
+    missing: number;
+    groups: Array<{ company: string; product: string; count: number }>;
+  },
   gathering: { netAgorot: bigint; count: number },
 ): ImportPreview {
   const { assessment } = assessed;
@@ -375,6 +425,7 @@ function previewFrom(
       aumLabel: formatAgorotWords(assessment.aumAgorot),
       baseSalaryLabel: formatAgorotWords(BigInt(salary.agorot)),
       missingSalaryRules: salary.missing,
+      missingSalaryGroups: salary.groups,
       gatheringScopeLabel: formatAgorotWords(gathering.netAgorot),
       gatherings: gathering.count,
       outsideLabel: assessment.outsideAgorot > 0n ? formatAgorotWords(assessment.outsideAgorot) : null,
@@ -473,6 +524,7 @@ async function previewNames(db: Db, buffer: Buffer): Promise<ImportPreview> {
       aumLabel: formatAgorotWords(0n),
       baseSalaryLabel: formatAgorotWords(0n),
       missingSalaryRules: 0,
+      missingSalaryGroups: [],
       gatheringScopeLabel: formatAgorotWords(0n),
       gatherings: 0,
       outsideLabel: null,
@@ -810,6 +862,7 @@ export async function commitWorkbook(
           whitespaceNames: 0,
           reviews: written.reviews,
           namesSentence: written.alreadyImported ? 'הקובץ הזה כבר יובא בעבר. לא נוספו לקוחות חדשים.' : namesSentenceOf(written),
+          managedRuleWarnings: [],
         };
       }
       const emit = (stage: ImportStage, done: number, total: number) => emitStage(options.onProgress, stage, done, total, COMMIT_STAGES, failAfter);
@@ -913,6 +966,7 @@ export async function commitWorkbook(
         whitespaceNames: assessment.whitespaceNames,
         reviews,
         namesSentence: null,
+        managedRuleWarnings: salary.managedWarnings,
       };
     });
   } catch (error) {

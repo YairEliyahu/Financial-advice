@@ -471,7 +471,15 @@ describe.skipIf(!databaseUrl || !ownerUrl)('phase 6 dashboard', () => {
       expect(clientsB.body.clients).toEqual([]);
       expect(dealsB.body.deals).toEqual([]);
       expect(assetsB.status).toBe(404);
-      expect(tasksB.body.tasks).toEqual([]);
+      expect(tasksB.body.tasks).toEqual([
+        expect.objectContaining({
+          clientId: null,
+          kindName: 'עדכון תיקים',
+          portfolioQuarter: expect.stringMatching(/^\d{4}-Q[1-4]$/),
+          title: expect.stringMatching(/^עדכון תיקים/),
+        }),
+      ]);
+      expect(tasksB.body.tasks.map((task: { title: string }) => task.title)).not.toContain('משימה סודית');
       expect(settingsB.body.products.map((product: { nameHe: string }) => product.nameHe)).not.toContain('מוצר סודי א');
     } finally {
       process.env.DATABASE_URL = originalDatabaseUrl;

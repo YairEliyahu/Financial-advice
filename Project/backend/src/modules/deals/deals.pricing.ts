@@ -154,12 +154,31 @@ export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal
     throw new DomainError('SETTINGS_NOT_FOUND');
   }
   if (input.assetId && input.clientId) {
-    const assets = await queryRows<{ id: string }>(
+    const assets = await queryRows<{
+      id: string;
+      product_id: string;
+      institution_id: string;
+      variant_id: string | null;
+      status: string;
+      outside_system: boolean;
+    }>(
       db,
-      `SELECT id FROM client_assets WHERE id = $1 AND client_id = $2`,
+      `SELECT a.id, a.product_id, a.institution_id, a.variant_id, a.status, m.outside_system
+       FROM client_assets a
+       JOIN manufacturers m ON m.id = a.institution_id
+       WHERE a.id = $1 AND a.client_id = $2`,
       [input.assetId, input.clientId],
     );
-    if (!assets[0]) throw new DomainError('ASSET_NOT_FOUND');
+    const asset = assets[0];
+    if (!asset) throw new DomainError('ASSET_NOT_FOUND');
+    if (asset.outside_system) throw new DomainError('OUTSIDE_ASSET');
+    if (asset.status !== 'active') throw new DomainError('ASSET_CLOSED');
+    if (asset.product_id !== product.id || asset.institution_id !== institution.id) {
+      throw new DomainError('ASSET_MISMATCH');
+    }
+    if (asset.variant_id && input.variantId && asset.variant_id !== input.variantId) {
+      throw new DomainError('ASSET_MISMATCH');
+    }
   }
 
   const rules: SettingsRateRule[] = context.rates.map((rate) => ({

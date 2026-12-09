@@ -11,6 +11,7 @@ import { copySettingsVersion } from './settings.model.js';
 export const PILOT_TENANT_ID = '11111111-1111-4111-8111-111111111111';
 
 export const COMBINED_GEMEL_STUDY = 'גמל והשתלמות';
+export const INVESTMENT_GEMEL = 'גמל להשקעה';
 export const SPLIT_GEMEL_STUDY = ['קופת גמל', 'קרן השתלמות'] as const;
 
 const VAT = '0.18';
@@ -681,6 +682,49 @@ export async function copySplitGemelStudy(db: Db, versionId: string | null): Pro
   return report;
 }
 
+/**
+ * Gives "גמל להשקעה" the one-time scope rows "גמל והשתלמות" has (7,000 per million at
+ * investment houses, 9,000 at insurers). null = every agreement version. Adds only missing
+ * rows, so a second run changes nothing. Trailing is not copied.
+ */
+export async function copyInvestmentGemelScope(db: Db, versionId: string | null): Promise<number> {
+  const tenant = tenantSql();
+  const inserted = await db.query(
+    `INSERT INTO rate_rules (
+       tenant_id, agreement_version_id, product_id, variant_id, institution_type_id, institution_id,
+       kind, rate_type, rate_value, cap_shekels, calculation_base, payment_frequency,
+       is_exception, requires_manual_amount, pending_confirmation, active
+     )
+     SELECT r.tenant_id, r.agreement_version_id, target.id, target_variant.id, r.institution_type_id, r.institution_id,
+            r.kind, r.rate_type, r.rate_value, r.cap_shekels, r.calculation_base, r.payment_frequency,
+            r.is_exception, r.requires_manual_amount, r.pending_confirmation, r.active
+     FROM rate_rules r
+     JOIN products source ON source.id = r.product_id AND source.tenant_id = r.tenant_id AND source.name_he = $2
+     JOIN products target ON target.tenant_id = r.tenant_id AND target.name_he = $3
+     LEFT JOIN product_variants source_variant ON source_variant.id = r.variant_id
+     LEFT JOIN product_variants target_variant
+       ON target_variant.tenant_id = r.tenant_id
+      AND target_variant.product_id = target.id
+      AND target_variant.name_he = source_variant.name_he
+     WHERE ($1::uuid IS NULL OR r.agreement_version_id = $1::uuid)
+       AND r.tenant_id = ${tenant}
+       AND r.kind = 'scope'
+       AND r.active
+       AND (r.variant_id IS NULL OR target_variant.id IS NOT NULL)
+       AND NOT EXISTS (
+         SELECT 1 FROM rate_rules existing
+         WHERE existing.agreement_version_id = r.agreement_version_id
+           AND existing.product_id = target.id
+           AND existing.kind = r.kind
+           AND existing.variant_id IS NOT DISTINCT FROM target_variant.id
+           AND existing.institution_type_id IS NOT DISTINCT FROM r.institution_type_id
+           AND existing.institution_id IS NOT DISTINCT FROM r.institution_id
+       )`,
+    [versionId, COMBINED_GEMEL_STUDY, INVESTMENT_GEMEL],
+  );
+  return inserted.rowCount ?? 0;
+}
+
 export async function applyAdvisorRates(db: Db, today = jerusalemToday()): Promise<AdvisorRateReport> {
   await currentTenantId(db);
   const open = await openVersion(db);
@@ -730,6 +774,7 @@ export async function applyAdvisorRates(db: Db, today = jerusalemToday()): Promi
 
   await writeRates(db, targetId, savings, gemel);
   const splitGemelStudy = await copySplitGemelStudy(db, null);
+  await copyInvestmentGemelScope(db, null);
   await assignInstitutionTypes(db);
   const after = await readRates(db, targetId);
   const typesAfter = await readAssignedInstitutionTypes(db);

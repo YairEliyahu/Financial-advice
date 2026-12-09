@@ -695,6 +695,8 @@ describe.skipIf(!databaseUrl)('wide client book import', () => {
 
     const summary = await commitWorkbook(tenantId, file);
     expect(summary).toMatchObject({ createdProducts: 2, deals: 1 });
+    expect(summary.managedRuleWarnings).toEqual([{ company: 'מנוהל בבנק (מחוץ למערכת)', product: 'מוצר מנוהל', count: 1 }]);
+    expect(bank.status).not.toBe('error');
     expect((await storedDeals(tenantId)).map((deal) => deal.product)).toEqual(['קופת גמל']);
     const clientId = await withTenantTransaction(tenantId, async (db) => {
       const rows = await queryRows<{ id: string }>(db, `SELECT id FROM clients WHERE tenant_id = $1 AND full_name = 'בדוי בנק'`, [tenantId]);
