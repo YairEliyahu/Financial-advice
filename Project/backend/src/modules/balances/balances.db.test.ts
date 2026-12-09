@@ -189,6 +189,51 @@ describe.skipIf(!databaseUrl)('quarterly balance readings', () => {
     });
   });
 
+  it('does not close a quarter at 0 of 0, and reopens it when a holding has no snapshot', async () => {
+    await seedBook();
+    const extra = randomUUID();
+    await withTenantTransaction(tenantA, async (db) => {
+      await db.query(`UPDATE client_assets SET status = 'closed', closed_on = '2026-01-02' WHERE tenant_id = $1`, [tenantA]);
+      const empty = await syncPortfolioTask(db, '2026-12-07');
+      expect(empty.products).toBe(0);
+      expect(empty.done).toBe(false);
+      expect(empty.label).toBe('עודכנו 0 מתוך 0 לקוחות');
+      const emptyTask = await queryRows<{ done_at: Date | null }>(
+        db,
+        `SELECT done_at FROM tasks WHERE tenant_id = $1 AND portfolio_quarter = '2026-Q4'`,
+        [tenantA],
+      );
+      expect(emptyTask[0]?.done_at).toBeNull();
+
+      await db.query(`UPDATE client_assets SET status = 'active', closed_on = NULL WHERE id = $1`, [secondAsset]);
+      await replaceBalanceOn(db, tenantA, secondAsset, { asOf: '2026-10-15', balanceAgorot: 50000000 }, 'manual');
+      const closed = await syncPortfolioTask(db, '2026-12-07');
+      expect(closed.products).toBe(1);
+      expect(closed.updatedProducts).toBe(1);
+      expect(closed.done).toBe(true);
+
+      await db.query(
+        `INSERT INTO client_assets (
+           id, tenant_id, client_id, product_id, institution_id, policy_number, managed_by_me, status, opened_on
+         ) VALUES ($1, $2, $3, $4, $5, 'POL-REOPEN', true, 'active', '2026-11-01')`,
+        [extra, tenantA, clientId, product, maker],
+      );
+      const reopened = await syncPortfolioTask(db, '2026-12-07');
+      expect(reopened.products).toBe(2);
+      expect(reopened.updatedProducts).toBe(1);
+      expect(reopened.done).toBe(false);
+      const task = await queryRows<{ done_at: Date | null }>(
+        db,
+        `SELECT done_at FROM tasks WHERE tenant_id = $1 AND portfolio_quarter = '2026-Q4'`,
+        [tenantA],
+      );
+      expect(task[0]?.done_at).toBeNull();
+
+      await db.query(`DELETE FROM client_assets WHERE id = $1`, [extra]);
+      await db.query(`UPDATE client_assets SET status = 'active', closed_on = NULL WHERE tenant_id = $1`, [tenantA]);
+    });
+  });
+
   it('round-trips an export, warns above 30%, and commits only filled rows as quarterly readings', async () => {
     await withTenantTransaction(tenantA, async (db) => {
       await db.query(`UPDATE client_assets SET status = 'active', closed_on = NULL WHERE id = $1`, [firstAsset]);

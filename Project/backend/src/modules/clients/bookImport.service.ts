@@ -2,6 +2,7 @@ import { DomainError } from '../../domain/errors.js';
 import { priceDeal } from '../deals/deals.pricing.js';
 import { withTenantTransaction, type Db } from '../../db/transaction.js';
 import { agorotToNumeric, formatAgorotWords, shekelsToAgorot } from '../commission/money.js';
+import { syncPortfolioTask } from '../balances/balances.model.js';
 import { jerusalemToday } from '../dashboard/dates.js';
 import { quoteTrailingNetAgorot } from '../dashboard/trailingBook.js';
 import { createClientAssetOn, replaceBalanceOn, updateClientAssetOn } from '../assets/assets.service.js';
@@ -608,6 +609,7 @@ export async function commitWorkbook(
       for (const clientId of new Set(ids.values())) {
         await clientsModel.insertImportedActivity(db, clientId);
       }
+      await syncPortfolioTask(db, today);
       const salary = await salaryFor(db, products);
       return {
         clients: assessment.clients.length,

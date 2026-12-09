@@ -26,6 +26,9 @@ export interface PortfolioProgress {
   end: string;
   updated: number;
   clients: number;
+  /** Active products. The task closes only when this is above zero and every one has a snapshot. */
+  products: number;
+  updatedProducts: number;
   label: string;
   done: boolean;
 }
@@ -73,30 +76,38 @@ export async function listActiveHoldings(db: Db): Promise<ActiveHoldingRow[]> {
 
 export async function portfolioProgress(db: Db, today: string): Promise<PortfolioProgress> {
   const quarter = quarterContaining(today);
-  const rows = await queryRows<{ clients: number; updated: number }>(
+  const rows = await queryRows<{ clients: number; updated: number; products: number; updated_products: number }>(
     db,
-    `SELECT
-       count(*)::int AS clients,
-       count(*) FILTER (WHERE ready)::int AS updated
-     FROM (
+    `WITH holdings AS (
        SELECT a.client_id,
-              bool_and(EXISTS (
+              EXISTS (
                 SELECT 1 FROM client_asset_balances b
                 WHERE b.asset_id = a.id
                   AND b.as_of >= $1::date
                   AND b.as_of <= $2::date
-              )) AS ready
+              ) AS ready
        FROM client_assets a
        JOIN clients c ON c.id = a.client_id
        WHERE a.status = 'active'
          AND a.tenant_id = ${TENANT}
          AND ${ACTIVE_CLIENT}
-       GROUP BY a.client_id
-     ) clients`,
+     )
+     SELECT
+       count(*)::int AS products,
+       count(*) FILTER (WHERE ready)::int AS updated_products,
+       count(DISTINCT client_id)::int AS clients,
+       count(DISTINCT client_id) FILTER (
+         WHERE client_id IN (
+           SELECT client_id FROM holdings GROUP BY client_id HAVING bool_and(ready)
+         )
+       )::int AS updated
+     FROM holdings`,
     [quarter.start, quarter.end],
   );
   const clients = rows[0]?.clients ?? 0;
   const updated = rows[0]?.updated ?? 0;
+  const products = rows[0]?.products ?? 0;
+  const updatedProducts = rows[0]?.updated_products ?? 0;
   return {
     key: quarter.key,
     title: quarter.title,
@@ -104,8 +115,10 @@ export async function portfolioProgress(db: Db, today: string): Promise<Portfoli
     end: quarter.end,
     updated,
     clients,
+    products,
+    updatedProducts,
     label: progressLabel(updated, clients),
-    done: updated === clients,
+    done: products > 0 && updatedProducts === products,
   };
 }
 
@@ -133,6 +146,15 @@ export async function syncPortfolioTask(db: Db, today: string): Promise<Portfoli
        WHERE portfolio_quarter = $1
          AND tenant_id = ${TENANT}
          AND done_at IS NULL`,
+      [progress.key],
+    );
+  } else {
+    await db.query(
+      `UPDATE tasks
+       SET done_at = NULL
+       WHERE portfolio_quarter = $1
+         AND tenant_id = ${TENANT}
+         AND done_at IS NOT NULL`,
       [progress.key],
     );
   }
