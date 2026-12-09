@@ -5,7 +5,7 @@ import { asyncHandler } from '../../app/asyncHandler.js';
 import { DomainError } from '../../domain/errors.js';
 import { parsePagination } from '../pagination.js';
 import * as clientsService from './clients.service.js';
-import { MAX_IMPORT_BYTES } from './bookImport.js';
+import { MAX_IMPORT_BYTES, type RowOverride } from './bookImport.js';
 import * as bookImportService from './bookImport.service.js';
 import * as balanceService from '../balances/balances.service.js';
 import { previewFormProduct } from './clientFormProducts.js';
@@ -95,6 +95,79 @@ const workbookUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_IMPORT_BYTES },
 });
+
+const institutionTypesSchema = z.record(z.string().trim().min(1).max(120), z.enum(['insurance', 'investment_house']));
+
+function parseInstitutionTypes(raw: unknown): Record<string, 'insurance' | 'investment_house'> | null {
+  if (raw == null || raw === '') return {};
+  if (typeof raw !== 'string') return null;
+  try {
+    const parsed = institutionTypesSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+const rowOverridesSchema = z.record(
+  z.string().trim().min(1).max(200),
+  z
+    .object({
+      newRecruitment: z.boolean().optional(),
+      dealDate: z.string().trim().max(10).nullable().optional(),
+      monthlyDeposit: z.string().trim().max(30).nullable().optional(),
+    })
+    .strict(),
+);
+
+function parseRowOverrides(raw: unknown): Map<string, RowOverride> | null {
+  if (raw == null || raw === '') return new Map();
+  if (typeof raw !== 'string') return null;
+  try {
+    const parsed = rowOverridesSchema.safeParse(JSON.parse(raw));
+    if (!parsed.success) return null;
+    return new Map(
+      Object.entries(parsed.data).map(([key, value]) => [
+        key,
+        {
+          ...(value.newRecruitment !== undefined ? { newRecruitment: value.newRecruitment } : {}),
+          ...(value.dealDate !== undefined ? { dealDate: value.dealDate } : {}),
+          ...(value.monthlyDeposit !== undefined ? { monthlyDeposit: value.monthlyDeposit } : {}),
+        },
+      ]),
+    );
+  } catch {
+    return null;
+  }
+}
+
+const BAD_OVERRIDES = 'השינויים בתצוגה המקדימה לא תקינים';
+
+const cellEditsSchema = z.record(z.string().trim().min(1).max(200), z.string().max(500));
+const ignoredSchema = z.array(z.string().trim().min(1).max(200)).max(2000);
+
+function parseCellEdits(raw: unknown): Map<string, string> | null {
+  if (raw == null || raw === '') return new Map();
+  if (typeof raw !== 'string') return null;
+  try {
+    const parsed = cellEditsSchema.safeParse(JSON.parse(raw));
+    if (!parsed.success || Object.keys(parsed.data).length > 2000) return null;
+    return new Map(Object.entries(parsed.data));
+  } catch {
+    return null;
+  }
+}
+
+function parseIgnored(raw: unknown): Set<string> | null {
+  if (raw == null || raw === '') return new Set();
+  if (typeof raw !== 'string') return null;
+  try {
+    const parsed = ignoredSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? new Set(parsed.data) : null;
+  } catch {
+    return null;
+  }
+}
 
 function readWorkbook(
   req: Parameters<ReturnType<typeof workbookUpload.single>>[0],
@@ -199,8 +272,41 @@ clientsRouter.post(
       res.json({ preview });
       return;
     }
-    const preview = await bookImportService.previewWorkbook(tenantId, file.buffer);
+    const overrides = parseRowOverrides(req.body?.overrides);
+    const cells = parseCellEdits(req.body?.cells);
+    const ignored = parseIgnored(req.body?.ignored);
+    if (!overrides || !cells || !ignored) {
+      res.status(400).json({ error: BAD_OVERRIDES });
+      return;
+    }
+    const preview = await bookImportService.previewWorkbook(tenantId, file.buffer, { overrides, cells, ignored });
     res.json({ preview });
+  }),
+);
+
+clientsRouter.post(
+  '/import-corrected',
+  readWorkbook,
+  asyncHandler(async (req, res) => {
+    const tenantId = requireUser(req, res);
+    if (!tenantId) return;
+    const file = req.file;
+    if (!file) {
+      res.status(400).json({ error: 'צריך לבחור קובץ אקסל' });
+      return;
+    }
+    if (!file.originalname.toLowerCase().endsWith('.xlsx')) {
+      throw new DomainError('IMPORT_FILE_TYPE');
+    }
+    const cells = parseCellEdits(req.body?.cells);
+    if (!cells) {
+      res.status(400).json({ error: BAD_OVERRIDES });
+      return;
+    }
+    const buffer = await bookImportService.correctedWorkbook(file.buffer, cells);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="import-corrected.xlsx"');
+    res.send(buffer);
   }),
 );
 
@@ -223,7 +329,19 @@ clientsRouter.post(
       res.status(201).json({ summary });
       return;
     }
-    const summary = await bookImportService.commitWorkbook(tenantId, file.buffer);
+    const institutionTypes = parseInstitutionTypes(req.body?.institutionTypes);
+    if (!institutionTypes) {
+      res.status(400).json({ error: 'סוגי החברות החדשות לא תקינים' });
+      return;
+    }
+    const overrides = parseRowOverrides(req.body?.overrides);
+    const cells = parseCellEdits(req.body?.cells);
+    const ignored = parseIgnored(req.body?.ignored);
+    if (!overrides || !cells || !ignored) {
+      res.status(400).json({ error: BAD_OVERRIDES });
+      return;
+    }
+    const summary = await bookImportService.commitWorkbook(tenantId, file.buffer, { institutionTypes, overrides, cells, ignored });
     res.status(201).json({ summary });
   }),
 );

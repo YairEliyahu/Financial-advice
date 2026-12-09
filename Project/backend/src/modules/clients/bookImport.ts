@@ -2,8 +2,20 @@ import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { productName } from '../../../../shared/labels.js';
 import { DomainError } from '../../domain/errors.js';
+import type { DepositKind } from '../assets/assets.rules.js';
 import { shekelsToAgorot } from '../commission/money.js';
 import { EXAMPLE_ID_TOKEN, canonicalIsraeliId, israeliIdProblem, maskIdNumber } from './idNumber.js';
+import {
+  cellKey,
+  parseCellKey,
+  reviewAmount,
+  reviewDate,
+  reviewIsraeliId,
+  suggestCompanyName,
+  whitespaceOnlyChange,
+  type CellIssue,
+  type PreviewCell,
+} from './bookImport.fixes.js';
 import { normalizeClientName } from './names.js';
 
 export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
@@ -13,6 +25,56 @@ export const CLIENT_SHEET = 'לקוחות';
 export const PRODUCT_SHEET = 'מוצרים';
 export const GUIDE_SHEET = 'הוראות';
 const LIST_SHEET = 'רשימות';
+
+/** The advisor's own book: one row per client, a company/amount column pair per product type. */
+export const WIDE_SHEET = 'תיק לקוחות';
+const WIDE_NAME = 'שם לקוח';
+const WIDE_COMPANY = 'יצרן';
+const WIDE_AMOUNT = 'סכום';
+const WIDE_DEPOSIT = 'סוג הפקדה';
+const WIDE_MONTHLY = 'הפקדה חודשית';
+const WIDE_GATHERING = 'גיוס חדש';
+const WIDE_HEADER_SCAN_ROWS = 10;
+/** In these columns an amount with no company is a product managed at the bank, outside the system. */
+const OUTSIDE_SYSTEM_LABELS = new Set(['מוצר מנוהל']);
+const PENSION_PRODUCTS = new Set(['פנסיה', 'קרן פנסיה']);
+
+export type ImportFormat = 'template' | 'wide';
+
+/** Catalog names tried in order for each product label of the wide book. */
+const WIDE_PRODUCT_CATALOG: Record<string, readonly string[]> = {
+  'קופת גמל': ['קופת גמל', 'גמל', 'גמל והשתלמות'],
+  'גמל להשקעה': ['גמל להשקעה'],
+  'קרן פנסיה': ['קרן פנסיה', 'פנסיה'],
+  'קרן השתלמות': ['קרן השתלמות', 'השתלמות', 'גמל והשתלמות'],
+  'מוצר מנוהל': ['מוצר מנוהל'],
+  'פוליסת חיסכון': ['פוליסת חיסכון', 'חיסכון'],
+  'ניהול תיקים': ['ניהול תיקים'],
+};
+/** Only these labels may become new tenant product types when the catalog has no match. */
+const ADDABLE_WIDE_PRODUCTS = new Set(['מוצר מנוהל', 'ניהול תיקים']);
+
+const DEPOSIT_KINDS: Record<string, DepositKind> = {
+  'כסף חדש': 'new_money',
+  ניוד: 'transfer',
+  'הוראת קבע+כסף חדש': 'standing_new_money',
+  'הוראת קבע+ניוד': 'standing_transfer',
+};
+
+const PENDING_PREFIX = 'pending:';
+
+/** Placeholder id for a company or product type that the commit creates first. */
+export function pendingId(kind: 'institution' | 'product', nameHe: string): string {
+  return `${PENDING_PREFIX}${kind}:${nameHe}`;
+}
+
+export function isPendingId(id: string): boolean {
+  return id.startsWith(PENDING_PREFIX);
+}
+
+export function clientKeyOf(digits: string | null, fullName: string): string {
+  return digits ?? `name:${fullName}`;
+}
 
 export const clientHeaders = [
   'ת"ז',
@@ -48,12 +110,17 @@ export interface CatalogName {
   nameHe: string;
   active?: boolean;
   allowsInvestmentTrack?: boolean;
+  outsideSystem?: boolean;
 }
 
 export interface KnownClient {
   id: string;
   normalizedName: string;
   archived: boolean;
+}
+
+export interface NamedClient extends KnownClient {
+  hasIdNumber: boolean;
 }
 
 export interface KnownAsset {
@@ -75,30 +142,63 @@ export interface PreviewLine {
   title: string;
   idMask: string;
   errors: CellError[];
+  /** Every problem in the row, with a suggestion only when the intent is clear. */
+  issues?: CellIssue[];
+  /** Present when the row has a problem, so any of its cells can be edited. */
+  cells?: PreviewCell[];
+  /** Wide book product rows: the per-row new-gathering controls. */
+  gathering?: GatheringView;
+  outsideSystem?: boolean;
+}
+
+export interface GatheringView {
+  key: string;
+  /** Only a product that is new to the client can be a gathering, so a re-upload never adds a second deal. */
+  eligible: boolean;
+  newRecruitment: boolean;
+  dealDate: string | null;
+  monthlyDeposit: string | null;
+  monthlyRequired: boolean;
+  scopeNetLabel?: string;
+}
+
+/** What the advisor changed on one product row of the preview. */
+export interface RowOverride {
+  newRecruitment?: boolean;
+  dealDate?: string | null;
+  monthlyDeposit?: string | null;
 }
 
 export interface ClientWrite {
   row: number;
   status: 'new' | 'update';
-  digits: string;
+  /** ID digits when the row has one, otherwise the normalized name. Products point at this key. */
+  key: string;
+  digits: string | null;
+  /** The row's ID goes onto a client that was matched by name and has no ID yet. */
+  setIdNumber: boolean;
   existingId: string | null;
   fullName: string;
   phone: string | null;
   email: string | null;
   birthDate: string | null;
   sourceId: string | null;
+  joinedOn: string | null;
   lastContactOn: string | null;
   notes: string | null;
 }
 
 export interface ProductWrite {
   row: number;
+  lineKey?: string;
   status: 'new' | 'update';
-  digits: string;
+  clientKey: string;
   existingClientId: string | null;
   institutionId: string;
+  institutionName?: string;
   productId: string;
   productName: string;
+  depositKind?: DepositKind | null;
   trackName: string | null;
   investmentTrackId?: string | null;
   policyNumber: string | null;
@@ -107,6 +207,9 @@ export interface ProductWrite {
   oneTimeAgorot: number | null;
   openedOn: string;
   newRecruitment: boolean;
+  outsideSystem?: boolean;
+  /** Wide book gathering: the deal's one-time base. Pension gathers on the monthly deposit only. */
+  gatheringOneTimeAgorot?: number | null;
 }
 
 export interface WorkbookAssessment {
@@ -114,11 +217,35 @@ export interface WorkbookAssessment {
   clients: ClientWrite[];
   products: ProductWrite[];
   aumAgorot: bigint;
+  /** Balances at a company outside the system: client assets, but not AUM. */
+  outsideAgorot: bigint;
+  /** Extra spaces in names, collapsed automatically. A count, never the names. */
+  whitespaceNames: number;
 }
 
-interface SheetRow {
+export interface SheetRow {
   row: number;
   values: Map<string, string>;
+  /** Wide book only: the owning client's key, since product rows there carry no ID. */
+  clientKey?: string;
+  /** Wide book only: the file's own header for each template header, used in cell errors. */
+  labels?: ReadonlyMap<string, string>;
+  /** Wide book product rows: stable key for the preview's per-row overrides. */
+  lineKey?: string;
+  /** Wide book: an amount with no company in a column whose products may be managed at the bank. */
+  outsideSystem?: boolean;
+  sheetName?: string;
+  /** Canonical header to the worksheet column, so a fix can be written back. */
+  columns?: ReadonlyMap<string, number>;
+  /** The wide name had extra spaces and was collapsed. */
+  nameWhitespace?: boolean;
+  fileFixes?: Array<{ column: number; value: string }>;
+}
+
+export interface ParsedWorkbook {
+  format: ImportFormat;
+  clients: SheetRow[];
+  products: SheetRow[];
 }
 
 function normHeader(value: string): string {
@@ -187,7 +314,7 @@ function readSheet(sheet: ExcelJS.Worksheet, headers: readonly string[]): SheetR
       if (text) any = true;
       values.set(header, text);
     }
-    if (any) rows.push({ row: rowNumber, values });
+    if (any) rows.push({ row: rowNumber, values, sheetName: sheet.name, columns });
   }
   return rows;
 }
@@ -196,7 +323,204 @@ function isExampleId(raw: string): boolean {
   return raw.trim() === EXAMPLE_ID_TOKEN;
 }
 
-export async function parseWorkbook(buffer: Buffer): Promise<{ clients: SheetRow[]; products: SheetRow[] }> {
+function wideHeader(value: string): string {
+  return normHeader(value).replace(/\s*[-–—]\s*/g, ' – ');
+}
+
+function isTotalsText(value: string): boolean {
+  return normHeader(value).startsWith('סה"כ');
+}
+
+interface WideLayout {
+  sheet: ExcelJS.Worksheet;
+  headerRow: number;
+  columns: Map<string, number>;
+}
+
+function findWideLayout(workbook: ExcelJS.Workbook): WideLayout | null {
+  const sheets = [...workbook.worksheets].sort(
+    (left, right) => Number(right.name.trim() === WIDE_SHEET) - Number(left.name.trim() === WIDE_SHEET),
+  );
+  for (const sheet of sheets) {
+    const last = Math.min(WIDE_HEADER_SCAN_ROWS, sheet.rowCount);
+    for (let rowNumber = 1; rowNumber <= last; rowNumber += 1) {
+      const columns = new Map<string, number>();
+      sheet.getRow(rowNumber).eachCell({ includeEmpty: false }, (cell, column) => {
+        const name = wideHeader(cellText(cell.value));
+        if (name && !columns.has(name)) columns.set(name, column);
+      });
+      const hasProduct = [...columns.keys()].some((name) => name.endsWith(` – ${WIDE_COMPANY}`));
+      if (columns.has(WIDE_NAME) && hasProduct) return { sheet, headerRow: rowNumber, columns };
+    }
+  }
+  return null;
+}
+
+function isZeroAmount(raw: string): boolean {
+  const parsed = parseShekelAgorot(raw);
+  return parsed.ok && parsed.agorot === 0n;
+}
+
+const wideClientLabels: ReadonlyMap<string, string> = new Map([
+  ['שם פרטי', WIDE_NAME],
+  ['שם משפחה', WIDE_NAME],
+  ['תאריך קשר אחרון', 'תאריך מפגש אחרון'],
+  ['גיוס חדש', WIDE_GATHERING],
+]);
+
+function wideProductLabels(label: string): ReadonlyMap<string, string> {
+  const company = `${label} – ${WIDE_COMPANY}`;
+  return new Map([
+    ['ת"ז לקוח', WIDE_NAME],
+    ['חברה', company],
+    ['סוג מוצר', company],
+    ['מספר פוליסה/חשבון', company],
+    ['יתרה צבורה (₪)', `${label} – ${WIDE_AMOUNT}`],
+    ['סוג הפקדה', `${label} – ${WIDE_DEPOSIT}`],
+    ['הפקדה חודשית (₪)', `${label} – ${WIDE_MONTHLY}`],
+    ['תאריך הצטרפות', 'תאריך חתימה'],
+  ]);
+}
+
+function readWide(layout: WideLayout): ParsedWorkbook {
+  const { sheet, headerRow, columns } = layout;
+  const suffix = ` – ${WIDE_COMPANY}`;
+  const groups = [...columns.keys()].filter((name) => name.endsWith(suffix)).map((name) => name.slice(0, -suffix.length).trim());
+  const read = (row: ExcelJS.Row, header: string): string => {
+    const column = columns.get(header);
+    return column ? cellText(row.getCell(column).value) : '';
+  };
+  const clients: SheetRow[] = [];
+  const products: SheetRow[] = [];
+  for (let rowNumber = headerRow + 1; rowNumber <= sheet.rowCount; rowNumber += 1) {
+    const row = sheet.getRow(rowNumber);
+    if (isTotalsText(cellText(row.getCell(1).value))) continue;
+    const rawName = read(row, WIDE_NAME);
+    const name = normalizeClientName(rawName);
+    if (!name || isTotalsText(name)) continue;
+    const nameWhitespace = whitespaceOnlyChange(rawName);
+    const nameColumn = columns.get(WIDE_NAME);
+    const [firstName = '', ...rest] = name.split(' ');
+    const idRaw = read(row, 'ת"ז') || read(row, 'תעודת זהות');
+    const signedOn = read(row, 'תאריך חתימה');
+    const gatheringRaw = read(row, WIDE_GATHERING);
+    const key = clientKeyOf(canonicalIsraeliId(idRaw), name);
+    const clientColumns = new Map<string, number>();
+    const copyColumn = (header: string, wideHeader: string) => {
+      const column = columns.get(wideHeader);
+      if (column && !clientColumns.has(header)) clientColumns.set(header, column);
+    };
+    copyColumn('ת"ז', 'ת"ז');
+    copyColumn('ת"ז', 'תעודת זהות');
+    copyColumn('תאריך חתימה', 'תאריך חתימה');
+    copyColumn('תאריך קשר אחרון', 'תאריך מפגש אחרון');
+    copyColumn('גיוס חדש', WIDE_GATHERING);
+    if (nameColumn) {
+      clientColumns.set('שם פרטי', nameColumn);
+      clientColumns.set('שם משפחה', nameColumn);
+    }
+    clients.push({
+      row: rowNumber,
+      values: new Map([
+        ['ת"ז', idRaw],
+        ['שם פרטי', firstName],
+        ['שם משפחה', rest.join(' ')],
+        ['תאריך קשר אחרון', read(row, 'תאריך מפגש אחרון')],
+        ['תאריך חתימה', signedOn],
+        ['גיוס חדש', gatheringRaw],
+      ]),
+      labels: wideClientLabels,
+      sheetName: sheet.name,
+      columns: clientColumns,
+      ...(nameWhitespace ? { nameWhitespace: true } : {}),
+      ...(nameWhitespace && nameColumn ? { fileFixes: [{ column: nameColumn, value: name }] } : {}),
+    });
+    for (const label of groups) {
+      const company = read(row, `${label} – ${WIDE_COMPANY}`);
+      const amount = read(row, `${label} – ${WIDE_AMOUNT}`);
+      const deposit = read(row, `${label} – ${WIDE_DEPOSIT}`);
+      const monthly = read(row, `${label} – ${WIDE_MONTHLY}`);
+      const noAmount = !amount || isZeroAmount(amount);
+      if (!company && !deposit && !monthly && noAmount) continue;
+      const productColumns = new Map<string, number>();
+      const copyProductColumn = (header: string, wideHeader: string) => {
+        const column = columns.get(wideHeader);
+        if (column) productColumns.set(header, column);
+      };
+      copyProductColumn('חברה', `${label} – ${WIDE_COMPANY}`);
+      copyProductColumn('יתרה צבורה (₪)', `${label} – ${WIDE_AMOUNT}`);
+      copyProductColumn('סוג הפקדה', `${label} – ${WIDE_DEPOSIT}`);
+      copyProductColumn('הפקדה חודשית (₪)', `${label} – ${WIDE_MONTHLY}`);
+      copyProductColumn('תאריך הצטרפות', 'תאריך חתימה');
+      products.push({
+        row: rowNumber,
+        clientKey: key,
+        lineKey: `${rowNumber}:${label}`,
+        outsideSystem: !company && !noAmount && OUTSIDE_SYSTEM_LABELS.has(label),
+        values: new Map([
+          ['ת"ז לקוח', idRaw],
+          ['חברה', company],
+          ['סוג מוצר', label],
+          ['יתרה צבורה (₪)', amount],
+          ['הפקדה חודשית (₪)', monthly],
+          ['סוג הפקדה', deposit],
+          ['תאריך הצטרפות', signedOn],
+          ['גיוס חדש', gatheringRaw.trim() === 'כן' ? 'כן' : 'לא'],
+        ]),
+        labels: wideProductLabels(label),
+        sheetName: sheet.name,
+        columns: productColumns,
+      });
+    }
+  }
+  if (clients.length > MAX_IMPORT_ROWS) {
+    throw new DomainError('IMPORT_TOO_LARGE');
+  }
+  return { format: 'wide', clients, products };
+}
+
+const FIX_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF3BF' } };
+
+/** Same workbook the advisor uploaded, with approved fixes written in and highlighted. Nothing is stored. */
+export async function buildCorrectedWorkbook(buffer: Buffer, cells: ReadonlyMap<string, string>): Promise<Buffer> {
+  const parsed = await parseWorkbook(buffer);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
+  const painted = new Set<string>();
+  const paint = (sheetName: string, rowNumber: number, column: number, value: string, replace = false) => {
+    const sheet = workbook.getWorksheet(sheetName);
+    if (!sheet) return;
+    const mark = `${sheetName}:${rowNumber}:${column}`;
+    if (painted.has(mark) && !replace) return;
+    painted.add(mark);
+    const cell = sheet.getRow(rowNumber).getCell(column);
+    cell.value = value;
+    cell.fill = FIX_FILL;
+  };
+  const rows = [...parsed.clients, ...parsed.products];
+  for (const row of rows) {
+    if (!row.sheetName) continue;
+    for (const fix of row.fileFixes ?? []) paint(row.sheetName, row.row, fix.column, fix.value);
+  }
+  for (const [key, value] of cells) {
+    const parsedKey = parseCellKey(key);
+    if (!parsedKey) continue;
+    const pool = parsedKey.scope === 'client' ? parsed.clients : parsed.products;
+    const row = pool.find((item) => (parsedKey.scope === 'product' && item.lineKey ? item.lineKey : String(item.row)) === parsedKey.rowId);
+    const column = row?.columns?.get(parsedKey.header);
+    if (!row?.sheetName || !column) continue;
+    if (parsedKey.header === 'שם פרטי' || parsedKey.header === 'שם משפחה') {
+      const first = cells.get(cellKey('client', parsedKey.rowId, 'שם פרטי')) ?? row.values.get('שם פרטי') ?? '';
+      const last = cells.get(cellKey('client', parsedKey.rowId, 'שם משפחה')) ?? row.values.get('שם משפחה') ?? '';
+      paint(row.sheetName, row.row, column, [first, last].filter(Boolean).join(' '), true);
+      continue;
+    }
+    paint(row.sheetName, row.row, column, value, true);
+  }
+  return Buffer.from(await workbook.xlsx.writeBuffer());
+}
+
+export async function parseWorkbook(buffer: Buffer): Promise<ParsedWorkbook> {
   if (buffer.length > MAX_IMPORT_BYTES) {
     throw new DomainError('IMPORT_TOO_LARGE', 'הקובץ גדול מ-5MB');
   }
@@ -209,7 +533,9 @@ export async function parseWorkbook(buffer: Buffer): Promise<{ clients: SheetRow
   const clients = workbook.getWorksheet(CLIENT_SHEET);
   const products = workbook.getWorksheet(PRODUCT_SHEET);
   if (!clients || !products) {
-    throw new DomainError('IMPORT_SHEET');
+    const layout = findWideLayout(workbook);
+    if (layout) return readWide(layout);
+    throw new DomainError(clients || products ? 'IMPORT_SHEET' : 'IMPORT_FORMAT');
   }
   const clientRows = readSheet(clients, clientHeaders);
   const productRows = readSheet(products, productHeaders);
@@ -219,7 +545,7 @@ export async function parseWorkbook(buffer: Buffer): Promise<{ clients: SheetRow
   if (counted > MAX_IMPORT_ROWS) {
     throw new DomainError('IMPORT_TOO_LARGE');
   }
-  return { clients: clientRows, products: productRows };
+  return { format: 'template', clients: clientRows, products: productRows };
 }
 
 export function parseFlexibleDate(raw: string): string | null {
@@ -267,116 +593,307 @@ function emailProblem(raw: string): string | null {
   return null;
 }
 
-function dateProblem(raw: string, today: string, label: string): { iso: string | null; error: string | null } {
-  if (!raw.trim()) return { iso: null, error: null };
-  const iso = parseFlexibleDate(raw);
-  if (!iso) return { iso: null, error: `${label} לא תקין` };
-  if (iso > today) return { iso: null, error: `${label} עתידי` };
-  return { iso, error: null };
+function dateProblem(raw: string, today: string, label: string): { iso: string | null; error: string | null; suggestion?: string } {
+  const reviewed = reviewDate(raw, today, label);
+  return { iso: reviewed.iso, error: reviewed.message, ...(reviewed.suggestion ? { suggestion: reviewed.suggestion } : {}) };
 }
 
-function moneyField(raw: string, header: string, errors: CellError[]): number | null {
-  const parsed = parseShekelAgorot(raw);
-  if (!parsed.ok) {
-    errors.push({ header, message: parsed.message });
-    return null;
-  }
-  return parsed.agorot == null ? null : Number(parsed.agorot);
+function moneyProblem(raw: string): { agorot: number | null; error: string | null; suggestion?: string } {
+  const reviewed = reviewAmount(raw);
+  return { agorot: reviewed.agorot, error: reviewed.message, ...(reviewed.suggestion ? { suggestion: reviewed.suggestion } : {}) };
+}
+
+function sameName(left: string, right: string): boolean {
+  return normalizeClientName(left) === normalizeClientName(right);
 }
 
 function matchName(names: readonly CatalogName[], raw: string): CatalogName | null {
-  const wanted = raw.trim();
-  return names.find((item) => item.nameHe.trim() === wanted) ?? null;
+  return names.find((item) => sameName(item.nameHe, raw)) ?? null;
+}
+
+export function parseDepositKind(raw: string): DepositKind | null {
+  const compact = normalizeClientName(raw).replace(/\s*\+\s*/g, '+');
+  return DEPOSIT_KINDS[compact] ?? null;
+}
+
+export interface ProductMappingLine {
+  label: string;
+  catalogName: string;
+  added: boolean;
+}
+
+/** Resolves each wide-book product label to a catalog type, or to a pending type the commit adds. */
+export function mapWideProducts(
+  labels: readonly string[],
+  catalog: readonly CatalogName[],
+): { byLabel: Map<string, CatalogName>; mapping: ProductMappingLine[] } {
+  const byLabel = new Map<string, CatalogName>();
+  const mapping: ProductMappingLine[] = [];
+  for (const label of labels) {
+    if (byLabel.has(label)) continue;
+    const candidates = WIDE_PRODUCT_CATALOG[label] ?? [label];
+    const found = candidates.flatMap((name) => catalog.filter((item) => sameName(item.nameHe, name)));
+    const pick = found.find((item) => item.active !== false) ?? found[0];
+    if (pick) {
+      byLabel.set(label, pick);
+      mapping.push({ label, catalogName: pick.nameHe, added: false });
+    } else if (ADDABLE_WIDE_PRODUCTS.has(label)) {
+      byLabel.set(label, { id: pendingId('product', label), nameHe: label, active: true });
+      mapping.push({ label, catalogName: label, added: true });
+    }
+  }
+  return { byLabel, mapping };
+}
+
+/** Company names in the wide book that match neither a catalog name nor an alias, once each. */
+export function unknownInstitutionNames(products: readonly SheetRow[], institutions: readonly CatalogName[]): string[] {
+  const unknown = new Map<string, string>();
+  for (const row of products) {
+    const raw = normalizeClientName(row.values.get('חברה') ?? '');
+    if (!raw || matchName(institutions, raw) || unknown.has(raw)) continue;
+    unknown.set(raw, raw);
+  }
+  return [...unknown.values()];
+}
+
+function relabel(row: SheetRow, errors: CellError[]): CellError[] {
+  const labels = row.labels;
+  if (!labels) return errors;
+  return errors.map((error) => ({ ...error, header: labels.get(error.header) ?? error.header }));
+}
+
+function relabelIssues(row: SheetRow, issues: CellIssue[]): CellIssue[] {
+  const labels = row.labels;
+  if (!labels) return issues;
+  return issues.map((issue) => ({ ...issue, header: labels.get(issue.header) ?? issue.header }));
+}
+
+export function rowFullName(row: SheetRow): string {
+  return nameOf(row).fullName;
+}
+
+function nameOf(row: SheetRow): { first: string; last: string; fullName: string } {
+  const first = (row.values.get('שם פרטי') ?? '').trim();
+  const last = (row.values.get('שם משפחה') ?? '').trim();
+  return { first, last, fullName: normalizeClientName([first, last].filter(Boolean).join(' ')) };
+}
+
+function applyCellEdits(rows: SheetRow[], scope: 'client' | 'product', cells: ReadonlyMap<string, string> | undefined): void {
+  if (!cells || cells.size === 0) return;
+  for (const row of rows) {
+    const rowId = scope === 'product' && row.lineKey ? row.lineKey : String(row.row);
+    for (const header of row.values.keys()) {
+      const edited = cells.get(cellKey(scope, rowId, header));
+      if (edited !== undefined) row.values.set(header, edited);
+    }
+  }
+}
+
+function collapseTemplateNames(row: SheetRow): number {
+  let changed = false;
+  for (const header of ['שם פרטי', 'שם משפחה']) {
+    const raw = row.values.get(header);
+    if (raw == null || !whitespaceOnlyChange(raw)) continue;
+    const collapsed = normalizeClientName(raw);
+    row.values.set(header, collapsed);
+    const column = row.columns?.get(header);
+    if (column) row.fileFixes = [...(row.fileFixes ?? []), { column, value: collapsed }];
+    changed = true;
+  }
+  return changed ? 1 : 0;
+}
+
+function rowScopeId(row: SheetRow, scope: 'client' | 'product'): string {
+  return scope === 'product' && row.lineKey ? row.lineKey : String(row.row);
+}
+
+function recordProblem(
+  row: SheetRow,
+  scope: 'client' | 'product',
+  header: string,
+  errors: CellError[],
+  issues: CellIssue[],
+  ignored: ReadonlySet<string>,
+  message: string,
+  suggestion?: string,
+  severity: 'error' | 'warning' = 'error',
+  explanation?: string,
+): void {
+  const key = cellKey(scope, rowScopeId(row, scope), header);
+  if (severity === 'warning' && ignored.has(key)) return;
+  if (severity === 'error') errors.push({ header, message });
+  const kept = suggestion && !(severity === 'error' && ignored.has(key)) ? suggestion : undefined;
+  issues.push({ key, header, severity, message: explanation ?? message, ...(kept ? { suggestion: kept } : {}) });
+}
+
+function rowCells(row: SheetRow, scope: 'client' | 'product'): PreviewCell[] {
+  const rowId = rowScopeId(row, scope);
+  return [...row.values.entries()].map(([header, value]) => ({
+    key: cellKey(scope, rowId, header),
+    header: row.labels?.get(header) ?? header,
+    value,
+  }));
 }
 
 export function assessWorkbook(input: {
+  format?: ImportFormat;
   clients: SheetRow[];
   products: SheetRow[];
   sources: readonly CatalogName[];
   institutions: readonly CatalogName[];
   catalogProducts: readonly CatalogName[];
+  /** Wide book: product label to catalog type, including pending types. */
+  productMap?: ReadonlyMap<string, CatalogName>;
   tracks?: readonly CatalogName[];
   knownByDigits: ReadonlyMap<string, KnownClient>;
+  /** Every non-merged client of the tenant by normalized name, archived ones included. */
+  knownByName?: ReadonlyMap<string, readonly NamedClient[]>;
   knownAssets: readonly KnownAsset[];
   activeNames: readonly { id: string; normalizedName: string }[];
   today: string;
+  /** Wide book: the company that an amount with no company in a bank-managed column maps to. */
+  outsideInstitution?: CatalogName | null;
+  /** Wide book: per-row preview edits, keyed by the product row's line key. */
+  overrides?: ReadonlyMap<string, RowOverride>;
+  /** Approved suggestions and inline edits, keyed by cellKey. */
+  cells?: ReadonlyMap<string, string>;
+  /** Suggestions the advisor chose to ignore. Warnings drop; errors stay, without the suggestion. */
+  ignored?: ReadonlySet<string>;
 }): WorkbookAssessment {
+  const wide = input.format === 'wide';
+  const sheetClients = input.clients.map((row) => ({ ...row, values: new Map(row.values) }));
+  const sheetProducts = input.products.map((row) => ({ ...row, values: new Map(row.values) }));
+  applyCellEdits(sheetClients, 'client', input.cells);
+  applyCellEdits(sheetProducts, 'product', input.cells);
+  let whitespaceNames = sheetClients.filter((row) => row.nameWhitespace).length;
+  for (const row of sheetClients) whitespaceNames += collapseTemplateNames(row);
+  const ignored = input.ignored ?? new Set<string>();
   const lines: PreviewLine[] = [];
   const clients: ClientWrite[] = [];
   const clientErrors = new Set<string>();
+  const knownByKey = new Map<string, KnownClient>();
   const seenIds = new Set<string>();
   const seenNames = new Map<string, string>();
 
-  for (const row of input.clients) {
+  const unidentifiedNames = new Map<string, number>();
+  for (const row of sheetClients) {
+    const idRaw = row.values.get('ת"ז') ?? '';
+    if (isExampleId(idRaw) || idRaw.trim()) continue;
+    const { fullName } = nameOf(row);
+    if (fullName.length >= 2) unidentifiedNames.set(fullName, (unidentifiedNames.get(fullName) ?? 0) + 1);
+  }
+
+  for (const row of sheetClients) {
     const idRaw = row.values.get('ת"ז') ?? '';
     if (isExampleId(idRaw)) continue;
     const errors: CellError[] = [];
-    const problem = israeliIdProblem(idRaw);
-    const digits = canonicalIsraeliId(idRaw);
-    if (problem === 'empty') errors.push({ header: 'ת"ז', message: 'חסרה תעודת זהות' });
-    else if (problem === 'format' || problem === 'checksum') errors.push({ header: 'ת"ז', message: 'ת"ז לא תקינה' });
-    if (digits && seenIds.has(digits)) errors.push({ header: 'ת"ז', message: 'תעודת זהות מופיעה פעמיים בקובץ' });
+    const issues: CellIssue[] = [];
+    const idReview = reviewIsraeliId(idRaw);
+    const digits = idReview.digits;
+    if (idReview.message) recordProblem(row, 'client', 'ת"ז', errors, issues, ignored, idReview.message, idReview.suggestion);
+    if (digits && seenIds.has(digits)) recordProblem(row, 'client', 'ת"ז', errors, issues, ignored, 'תעודת הזהות מופיעה פעמיים בקובץ. השאירו אותה רק בשורה אחת.');
 
-    const first = (row.values.get('שם פרטי') ?? '').trim();
-    const last = (row.values.get('שם משפחה') ?? '').trim();
-    if (!last) errors.push({ header: 'שם משפחה', message: 'חסר שם משפחה' });
-    const fullName = normalizeClientName([first, last].filter(Boolean).join(' '));
-    if (last && fullName.length < 2) errors.push({ header: 'שם משפחה', message: 'השם קצר מדי' });
+    const { last, fullName } = nameOf(row);
+    if (wide ? !fullName : !last) {
+      recordProblem(row, 'client', 'שם משפחה', errors, issues, ignored, wide ? 'חסר שם לקוח. כתבו את השם המלא.' : 'חסר שם משפחה. כתבו את שם המשפחה.');
+    }
+    if (fullName && fullName.length < 2) recordProblem(row, 'client', 'שם משפחה', errors, issues, ignored, 'השם קצר מדי. כתבו לפחות שתי אותיות.');
 
-    const phoneMessage = phoneProblem(row.values.get('טלפון') ?? '');
-    if (phoneMessage) errors.push({ header: 'טלפון', message: phoneMessage });
-    const emailMessage = emailProblem(row.values.get('מייל') ?? '');
-    if (emailMessage) errors.push({ header: 'מייל', message: emailMessage });
+    if (phoneProblem(row.values.get('טלפון') ?? '')) {
+      recordProblem(row, 'client', 'טלפון', errors, issues, ignored, 'הטלפון לא ברור. כתבו מספר טלפון, למשל 0501234567.');
+    }
+    if (emailProblem(row.values.get('מייל') ?? '')) {
+      recordProblem(row, 'client', 'מייל', errors, issues, ignored, 'המייל לא נראה תקין. בדקו שהוא מלא, למשל name@example.com.');
+    }
 
     const birth = dateProblem(row.values.get('תאריך לידה') ?? '', input.today, 'תאריך לידה');
-    if (birth.error) errors.push({ header: 'תאריך לידה', message: birth.error });
+    if (birth.error) recordProblem(row, 'client', 'תאריך לידה', errors, issues, ignored, birth.error, birth.suggestion);
     const contact = dateProblem(row.values.get('תאריך קשר אחרון') ?? '', input.today, 'תאריך קשר אחרון');
-    if (contact.error) errors.push({ header: 'תאריך קשר אחרון', message: contact.error });
+    if (contact.error) recordProblem(row, 'client', 'תאריך קשר אחרון', errors, issues, ignored, contact.error, contact.suggestion);
+    const joined = dateProblem(row.values.get('תאריך חתימה') ?? '', input.today, 'תאריך חתימה');
+    if (joined.error) recordProblem(row, 'client', 'תאריך חתימה', errors, issues, ignored, joined.error, joined.suggestion);
 
     const notes = (row.values.get('הערות') ?? '').trim();
-    if (notes.length > 500) errors.push({ header: 'הערות', message: 'ההערות ארוכות מדי' });
+    if (notes.length > 500) recordProblem(row, 'client', 'הערות', errors, issues, ignored, 'ההערות ארוכות מדי. קצרו אותן ל-500 תווים.');
+
+    const gatheringRaw = (row.values.get('גיוס חדש') ?? '').trim();
+    if (wide && gatheringRaw && gatheringRaw !== 'כן' && gatheringRaw !== 'לא') {
+      recordProblem(row, 'client', 'גיוס חדש', errors, issues, ignored, 'גיוס חדש יכול להיות כן או לא. כתבו כן או לא.');
+    }
 
     const sourceRaw = (row.values.get('מקור לקוח') ?? '').trim();
     const source = sourceRaw ? matchName(input.sources, sourceRaw) : null;
-    if (sourceRaw && !source) errors.push({ header: 'מקור לקוח', message: 'מקור הלקוח לא נמצא בקטלוג' });
+    if (sourceRaw && !source) {
+      recordProblem(row, 'client', 'מקור לקוח', errors, issues, ignored, 'מקור הלקוח לא נמצא ברשימה. בחרו מקור מהרשימה, או השאירו את התא ריק.');
+    }
 
-    const known = digits ? input.knownByDigits.get(digits) : undefined;
-    if (known?.archived) errors.push({ header: 'ת"ז', message: 'הלקוח בארכיון' });
+    const namesakes = fullName.length >= 2 ? (input.knownByName?.get(fullName) ?? []) : [];
+    const activeNamesakes = namesakes.filter((item) => !item.archived);
+    let known: KnownClient | undefined = digits ? input.knownByDigits.get(digits) : undefined;
+    let setIdNumber = false;
+    if (!digits && fullName.length >= 2) {
+      const only = activeNamesakes.length === 1 ? activeNamesakes[0] : undefined;
+      if ((unidentifiedNames.get(fullName) ?? 0) > 1) {
+        recordProblem(row, 'client', 'שם משפחה', errors, issues, ignored, 'השם מופיע יותר מפעם אחת בקובץ בלי ת"ז. הוסיפו ת"ז כדי להבדיל ביניהם');
+      }
+      if (activeNamesakes.length > 1) {
+        recordProblem(row, 'client', 'שם משפחה', errors, issues, ignored, 'יש במערכת יותר מלקוח אחד עם השם הזה. הוסיפו ת"ז');
+      } else if (only) {
+        known = { id: only.id, normalizedName: only.normalizedName, archived: false };
+      } else if (namesakes.some((item) => item.archived)) {
+        recordProblem(row, 'client', 'שם משפחה', errors, issues, ignored, 'לקוח עם השם הזה נמצא בארכיון');
+      }
+    } else if (digits && !known && activeNamesakes.length === 1 && activeNamesakes[0]?.hasIdNumber === false) {
+      const only = activeNamesakes[0];
+      known = { id: only.id, normalizedName: only.normalizedName, archived: false };
+      setIdNumber = true;
+    }
+    if (known?.archived) recordProblem(row, 'client', 'ת"ז', errors, issues, ignored, 'הלקוח בארכיון. שחזרו אותו מהארכיון לפני הייבוא.');
     if (fullName.length >= 2) {
       const owner = seenNames.get(fullName);
-      if (owner && owner !== digits) errors.push({ header: 'שם משפחה', message: 'כבר יש בקובץ לקוח עם אותו שם' });
+      if (owner !== undefined && owner !== (digits ?? '')) {
+        recordProblem(row, 'client', 'שם משפחה', errors, issues, ignored, 'כבר יש בקובץ לקוח עם אותו שם');
+      }
       const existingName = input.activeNames.find((item) => item.normalizedName === fullName);
-      if (existingName && existingName.id !== known?.id) {
-        errors.push({ header: 'שם משפחה', message: 'כבר קיים לקוח עם אותו שם' });
+      if (existingName && known && existingName.id !== known.id) {
+        recordProblem(row, 'client', 'שם משפחה', errors, issues, ignored, 'כבר קיים לקוח עם אותו שם');
+      } else if (existingName && !known && digits) {
+        recordProblem(row, 'client', 'שם משפחה', errors, issues, ignored, 'כבר קיים לקוח עם אותו שם');
       }
     }
 
+    const key = clientKeyOf(digits, fullName);
     const status = errors.length > 0 ? 'error' : known ? 'update' : 'new';
+    const labeledIssues = relabelIssues(row, issues);
     lines.push({
       sheet: CLIENT_SHEET,
       row: row.row,
       status,
       title: fullName || 'ללא שם',
       idMask: digits ? maskIdNumber(digits) : '—',
-      errors,
+      errors: relabel(row, errors),
+      ...(labeledIssues.length > 0 ? { issues: labeledIssues, cells: rowCells(row, 'client') } : {}),
     });
     if (digits) seenIds.add(digits);
     if (fullName.length >= 2 && !seenNames.has(fullName)) seenNames.set(fullName, digits ?? '');
+    if (known) knownByKey.set(key, known);
     if (status === 'error') {
-      if (digits) clientErrors.add(digits);
+      clientErrors.add(key);
       continue;
     }
-    if (!digits) continue;
     clients.push({
       row: row.row,
       status: known ? 'update' : 'new',
+      key,
       digits,
+      setIdNumber,
       existingId: known?.id ?? null,
       fullName,
       phone: (row.values.get('טלפון') ?? '').trim() || null,
       email: (row.values.get('מייל') ?? '').trim() || null,
       birthDate: birth.iso,
       sourceId: source?.id ?? null,
+      joinedOn: joined.iso,
       lastContactOn: contact.iso,
       notes: notes || null,
     });
@@ -385,64 +902,108 @@ export function assessWorkbook(input: {
   const products: ProductWrite[] = [];
   const seenAssets = new Set<string>();
   let aumAgorot = 0n;
+  let outsideAgorot = 0n;
 
-  for (const row of input.products) {
+  for (const row of sheetProducts) {
     const idRaw = row.values.get('ת"ז לקוח') ?? '';
     if (isExampleId(idRaw)) continue;
     const errors: CellError[] = [];
-    const problem = israeliIdProblem(idRaw);
-    const digits = canonicalIsraeliId(idRaw);
-    if (problem === 'empty') errors.push({ header: 'ת"ז לקוח', message: 'חסרה תעודת זהות' });
-    else if (problem === 'format' || problem === 'checksum') errors.push({ header: 'ת"ז לקוח', message: 'ת"ז לא תקינה' });
+    const issues: CellIssue[] = [];
+    const idReview = reviewIsraeliId(idRaw);
+    const digits = row.clientKey ? canonicalIsraeliId(idRaw) : idReview.digits;
+    if (!row.clientKey && idRaw.trim() && idReview.message) {
+      recordProblem(row, 'product', 'ת"ז לקוח', errors, issues, ignored, idReview.message, idReview.suggestion);
+    } else if (!row.clientKey && !idRaw.trim()) {
+      recordProblem(row, 'product', 'ת"ז לקוח', errors, issues, ignored, 'חסרה תעודת זהות. כתבו את ת"ז של הלקוח מגיליון הלקוחות.');
+    }
+    const key = row.clientKey ?? digits;
 
-    const known = digits ? input.knownByDigits.get(digits) : undefined;
-    const inFile = digits ? clients.some((client) => client.digits === digits) : false;
-    if (digits && clientErrors.has(digits)) {
-      errors.push({ header: 'ת"ז לקוח', message: 'לשורת הלקוח של תעודת הזהות הזו יש שגיאה' });
-    } else if (digits && !known && !inFile) {
-      errors.push({ header: 'ת"ז לקוח', message: 'אין לקוח עם תעודת הזהות הזו בגיליון או במערכת' });
+    const known = key ? (knownByKey.get(key) ?? (digits ? input.knownByDigits.get(digits) : undefined)) : undefined;
+    const inFile = key ? clients.some((client) => client.key === key) : false;
+    if (key && clientErrors.has(key)) {
+      recordProblem(row, 'product', 'ת"ז לקוח', errors, issues, ignored, wide ? 'לשורת הלקוח יש שגיאה. תקנו קודם את שורת הלקוח.' : 'לשורת הלקוח של תעודת הזהות הזו יש שגיאה. תקנו קודם את שורת הלקוח.');
+    } else if (key && !known && !inFile) {
+      recordProblem(row, 'product', 'ת"ז לקוח', errors, issues, ignored, 'אין לקוח עם תעודת הזהות הזו בגיליון או במערכת');
     } else if (known?.archived) {
-      errors.push({ header: 'ת"ז לקוח', message: 'הלקוח בארכיון' });
+      recordProblem(row, 'product', 'ת"ז לקוח', errors, issues, ignored, 'הלקוח בארכיון. שחזרו אותו מהארכיון לפני הייבוא.');
     }
 
-    const companyRaw = (row.values.get('חברה') ?? '').trim();
-    const company = companyRaw ? matchName(input.institutions, companyRaw) : null;
-    if (!companyRaw) errors.push({ header: 'חברה', message: 'חסרה חברה' });
-    else if (!company) errors.push({ header: 'חברה', message: 'החברה לא נמצאת ברשימת החברות' });
+    const companyRaw = normalizeClientName(row.values.get('חברה') ?? '');
+    const bankManaged = wide && row.outsideSystem === true && !companyRaw;
+    const realInstitutions = input.institutions.filter((item) => !isPendingId(item.id));
+    const companySuggestion =
+      companyRaw && !matchName(realInstitutions, companyRaw)
+        ? suggestCompanyName(companyRaw, realInstitutions.map((item) => item.nameHe))
+        : null;
+    const companyIgnored = companySuggestion != null && ignored.has(cellKey('product', row.lineKey ?? String(row.row), 'חברה'));
+    const company = bankManaged
+      ? (input.outsideInstitution ?? null)
+      : companyRaw
+        ? matchName(companySuggestion && !companyIgnored ? realInstitutions : input.institutions, companyRaw)
+        : null;
+    if (companySuggestion && !companyIgnored) {
+      recordProblem(
+        row,
+        'product',
+        'חברה',
+        errors,
+        issues,
+        ignored,
+        `השם „${companyRaw}” דומה לחברה „${companySuggestion}” שכבר קיימת. אם זו אותה חברה, אשרו את התיקון.`,
+        companySuggestion,
+      );
+    } else if (!companyRaw && !company) {
+      recordProblem(row, 'product', 'חברה', errors, issues, ignored, wide ? 'חסר יצרן לסכום הזה' : 'חסרה חברה');
+    } else if (!company) {
+      recordProblem(row, 'product', 'חברה', errors, issues, ignored, 'החברה לא נמצאת ברשימת החברות');
+    }
+    const outsideSystem = company?.outsideSystem === true;
+    const override = row.lineKey ? input.overrides?.get(row.lineKey) : undefined;
 
     const productRaw = (row.values.get('סוג מוצר') ?? '').trim();
-    const product = productRaw ? matchName(input.catalogProducts, productRaw) : null;
-    if (!productRaw) errors.push({ header: 'סוג מוצר', message: 'חסר סוג מוצר' });
-    else if (!product) errors.push({ header: 'סוג מוצר', message: 'סוג המוצר לא נמצא בקטלוג' });
-    else if (product.active === false) errors.push({ header: 'סוג מוצר', message: 'סוג המוצר לא פעיל' });
+    const product = productRaw ? (input.productMap?.get(productRaw) ?? matchName(input.catalogProducts, productRaw)) : null;
+    if (!productRaw) recordProblem(row, 'product', 'סוג מוצר', errors, issues, ignored, 'חסר סוג מוצר. כתבו את סוג המוצר מהרשימה.');
+    else if (!product) recordProblem(row, 'product', 'סוג מוצר', errors, issues, ignored, 'סוג המוצר לא נמצא ברשימה. בדקו את האיות, או בחרו סוג מהרשימה.');
+    else if (product.active === false) recordProblem(row, 'product', 'סוג מוצר', errors, issues, ignored, 'סוג המוצר לא פעיל. בחרו סוג מוצר פעיל.');
 
     const track = (row.values.get('מסלול') ?? '').trim();
-    if (track.length > 120) errors.push({ header: 'מסלול', message: 'שם המסלול ארוך מדי' });
+    if (track.length > 120) recordProblem(row, 'product', 'מסלול', errors, issues, ignored, 'שם המסלול ארוך מדי. קצרו אותו.');
     const investmentRaw = (row.values.get('מסלול השקעה') ?? '').trim();
     const allowsTrack = product?.allowsInvestmentTrack === true;
     let investmentTrackId: string | null = null;
     if (investmentRaw && !allowsTrack) {
-      errors.push({ header: 'מסלול השקעה', message: 'למוצר הזה אין מסלול השקעה' });
+      recordProblem(row, 'product', 'מסלול השקעה', errors, issues, ignored, 'למוצר הזה אין מסלול השקעה. השאירו את התא ריק.');
     } else if (investmentRaw) {
       const matchedTrack = matchName(input.tracks ?? [], investmentRaw);
-      if (!matchedTrack) errors.push({ header: 'מסלול השקעה', message: 'מסלול ההשקעה לא נמצא ברשימה' });
+      if (!matchedTrack) recordProblem(row, 'product', 'מסלול השקעה', errors, issues, ignored, 'מסלול ההשקעה לא נמצא ברשימה. בדקו את האיות.');
       else investmentTrackId = matchedTrack.id;
     }
     const policy = (row.values.get('מספר פוליסה/חשבון') ?? '').trim();
-    if (policy.length > 80) errors.push({ header: 'מספר פוליסה/חשבון', message: 'מספר הפוליסה ארוך מדי' });
+    if (policy.length > 80) recordProblem(row, 'product', 'מספר פוליסה/חשבון', errors, issues, ignored, 'מספר הפוליסה ארוך מדי. קצרו אותו.');
 
-    const balance = moneyField(row.values.get('יתרה צבורה (₪)') ?? '', 'יתרה צבורה (₪)', errors);
-    const monthly = moneyField(row.values.get('הפקדה חודשית (₪)') ?? '', 'הפקדה חודשית (₪)', errors);
-    const oneTime = moneyField(row.values.get('הפקדה חד-פעמית כולל ניוד (₪)') ?? '', 'הפקדה חד-פעמית כולל ניוד (₪)', errors);
+    const balanceReview = moneyProblem(row.values.get('יתרה צבורה (₪)') ?? '');
+    if (balanceReview.error) recordProblem(row, 'product', 'יתרה צבורה (₪)', errors, issues, ignored, balanceReview.error, balanceReview.suggestion);
+    const balance = balanceReview.agorot;
+    const monthlyRaw = override?.monthlyDeposit !== undefined ? (override.monthlyDeposit ?? '') : (row.values.get('הפקדה חודשית (₪)') ?? '');
+    const monthlyReview = moneyProblem(monthlyRaw);
+    if (monthlyReview.error) recordProblem(row, 'product', 'הפקדה חודשית (₪)', errors, issues, ignored, monthlyReview.error, monthlyReview.suggestion);
+    const monthly = monthlyReview.agorot;
+    const oneTimeReview = moneyProblem(row.values.get('הפקדה חד-פעמית כולל ניוד (₪)') ?? '');
+    if (oneTimeReview.error) recordProblem(row, 'product', 'הפקדה חד-פעמית כולל ניוד (₪)', errors, issues, ignored, oneTimeReview.error, oneTimeReview.suggestion);
+    const oneTime = oneTimeReview.agorot;
+
+    const depositRaw = (row.values.get('סוג הפקדה') ?? '').trim();
+    const depositKind = depositRaw ? parseDepositKind(depositRaw) : null;
+    if (depositRaw && !depositKind) recordProblem(row, 'product', 'סוג הפקדה', errors, issues, ignored, 'סוג הפקדה לא מוכר');
 
     const opened = dateProblem(row.values.get('תאריך הצטרפות') ?? '', input.today, 'תאריך הצטרפות');
-    if (opened.error) errors.push({ header: 'תאריך הצטרפות', message: opened.error });
+    if (opened.error) recordProblem(row, 'product', 'תאריך הצטרפות', errors, issues, ignored, opened.error, opened.suggestion);
 
     const recruitRaw = (row.values.get('גיוס חדש') ?? '').trim();
     let newRecruitment = false;
     if (!recruitRaw || recruitRaw === 'לא') newRecruitment = false;
     else if (recruitRaw === 'כן') newRecruitment = true;
-    else errors.push({ header: 'גיוס חדש', message: 'גיוס חדש יכול להיות כן או לא' });
+    else recordProblem(row, 'product', 'גיוס חדש', errors, issues, ignored, 'גיוס חדש יכול להיות כן או לא. כתבו כן או לא.');
 
     const risks = product?.nameHe.trim() === 'סיכונים';
     const existingAsset =
@@ -455,50 +1016,126 @@ export function assessWorkbook(input: {
               asset.policyNumber === policy,
           )
         : undefined;
-    if (!existingAsset && !risks && balance == null && !errors.some((error) => error.header === 'יתרה צבורה (₪)')) {
-      errors.push({ header: 'יתרה צבורה (₪)', message: 'צריך להזין יתרה צבורה' });
+    const balanceInvalid = errors.some((error) => error.header === 'יתרה צבורה (₪)');
+    if (balance == null && !balanceInvalid && (wide || (!existingAsset && !risks))) {
+      recordProblem(row, 'product', 'יתרה צבורה (₪)', errors, issues, ignored, wide ? 'חסר סכום ליצרן הזה' : 'צריך להזין יתרה צבורה');
     }
-    if (newRecruitment && (oneTime ?? 0) <= 0 && (monthly ?? 0) <= 0) {
-      errors.push({ header: 'גיוס חדש', message: 'גיוס חדש דורש סכום הפקדה' });
+    if (!wide && newRecruitment && (oneTime ?? 0) <= 0 && (monthly ?? 0) <= 0) {
+      recordProblem(row, 'product', 'גיוס חדש', errors, issues, ignored, 'גיוס חדש דורש סכום הפקדה. כתבו הפקדה חד-פעמית או הפקדה חודשית.');
     }
 
-    const assetKey = `${digits ?? ''}|${company?.id ?? ''}|${product?.id ?? ''}|${policy}`;
-    if (digits && company && product && seenAssets.has(assetKey)) {
-      errors.push({ header: 'מספר פוליסה/חשבון', message: 'המוצר מופיע פעמיים בקובץ' });
+    const pension = product != null && PENSION_PRODUCTS.has(product.nameHe.trim());
+    const gatheringEligible = wide && !existingAsset && !outsideSystem;
+    const gatheringWanted = override?.newRecruitment ?? newRecruitment;
+    let dealDate: string | null = null;
+    if (wide) {
+      newRecruitment = gatheringEligible && gatheringWanted;
+      if (override?.dealDate !== undefined) {
+        const chosen = dateProblem(override.dealDate ?? '', input.today, 'תאריך עסקה');
+        if (newRecruitment && chosen.error) recordProblem(row, 'product', 'תאריך עסקה', errors, issues, ignored, chosen.error, chosen.suggestion);
+        dealDate = chosen.iso;
+      } else {
+        dealDate = opened.iso;
+      }
+      if (newRecruitment && !dealDate && !errors.some((error) => error.header === 'תאריך עסקה' || error.header === 'תאריך הצטרפות')) {
+        recordProblem(
+          row,
+          'product',
+          'תאריך הצטרפות',
+          errors,
+          issues,
+          ignored,
+          'חסר תאריך חתימה לגיוס חדש',
+          undefined,
+          'error',
+          'חסר תאריך חתימה לגיוס חדש. מלאו את תאריך העסקה בשורה.',
+        );
+      }
+      const monthlyInvalid = errors.some((error) => error.header === 'הפקדה חודשית (₪)');
+      if (newRecruitment && pension && (monthly ?? 0) <= 0 && !monthlyInvalid) {
+        recordProblem(
+          row,
+          'product',
+          'הפקדה חודשית (₪)',
+          errors,
+          issues,
+          ignored,
+          'חסרה הפקדה חודשית לגיוס חדש בקרן פנסיה',
+          undefined,
+          'error',
+          'חסרה הפקדה חודשית לגיוס חדש בקרן פנסיה. מלאו אותה בשורה. אין לגזור אותה מהסכום.',
+        );
+      }
+    }
+    const gathering: GatheringView | undefined =
+      wide && row.lineKey
+        ? {
+            key: row.lineKey,
+            eligible: gatheringEligible,
+            newRecruitment: gatheringEligible && gatheringWanted,
+            dealDate: gatheringEligible ? dealDate : null,
+            monthlyDeposit: monthlyRaw.trim() || null,
+            monthlyRequired: pension,
+          }
+        : undefined;
+
+    const assetKey = `${key ?? ''}|${company?.id ?? ''}|${product?.id ?? ''}|${policy}`;
+    if (key && company && product && seenAssets.has(assetKey)) {
+      recordProblem(
+        row,
+        'product',
+        'מספר פוליסה/חשבון',
+        errors,
+        issues,
+        ignored,
+        wide ? 'כבר יש בשורה מוצר עם אותה חברה ואותו סוג מוצר בקטלוג' : 'המוצר מופיע פעמיים בקובץ',
+      );
     }
 
     const status = errors.length > 0 ? 'error' : existingAsset ? 'update' : 'new';
+    const labeledIssues = relabelIssues(row, issues);
     lines.push({
       sheet: PRODUCT_SHEET,
       row: row.row,
       status,
-      title: [companyRaw, productRaw].filter(Boolean).join(' · ') || 'מוצר',
+      title: [companyRaw || company?.nameHe, productRaw].filter(Boolean).join(' · ') || 'מוצר',
       idMask: digits ? maskIdNumber(digits) : '—',
-      errors,
+      errors: relabel(row, errors),
+      ...(labeledIssues.length > 0 ? { issues: labeledIssues, cells: rowCells(row, 'product') } : {}),
+      ...(gathering ? { gathering } : {}),
+      ...(outsideSystem ? { outsideSystem: true } : {}),
     });
-    if (digits && company && product) seenAssets.add(assetKey);
-    if (status === 'error' || !digits || !company || !product) continue;
-    if (balance != null) aumAgorot += BigInt(balance);
+    if (key && company && product) seenAssets.add(assetKey);
+    if (status === 'error' || !key || !company || !product) continue;
+    if (balance != null) {
+      if (outsideSystem) outsideAgorot += BigInt(balance);
+      else aumAgorot += BigInt(balance);
+    }
     products.push({
       row: row.row,
+      ...(row.lineKey ? { lineKey: row.lineKey } : {}),
       status: existingAsset ? 'update' : 'new',
-      digits,
+      clientKey: key,
       existingClientId: known?.id ?? null,
       institutionId: company.id,
+      institutionName: company.nameHe,
       productId: product.id,
       productName: product.nameHe,
+      depositKind,
       trackName: track || null,
       investmentTrackId,
       policyNumber: policy || null,
       balanceAgorot: balance,
       monthlyAgorot: monthly,
       oneTimeAgorot: oneTime,
-      openedOn: opened.iso ?? input.today,
+      openedOn: (newRecruitment ? dealDate : null) ?? opened.iso ?? input.today,
       newRecruitment,
+      ...(outsideSystem ? { outsideSystem: true } : {}),
+      ...(wide && newRecruitment ? { gatheringOneTimeAgorot: pension ? null : balance } : {}),
     });
   }
 
-  return { lines, clients, products, aumAgorot };
+  return { lines, clients, products, aumAgorot, outsideAgorot, whitespaceNames };
 }
 
 function listFormula(column: string, count: number): string {
@@ -637,12 +1274,14 @@ export async function buildImportTemplate(input: {
     'הוראות לייבוא לקוחות ומוצרים',
     'מלאו את הגיליון לקוחות ואת הגיליון מוצרים. שורת הכותרת חייבת להישאר בעברית.',
     'המערכת מזהה עמודות לפי שם הכותרת, לא לפי המיקום שלהן.',
-    'תעודת זהות היא חובה, כולל ספרת ביקורת. אפשר להזין אותה עם אפס מוביל או בלעדיו. שם משפחה הוא חובה.',
+    'שם משפחה הוא חובה. תעודת זהות לא חובה, אבל אם היא מוזנת היא נבדקת כולל ספרת ביקורת. אפשר להזין אותה עם אפס מוביל או בלעדיו.',
+    'לקוח בלי תעודת זהות מזוהה לפי השם המלא. אם מוסיפים לו תעודת זהות מאוחר יותר, הוא מתעדכן ולא נוצר לקוח כפול. שורה בגיליון מוצרים צריכה תעודת זהות של לקוח.',
     'עמודות תעודת הזהות ומספר הפוליסה הן טקסט, כדי שאפסים מובילים יישמרו. תאריכים הם dd/mm/yyyy. סכומי השקלים הם מספרים עם מפריד אלפים.',
     'מקור לקוח, חברה, סוג מוצר ומסלול השקעה נבחרים מהרשימה הנפתחת. הרשימות נבנות מהקטלוג של המשרד. מסלול השקעה הוא אופציונלי, ורק לגמל, השתלמות, גמל להשקעה, פנסיה וחיסכון.',
     'גיוס חדש: לא הוא ברירת המחדל. המוצר נשמר כהחזקה קיימת, עם יתרה ושכר בסיס, בלי עמלת היקף.',
     'גיוס חדש: כן יוצר גם עסקה במסלול הרגיל, ודורש סכום הפקדה חודשית או חד-פעמית.',
-    'העלאה חוזרת של אותו קובץ מעדכנת לקוח לפי תעודת זהות, ומוצר לפי לקוח, חברה, סוג מוצר ומספר פוליסה. היא לא יוצרת כפילות.',
+    'העלאה חוזרת של אותו קובץ מעדכנת לקוח לפי תעודת זהות, או לפי השם המלא כשאין תעודת זהות, ומוצר לפי לקוח, חברה, סוג מוצר ומספר פוליסה. היא לא יוצרת כפילות.',
+    `אפשר להעלות גם את קובץ תיק הלקוחות, עם הגיליון "${WIDE_SHEET}": שורה לכל לקוח, ועמודות יצרן וסכום לכל סוג מוצר.`,
     'תא ריק בעדכון לא מוחק ערך שכבר שמור.',
     `שורת הדוגמה מסומנת בתעודת זהות "${EXAMPLE_ID_TOKEN}". הייבוא מתעלם ממנה. אל תשתמשו בפרטים אמיתיים בשורה הזו.`,
     'אפשר לייבא עד 5,000 שורות, וקובץ עד 5MB. לא נשמר עותק של הקובץ.',

@@ -19,6 +19,9 @@ if (testDatabaseUrl) {
   const importSql = await readFile(path.join(migrationsDir, '018_client_import.sql'), 'utf8');
   const revenueSql = await readFile(path.join(migrationsDir, '019_dashboard_revenue.sql'), 'utf8');
   const quarterlySql = await readFile(path.join(migrationsDir, '020_quarterly_balances.sql'), 'utf8');
+  const depositKindSql = await readFile(path.join(migrationsDir, '025_asset_deposit_kind.sql'), 'utf8');
+  const splitGemelSql = await readFile(path.join(migrationsDir, '026_split_gemel_study.sql'), 'utf8');
+  const outsideSystemSql = await readFile(path.join(migrationsDir, '027_outside_system_institution.sql'), 'utf8');
   const pool = new pg.Pool({ connectionString: testDatabaseUrl, connectionTimeoutMillis: 2000 });
   try {
     const client = await pool.connect();
@@ -96,6 +99,21 @@ if (testDatabaseUrl) {
          WHERE conname = 'client_asset_balances_source_check'`,
       );
       if (!quarterly.rows[0]?.ok || !sourceCheck.rows[0]?.def?.includes('manual')) await client.query(quarterlySql);
+      const depositKind = await client.query<{ ok: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'client_assets' AND column_name = 'deposit_kind'
+         ) AS ok`,
+      );
+      if (!depositKind.rows[0]?.ok) await client.query(depositKindSql);
+      const splitGemel = await client.query<{ ok: boolean }>(
+        `SELECT to_regprocedure('public.seed_split_gemel_study_for_current_tenant()') IS NOT NULL AS ok`,
+      );
+      if (!splitGemel.rows[0]?.ok) await client.query(splitGemelSql);
+      const outsideSystem = await client.query<{ ok: boolean }>(
+        `SELECT to_regprocedure('public.seed_outside_system_institution_for_current_tenant()') IS NOT NULL AS ok`,
+      );
+      if (!outsideSystem.rows[0]?.ok) await client.query(outsideSystemSql);
       await client.query('SELECT pg_advisory_unlock(842010)');
     } catch (error) {
       await client.query('SELECT pg_advisory_unlock(842010)').catch(() => undefined);

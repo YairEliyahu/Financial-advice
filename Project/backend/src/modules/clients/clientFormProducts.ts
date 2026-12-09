@@ -62,7 +62,7 @@ function toWrite(row: FormProductInput, index: number, today: string, productNam
   return {
     row: index + 1,
     status: row.assetId ? 'update' : 'new',
-    digits: '',
+    clientKey: '',
     existingClientId: null,
     institutionId: row.institutionId,
     productId: row.productId,

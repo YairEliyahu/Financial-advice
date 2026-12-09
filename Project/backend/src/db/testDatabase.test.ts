@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { assertNotNeonHost, isNeonHost } from '../../../shared/refuseNeon.js';
+import { assertLocalDatabase, assertNotNeonHost, isNeonHost } from '../../../shared/refuseNeon.js';
+import { purgeTenant } from '../test/purgeTenant.js';
 import { installTestDatabaseEnv } from './testDatabase.js';
 import { deletionOrder } from '../../db/deletionOrder.js';
 
@@ -85,5 +87,38 @@ describe('deletion order', () => {
     expect(order.indexOf('deals')).toBeLessThan(order.indexOf('client_assets'));
     expect(order.indexOf('client_assets')).toBeLessThan(order.indexOf('clients'));
     expect(order.indexOf('tasks')).toBeLessThan(order.indexOf('clients'));
+  });
+});
+
+describe('local database guard for destructive helpers', () => {
+  it('accepts only this machine and refuses neon or any other host', () => {
+    expect(() => assertLocalDatabase(localUrl, 'X')).not.toThrow();
+    expect(() => assertLocalDatabase('postgres://postgres:postgres@localhost:5432/advisor_test', 'X')).not.toThrow();
+    expect(() => assertLocalDatabase('postgresql:///shadow_test?host=/tmp', 'X')).not.toThrow();
+    expect(() => assertLocalDatabase(neonUrl, 'X')).toThrow(/neon\.tech/);
+    expect(() => assertLocalDatabase('postgresql://u:p@db.example.com:5432/shadow_test', 'X')).toThrow(/not local/);
+    expect(() => assertLocalDatabase('postgresql://u:p@localhost/x?host=db.example.com', 'X')).toThrow(/not local/);
+    expect(() => assertLocalDatabase(undefined, 'X')).toThrow(/required/);
+  });
+
+  it('makes purgeTenant refuse a non-local owner database before connecting', async () => {
+    const saved = { migration: process.env.MIGRATION_DATABASE_URL, test: process.env.TEST_DATABASE_URL };
+    try {
+      process.env.MIGRATION_DATABASE_URL = neonUrl;
+      await expect(purgeTenant('00000000-0000-4000-8000-000000000000')).rejects.toThrow(/neon\.tech/);
+      process.env.MIGRATION_DATABASE_URL = 'postgresql://u:p@db.example.com:5432/shadow_test';
+      await expect(purgeTenant('00000000-0000-4000-8000-000000000000')).rejects.toThrow(/not local/);
+    } finally {
+      if (saved.migration === undefined) delete process.env.MIGRATION_DATABASE_URL;
+      else process.env.MIGRATION_DATABASE_URL = saved.migration;
+      if (saved.test !== undefined) process.env.TEST_DATABASE_URL = saved.test;
+    }
+  });
+
+  it('keeps purgeTenant and the e2e cleanup scripts out of every npm script', () => {
+    for (const file of ['package.json', '../frontend/package.json']) {
+      const scripts = Object.values((JSON.parse(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')) as { scripts: Record<string, string> }).scripts);
+      expect(scripts.filter((script) => /purgeTenant|src\/test\/|e2eDelete/.test(script))).toEqual([]);
+    }
   });
 });

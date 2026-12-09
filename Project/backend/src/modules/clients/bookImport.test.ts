@@ -134,8 +134,9 @@ describe('client and product workbook', () => {
     const checksum = assessed.lines.find((line) => line.title === 'בדוי שגוי');
     const company = assessed.lines.find((line) => line.title.includes('חברה שלא קיימת'));
     const missing = assessed.lines.find((line) => line.idMask.endsWith('0026') || line.title === 'הפניקס · חיסכון');
-    expect(email?.errors).toEqual([{ header: 'מייל', message: 'מייל לא תקין' }]);
-    expect(checksum?.errors).toContainEqual({ header: 'ת"ז', message: 'ת"ז לא תקינה' });
+    expect(email?.errors).toEqual([{ header: 'מייל', message: 'המייל לא נראה תקין. בדקו שהוא מלא, למשל name@example.com.' }]);
+    expect(checksum?.errors).toContainEqual({ header: 'ת"ז', message: 'ספרת הביקורת בת"ז לא תואמת. בדקו את המספר מול תעודת הזהות.' });
+    expect(checksum?.issues?.find((issue) => issue.header === 'ת"ז')?.suggestion).toBeUndefined();
     expect(company?.errors).toContainEqual({ header: 'חברה', message: 'החברה לא נמצאת ברשימת החברות' });
     expect(missing?.errors).toContainEqual({
       header: 'ת"ז לקוח',
@@ -150,7 +151,7 @@ describe('client and product workbook', () => {
       const clients = workbook.addWorksheet(CLIENT_SHEET);
       const products = workbook.addWorksheet(PRODUCT_SHEET);
       addMappedRow(clients, clientHeaders, {
-        'ת"ז': '18',
+        'ת"ז': '000000018',
         'שם פרטי': 'בדוי',
         'שם משפחה': 'אלמוני',
         'מקור לקוח': 'גויס עצמאית',
@@ -181,7 +182,7 @@ describe('client and product workbook', () => {
     expect(assessed.lines.map((line) => line.status)).toEqual(['new', 'new']);
     expect(assessed.clients[0]?.digits).toBe('000000018');
     expect(assessed.clients[0]?.fullName).toBe('בדוי אלמוני');
-    expect(assessed.products[0]?.digits).toBe('000000018');
+    expect(assessed.products[0]?.clientKey).toBe('000000018');
     expect(assessed.products[0]?.balanceAgorot).toBe(1_000_050);
     expect(assessed.products[0]?.newRecruitment).toBe(false);
     expect(assessed.aumAgorot).toBe(1_000_050n);

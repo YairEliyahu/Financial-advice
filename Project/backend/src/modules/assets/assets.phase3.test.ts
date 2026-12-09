@@ -235,6 +235,6 @@ describe('client assets', () => {
       { managedByMe: true, status: 'closed', balanceAgorot: 999999 },
       { managedByMe: false, status: 'active', balanceAgorot: null },
     ]);
-    expect(totals).toEqual({ managedAgorot: 100000, externalAgorot: 40000 });
+    expect(totals).toEqual({ managedAgorot: 100000, externalAgorot: 40000, outsideAgorot: 0 });
   });
 });

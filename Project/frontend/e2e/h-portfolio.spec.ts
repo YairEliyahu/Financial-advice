@@ -32,7 +32,7 @@ async function tap(target: Locator): Promise<void> {
 
 async function openPortfolio(page: Page, onPhone: boolean): Promise<void> {
   if (onPhone) {
-    await tap(page.getByRole('button', { name: 'עוד' }));
+    await tap(page.getByRole('button', { name: 'עוד', exact: true }));
     await tap(page.locator('#more-nav').getByRole('link', { name: 'פילוח תיק' }));
   } else {
     await tap(page.locator('.side-nav').getByRole('link', { name: 'פילוח תיק' }));

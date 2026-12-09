@@ -1,6 +1,6 @@
 import { annualPaymentOnceValue, labels, phoenixMergedValue, type CommissionKind, type DecisionKey } from '../../../../shared/labels.js';
 import { DomainError } from '../../domain/errors.js';
-import { queryRows, withTenantTransaction } from '../../db/transaction.js';
+import { queryRows, withTenantTransaction, type Db } from '../../db/transaction.js';
 import { quoteSettings, type SettingsRateRule } from '../commission/settings.resolver.js';
 import { formatRatePercent } from '../commission/money.js';
 import * as agreementsModel from '../agreements/agreements.model.js';
@@ -99,7 +99,11 @@ export async function listProducts(tenantId: string) {
 }
 
 export async function createProduct(tenantId: string, nameHe: string) {
-  return withTenantTransaction(tenantId, (db) => settingsModel.insertProduct(db, tenantId, nameHe));
+  return withTenantTransaction(tenantId, (db) => createProductOn(db, tenantId, nameHe));
+}
+
+export function createProductOn(db: Db, tenantId: string, nameHe: string) {
+  return settingsModel.insertProduct(db, tenantId, nameHe);
 }
 
 export async function updateProduct(tenantId: string, id: string, input: { nameHe?: string; active?: boolean }) {
@@ -118,24 +122,30 @@ export async function listInstitutions(tenantId: string) {
 }
 
 export async function createInstitution(tenantId: string, input: { nameHe: string; institutionTypeId: string | null }) {
-  return withTenantTransaction(tenantId, async (db) => {
-    const types = await settingsModel.listInstitutionTypes(db);
-    const typeName = types.find((item) => item.id === input.institutionTypeId)?.nameHe ?? null;
-    if (input.institutionTypeId && !typeName) {
-      throw new DomainError('SETTINGS_NOT_FOUND');
-    }
-    const id = await settingsModel.insertInstitution(db, tenantId, {
-      nameHe: input.nameHe,
-      institutionTypeId: input.institutionTypeId,
-      manufacturerType: manufacturerTypeFor(typeName),
-    });
-    const institutions = await settingsModel.listInstitutions(db);
-    const created = institutions.find((item) => item.id === id);
-    if (!created) {
-      throw new DomainError('SETTINGS_NOT_FOUND');
-    }
-    return created;
+  return withTenantTransaction(tenantId, (db) => createInstitutionOn(db, tenantId, input));
+}
+
+export async function createInstitutionOn(
+  db: Db,
+  tenantId: string,
+  input: { nameHe: string; institutionTypeId: string | null; manufacturerType?: 'INVESTMENT_HOUSE' | 'INSURANCE' },
+) {
+  const types = await settingsModel.listInstitutionTypes(db);
+  const typeName = types.find((item) => item.id === input.institutionTypeId)?.nameHe ?? null;
+  if (input.institutionTypeId && !typeName) {
+    throw new DomainError('SETTINGS_NOT_FOUND');
+  }
+  const id = await settingsModel.insertInstitution(db, tenantId, {
+    nameHe: input.nameHe,
+    institutionTypeId: input.institutionTypeId,
+    manufacturerType: manufacturerTypeFor(typeName) ?? input.manufacturerType ?? null,
   });
+  const institutions = await settingsModel.listInstitutions(db);
+  const created = institutions.find((item) => item.id === id);
+  if (!created) {
+    throw new DomainError('SETTINGS_NOT_FOUND');
+  }
+  return created;
 }
 
 export async function updateInstitution(

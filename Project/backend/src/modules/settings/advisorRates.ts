@@ -5,9 +5,13 @@ import { DomainError } from '../../domain/errors.js';
 import { jerusalemToday } from '../dashboard/dates.js';
 import { formatRatePercent } from '../commission/money.js';
 import * as agreementsModel from '../agreements/agreements.model.js';
+import { productScopeForName } from '../clawback/clawback.rules.js';
 import { copySettingsVersion } from './settings.model.js';
 
 export const PILOT_TENANT_ID = '11111111-1111-4111-8111-111111111111';
+
+export const COMBINED_GEMEL_STUDY = 'גמל והשתלמות';
+export const SPLIT_GEMEL_STUDY = ['קופת גמל', 'קרן השתלמות'] as const;
 
 const VAT = '0.18';
 const HQ = '0.10';
@@ -47,6 +51,15 @@ export interface AdvisorRateReport {
   untypedInstitutions: string[];
   institutionTypes: InstitutionTypeChange[];
   rules: RateChange[];
+  splitGemelStudy: SplitGemelStudyReport;
+}
+
+export interface SplitGemelStudyReport {
+  /** New types that are not in the catalog yet (migration 026 not applied); nothing is copied for them. */
+  missingProducts: string[];
+  rateRules: number;
+  partnerSplits: number;
+  clawbackTiers: number;
 }
 
 interface OpenVersion {
@@ -310,6 +323,8 @@ async function writeRates(db: Db, versionId: string, savings: string, gemel: str
        ('גמל והשתלמות', $3::numeric),
        ('גמל', $3::numeric),
        ('השתלמות', $3::numeric),
+       ('קופת גמל', $3::numeric),
+       ('קרן השתלמות', $3::numeric),
        ('גמל להשקעה', $3::numeric)
      ) AS seed(name_he, rate_value) ON p.name_he = seed.name_he
      WHERE r.agreement_version_id = $1
@@ -342,6 +357,8 @@ async function writeRates(db: Db, versionId: string, savings: string, gemel: str
        ('גמל והשתלמות', $3::numeric),
        ('גמל', $3::numeric),
        ('השתלמות', $3::numeric),
+       ('קופת גמל', $3::numeric),
+       ('קרן השתלמות', $3::numeric),
        ('גמל להשקעה', $3::numeric)
      ) AS seed(name_he, rate_value) ON p.name_he = seed.name_he
      WHERE p.tenant_id = ${tenant}
@@ -545,6 +562,125 @@ async function pensionBaseLabel(db: Db, versionId: string): Promise<string> {
   return labels.waiting;
 }
 
+/**
+ * Gives "קופת גמל" and "קרן השתלמות" every rate row, partner split, and clawback tier that
+ * "גמל והשתלמות" has on the version (null = every version, so a deal dated in an older version
+ * prices too). Each version gets copies of its own rows only. Adds only what is missing, so a
+ * second run changes nothing.
+ */
+export async function copySplitGemelStudy(db: Db, versionId: string | null): Promise<SplitGemelStudyReport> {
+  const tenant = tenantSql();
+  const present = await queryRows<{ name_he: string }>(
+    db,
+    `SELECT name_he FROM products WHERE tenant_id = ${tenant} AND name_he = ANY($1::text[])`,
+    [[...SPLIT_GEMEL_STUDY]],
+  );
+  const targets = SPLIT_GEMEL_STUDY.filter((name) => present.some((row) => row.name_he === name));
+  const report: SplitGemelStudyReport = {
+    missingProducts: SPLIT_GEMEL_STUDY.filter((name) => !targets.includes(name)),
+    rateRules: 0,
+    partnerSplits: 0,
+    clawbackTiers: 0,
+  };
+  if (targets.length === 0) return report;
+
+  await db.query(
+    `INSERT INTO product_variants (tenant_id, product_id, name_he, active)
+     SELECT target.tenant_id, target.id, variant.name_he, variant.active
+     FROM products source
+     JOIN product_variants variant ON variant.product_id = source.id AND variant.tenant_id = source.tenant_id
+     JOIN products target ON target.tenant_id = source.tenant_id AND target.name_he = ANY($2::text[])
+     WHERE source.tenant_id = ${tenant}
+       AND source.name_he = $1
+       AND NOT EXISTS (
+         SELECT 1 FROM product_variants existing
+         WHERE existing.tenant_id = target.tenant_id
+           AND existing.product_id = target.id
+           AND existing.name_he = variant.name_he
+       )`,
+    [COMBINED_GEMEL_STUDY, targets],
+  );
+
+  const rules = await db.query(
+    `INSERT INTO rate_rules (
+       tenant_id, agreement_version_id, product_id, variant_id, institution_type_id, institution_id,
+       kind, rate_type, rate_value, cap_shekels, calculation_base, payment_frequency,
+       is_exception, requires_manual_amount, pending_confirmation, active
+     )
+     SELECT r.tenant_id, r.agreement_version_id, target.id, target_variant.id, r.institution_type_id, r.institution_id,
+            r.kind, r.rate_type, r.rate_value, r.cap_shekels, r.calculation_base, r.payment_frequency,
+            r.is_exception, r.requires_manual_amount, r.pending_confirmation, r.active
+     FROM rate_rules r
+     JOIN products source ON source.id = r.product_id AND source.tenant_id = r.tenant_id AND source.name_he = $2
+     JOIN products target ON target.tenant_id = r.tenant_id AND target.name_he = ANY($3::text[])
+     LEFT JOIN product_variants source_variant ON source_variant.id = r.variant_id
+     LEFT JOIN product_variants target_variant
+       ON target_variant.tenant_id = r.tenant_id
+      AND target_variant.product_id = target.id
+      AND target_variant.name_he = source_variant.name_he
+     WHERE ($1::uuid IS NULL OR r.agreement_version_id = $1::uuid)
+       AND r.tenant_id = ${tenant}
+       AND r.active
+       AND (r.variant_id IS NULL OR target_variant.id IS NOT NULL)
+       AND NOT EXISTS (
+         SELECT 1 FROM rate_rules existing
+         WHERE existing.agreement_version_id = r.agreement_version_id
+           AND existing.product_id = target.id
+           AND existing.kind = r.kind
+           AND existing.variant_id IS NOT DISTINCT FROM target_variant.id
+           AND existing.institution_type_id IS NOT DISTINCT FROM r.institution_type_id
+           AND existing.institution_id IS NOT DISTINCT FROM r.institution_id
+       )`,
+    [versionId, COMBINED_GEMEL_STUDY, targets],
+  );
+  report.rateRules = rules.rowCount ?? 0;
+
+  const splits = await db.query(
+    `INSERT INTO partner_split_rules (tenant_id, agreement_version_id, product_id, rate)
+     SELECT s.tenant_id, s.agreement_version_id, target.id, s.rate
+     FROM partner_split_rules s
+     JOIN products source ON source.id = s.product_id AND source.tenant_id = s.tenant_id AND source.name_he = $2
+     JOIN products target ON target.tenant_id = s.tenant_id AND target.name_he = ANY($3::text[])
+     WHERE ($1::uuid IS NULL OR s.agreement_version_id = $1::uuid)
+       AND s.tenant_id = ${tenant}
+       AND NOT EXISTS (
+         SELECT 1 FROM partner_split_rules existing
+         WHERE existing.agreement_version_id = s.agreement_version_id
+           AND existing.product_id = target.id
+       )`,
+    [versionId, COMBINED_GEMEL_STUDY, targets],
+  );
+  report.partnerSplits = splits.rowCount ?? 0;
+
+  const sourceScope = productScopeForName(COMBINED_GEMEL_STUDY);
+  const targetScopes = [...new Set(targets.map((name) => productScopeForName(name)))].filter(
+    (scope): scope is NonNullable<typeof scope> => scope != null && scope !== sourceScope,
+  );
+  if (sourceScope && targetScopes.length > 0) {
+    const tiers = await db.query(
+      `INSERT INTO clawback_rules (
+         tenant_id, agreement_version_id, within_months, percent, from_month, to_month, product_scope, institution_id
+       )
+       SELECT c.tenant_id, c.agreement_version_id, c.within_months, c.percent, c.from_month, c.to_month, scope.name, c.institution_id
+       FROM clawback_rules c
+       CROSS JOIN unnest($3::text[]) AS scope(name)
+       WHERE ($1::uuid IS NULL OR c.agreement_version_id = $1::uuid)
+         AND c.tenant_id = ${tenant}
+         AND c.product_scope = $2
+         AND NOT EXISTS (
+           SELECT 1 FROM clawback_rules existing
+           WHERE existing.agreement_version_id = c.agreement_version_id
+             AND existing.product_scope = scope.name
+             AND existing.institution_id IS NOT DISTINCT FROM c.institution_id
+             AND existing.from_month = c.from_month
+         )`,
+      [versionId, sourceScope, targetScopes],
+    );
+    report.clawbackTiers = tiers.rowCount ?? 0;
+  }
+  return report;
+}
+
 export async function applyAdvisorRates(db: Db, today = jerusalemToday()): Promise<AdvisorRateReport> {
   await currentTenantId(db);
   const open = await openVersion(db);
@@ -559,6 +695,7 @@ export async function applyAdvisorRates(db: Db, today = jerusalemToday()): Promi
       untypedInstitutions: [],
       institutionTypes: [],
       rules: [],
+      splitGemelStudy: { missingProducts: [], rateRules: 0, partnerSplits: 0, clawbackTiers: 0 },
     };
   }
 
@@ -592,6 +729,7 @@ export async function applyAdvisorRates(db: Db, today = jerusalemToday()): Promi
   }
 
   await writeRates(db, targetId, savings, gemel);
+  const splitGemelStudy = await copySplitGemelStudy(db, null);
   await assignInstitutionTypes(db);
   const after = await readRates(db, targetId);
   const typesAfter = await readAssignedInstitutionTypes(db);
@@ -603,6 +741,7 @@ export async function applyAdvisorRates(db: Db, today = jerusalemToday()): Promi
      FROM manufacturers
      WHERE tenant_id = ${tenantSql()}
        AND institution_type_id IS NULL
+       AND NOT outside_system
      ORDER BY name_he`,
   );
   return {
@@ -618,5 +757,6 @@ export async function applyAdvisorRates(db: Db, today = jerusalemToday()): Promi
       ...rateChanges(before, after, open.vat, open.hq, hqUnchanged ? open.hq : HQ),
       { rule: labels.decision.pension_ongoing_base, before: decisionBefore, after: decisionAfter },
     ],
+    splitGemelStudy,
   };
 }

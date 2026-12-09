@@ -59,11 +59,13 @@ async function openClientForm(page: Page, buttonName: string, formSelector: stri
 
 async function saveSavingsDeal(page: Page, date: string): Promise<Locator> {
   await page.goto('/deals');
-  await page.locator('#dealDate').fill(date);
   await page.locator('#clientId').selectOption({ label: 'לקוח בדיקה 1' });
   await page.locator('#manufacturerId').selectOption({ label: 'הפניקס' });
   await page.locator('#productId').selectOption({ label: 'חיסכון' });
   await page.locator('#expectedAmount').fill('1000000');
+  // Filled last: the form sets its default date once its settings load.
+  await page.locator('#dealDate').fill(date);
+  await expect(page.locator('#dealDate')).toHaveValue(date);
   const form = page.locator('form.card');
   await expect(form.getByText('3,813.56').first()).toBeVisible();
   await tap(form.getByRole('button', { name: 'שמירת עסקה' }));

@@ -129,13 +129,15 @@ async function main(): Promise<void> {
   });
 
   process.env.ID_ENCRYPTION_KEY = 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=';
-  const [{ applyLiorAnswers }, { jerusalemToday }, { encryptIdNumber, idNumberBlindIndex }] = await Promise.all([
+  const [{ applyLiorAnswers }, { copySplitGemelStudy }, { jerusalemToday }, { encryptIdNumber, idNumberBlindIndex }] = await Promise.all([
     import('../src/modules/settings/liorAnswers.ts'),
+    import('../src/modules/settings/advisorRates.ts'),
     import('../src/modules/dashboard/dates.ts'),
     import('../src/modules/clients/idNumber.ts'),
   ]);
   await withTenantTransaction(TENANT_ID, async (db) => {
     await applyLiorAnswers(db, TENANT_ID, jerusalemToday());
+    await copySplitGemelStudy(db, null);
     const encrypted = encryptIdNumber('123456782');
     const hash = idNumberBlindIndex('123456782');
     await db.query(

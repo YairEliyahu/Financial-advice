@@ -118,6 +118,15 @@ export function ClientAssets({ clientId }: { clientId: string }) {
               <HelpTip text={payload.totals.externalExplanation} />
             </strong>
           </div>
+          {payload.totals.outsideAgorot > 0 ? (
+            <div className="asset-total" data-testid="outside-total">
+              <span>{text.outsideTotal}</span>
+              <strong>
+                {payload.totals.outsideLabel}
+                <HelpTip text={payload.totals.outsideExplanation} />
+              </strong>
+            </div>
+          ) : null}
         </div>
       ) : null}
       {payload && payload.assets.some((asset) => asset.history.some((reading) => reading.balanceAgorot != null)) ? (
@@ -379,6 +388,7 @@ function AssetCard({
       <p className="asset-meta">
         {text.openedOn} {formatDate(asset.openedOn)}
         {asset.closedOn ? ` · ${text.closedOn} ${formatDate(asset.closedOn)}` : ''}
+        {asset.depositKind ? ` · ${text.depositKind}: ${text.depositKinds[asset.depositKind]}` : ''}
       </p>
       {amounts.length > 0 ? (
         <div className="history-chart" aria-hidden="true">

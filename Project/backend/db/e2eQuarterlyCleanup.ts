@@ -29,8 +29,11 @@ async function main(): Promise<void> {
        WHERE client_id IN (SELECT id FROM clients WHERE full_name LIKE 'רבעון סינתטי%')`,
     );
     await db.query(`DELETE FROM clients WHERE full_name LIKE 'רבעון סינתטי%'`);
+    // The quarter task is created once and closed when every client is updated (0 of 0 counts), so an
+    // earlier spec can leave it closed; the next task list recreates it from the current holdings.
+    await db.query(`DELETE FROM tasks WHERE portfolio_quarter IS NOT NULL`);
   });
-  console.log('Removed synthetic quarterly clients.');
+  console.log('Removed synthetic quarterly clients and the quarter task.');
   await closePool();
 }
 

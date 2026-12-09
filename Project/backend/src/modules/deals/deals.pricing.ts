@@ -16,11 +16,14 @@ import {
 
 const DEFAULT_LEGACY: Record<string, ProductType> = {
   'גמל והשתלמות': 'STUDY_FUND',
+  'קופת גמל': 'STUDY_FUND',
+  'קרן השתלמות': 'STUDY_FUND',
   'גמל להשקעה': 'INVESTMENT_PROVIDENT_ONGOING',
   'חיסכון': 'SAVINGS',
   'סיכונים': 'RISK',
   'פנסיה': 'PENSION_TRANSFER',
   'ניהול תיקים': 'PORTFOLIO_MANAGEMENT',
+  'מוצר מובנה': 'STRUCTURED',
 };
 
 const VARIANT_LEGACY: Record<string, Record<string, ProductType>> = {

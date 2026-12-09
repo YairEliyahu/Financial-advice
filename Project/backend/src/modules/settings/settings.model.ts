@@ -16,6 +16,7 @@ export interface InstitutionRow extends NamedRow {
   institutionTypeId: string | null;
   institutionTypeName: string | null;
   manufacturerType: string | null;
+  outsideSystem: boolean;
 }
 
 export interface StatusRow extends NamedRow {
@@ -157,9 +158,10 @@ export async function listInstitutions(db: Db): Promise<InstitutionRow[]> {
     institution_type_id: string | null;
     type_name: string | null;
     manufacturer_type: string | null;
+    outside_system: boolean;
   }>(
     db,
-    `SELECT m.id, m.name_he, m.institution_type_id, t.name_he AS type_name, m.manufacturer_type
+    `SELECT m.id, m.name_he, m.institution_type_id, t.name_he AS type_name, m.manufacturer_type, m.outside_system
      FROM manufacturers m
      LEFT JOIN institution_types t ON t.id = m.institution_type_id
      WHERE m.merged_into_manufacturer_id IS NULL
@@ -171,7 +173,20 @@ export async function listInstitutions(db: Db): Promise<InstitutionRow[]> {
     institutionTypeId: row.institution_type_id,
     institutionTypeName: row.type_name,
     manufacturerType: row.manufacturer_type,
+    outsideSystem: row.outside_system,
   }));
+}
+
+export async function listInstitutionAliases(db: Db): Promise<NamedRow[]> {
+  const rows = await queryRows<{ manufacturer_id: string; alias_he: string }>(
+    db,
+    `SELECT a.manufacturer_id, a.alias_he
+     FROM manufacturer_aliases a
+     JOIN manufacturers m ON m.id = a.manufacturer_id
+     WHERE a.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       AND m.merged_into_manufacturer_id IS NULL`,
+  );
+  return rows.map((row) => ({ id: row.manufacturer_id, nameHe: row.alias_he }));
 }
 
 export async function listInstitutionTypes(db: Db): Promise<NamedRow[]> {
@@ -189,8 +204,8 @@ export async function insertInstitution(
 ): Promise<string> {
   const rows = await queryRows<{ id: string }>(
     db,
-    `INSERT INTO manufacturers (tenant_id, name_he, manufacturer_type, institution_type_id)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO manufacturers (id, tenant_id, name_he, manufacturer_type, institution_type_id)
+     VALUES (gen_random_uuid(), $1, $2, $3, $4)
      RETURNING id`,
     [tenantId, input.nameHe, input.manufacturerType, input.institutionTypeId],
   );

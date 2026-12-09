@@ -146,7 +146,7 @@ export interface DealQuote {
 }
 
 const SEPARATE = new Set(['annual_deposits', 'premium', 'deposit']);
-const INSURER_TRAILING_PRODUCTS = new Set(['גמל והשתלמות', 'גמל', 'השתלמות', 'גמל להשקעה', 'חיסכון']);
+const INSURER_TRAILING_PRODUCTS = new Set(['גמל והשתלמות', 'גמל', 'השתלמות', 'קופת גמל', 'קרן השתלמות', 'גמל להשקעה', 'חיסכון']);
 
 function baseName(base: string | null | undefined): string | null {
   if (base === 'premium') return 'פרמיה';

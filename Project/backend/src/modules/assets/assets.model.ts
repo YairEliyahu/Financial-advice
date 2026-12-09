@@ -1,6 +1,6 @@
 import { asDateString } from '../../db/numbers.js';
 import { queryRows, type Db } from '../../db/transaction.js';
-import type { AssetStatus, BalanceReading } from './assets.rules.js';
+import type { AssetStatus, BalanceReading, DepositKind } from './assets.rules.js';
 
 export interface AssetRow {
   id: string;
@@ -15,8 +15,10 @@ export interface AssetRow {
   investmentTrackId: string | null;
   investmentTrackName: string | null;
   policyNumber: string | null;
+  depositKind: DepositKind | null;
   hasDeal: boolean;
   managedByMe: boolean;
+  outsideSystem: boolean;
   status: AssetStatus;
   openedOn: string;
   closedOn: string | null;
@@ -40,8 +42,10 @@ interface AssetSqlRow {
   investment_track_id: string | null;
   investment_track_name: string | null;
   policy_number: string | null;
+  deposit_kind: DepositKind | null;
   has_deal: boolean;
   managed_by_me: boolean;
+  outside_system: boolean;
   status: AssetStatus;
   opened_on: string;
   closed_on: string | null;
@@ -62,7 +66,7 @@ const ASSET_SELECT = `
          a.variant_id, v.name_he AS variant_name,
          a.institution_id, m.name_he AS institution_name,
          a.track_name, a.investment_track_id, it.name_he AS investment_track_name,
-         a.policy_number, a.managed_by_me, a.status, a.opened_on, a.closed_on,
+         a.policy_number, a.deposit_kind, a.managed_by_me, m.outside_system, a.status, a.opened_on, a.closed_on,
          EXISTS (SELECT 1 FROM deals d WHERE d.asset_id = a.id) AS has_deal
   FROM client_assets a
   JOIN products p ON p.id = a.product_id
@@ -99,8 +103,10 @@ function mapAsset(row: AssetSqlRow): AssetRow {
     investmentTrackId: row.investment_track_id,
     investmentTrackName: row.investment_track_name,
     policyNumber: row.policy_number,
+    depositKind: row.deposit_kind,
     hasDeal: row.has_deal,
     managedByMe: row.managed_by_me,
+    outsideSystem: row.outside_system,
     status: row.status,
     openedOn: asDateString(row.opened_on),
     closedOn: row.closed_on == null ? null : asDateString(row.closed_on),
@@ -138,9 +144,14 @@ export async function findProduct(db: Db, id: string): Promise<{ id: string; nam
   return row ? { id: row.id, nameHe: row.name_he, active: row.active } : null;
 }
 
-export async function findInstitution(db: Db, id: string): Promise<{ id: string } | null> {
-  const rows = await queryRows<{ id: string }>(db, `SELECT id FROM manufacturers WHERE id = $1`, [id]);
-  return rows[0] ?? null;
+export async function findInstitution(db: Db, id: string): Promise<{ id: string; outsideSystem: boolean } | null> {
+  const rows = await queryRows<{ id: string; outside_system: boolean }>(
+    db,
+    `SELECT id, outside_system FROM manufacturers WHERE id = $1`,
+    [id],
+  );
+  const row = rows[0];
+  return row ? { id: row.id, outsideSystem: row.outside_system } : null;
 }
 
 export async function findVariant(db: Db, id: string): Promise<{ id: string; productId: string } | null> {
@@ -164,6 +175,7 @@ export async function insertAsset(
     trackName: string | null;
     investmentTrackId?: string | null;
     policyNumber?: string | null;
+    depositKind?: DepositKind | null;
     managedByMe: boolean;
     openedOn: string;
   },
@@ -171,8 +183,9 @@ export async function insertAsset(
   const rows = await queryRows<{ id: string }>(
     db,
     `INSERT INTO client_assets (
-       tenant_id, client_id, product_id, variant_id, institution_id, track_name, investment_track_id, policy_number, managed_by_me, opened_on
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       tenant_id, client_id, product_id, variant_id, institution_id, track_name, investment_track_id, policy_number, managed_by_me, opened_on,
+       deposit_kind
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      RETURNING id`,
     [
       tenantId,
@@ -185,6 +198,7 @@ export async function insertAsset(
       asset.policyNumber ?? null,
       asset.managedByMe,
       asset.openedOn,
+      asset.depositKind ?? null,
     ],
   );
   const row = rows[0];
@@ -317,14 +331,15 @@ export async function forgetAsset(db: Db, assetId: string): Promise<boolean> {
 export async function patchImportedAsset(
   db: Db,
   id: string,
-  input: { trackName: string | null; policyNumber: string | null },
+  input: { trackName: string | null; policyNumber: string | null; depositKind?: DepositKind | null },
 ): Promise<void> {
   await db.query(
     `UPDATE client_assets
      SET track_name = COALESCE($2, track_name),
-         policy_number = COALESCE($3, policy_number)
+         policy_number = COALESCE($3, policy_number),
+         deposit_kind = COALESCE($4, deposit_kind)
      WHERE id = $1`,
-    [id, input.trackName, input.policyNumber],
+    [id, input.trackName, input.policyNumber, input.depositKind ?? null],
   );
 }
 

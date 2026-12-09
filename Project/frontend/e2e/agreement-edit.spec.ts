@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { runDatabaseScript } from './db';
 import { collectLayoutIssues, formatLayoutIssues } from './layout';
 
 const shots = path.join(process.cwd(), 'e2e/artifacts');
@@ -44,6 +45,7 @@ test('agreement and rates fit on desktop and iPhone', async ({ page }, info) => 
 });
 
 test('cancel and restore a product from the client card', async ({ page }, info) => {
+  await runDatabaseScript('db/e2eDashboardHoldings.ts');
   const iphone = info.project.name === 'iphone';
   await page.setViewportSize({ width: iphone ? 390 : 1440, height: iphone ? 844 : 900 });
   await page.goto('/clients');

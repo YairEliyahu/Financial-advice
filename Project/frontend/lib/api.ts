@@ -51,15 +51,7 @@ export async function apiForm<T>(path: string, body: FormData): Promise<T> {
   return payload as T;
 }
 
-export async function downloadFile(path: string, filename: string): Promise<void> {
-  const response = await fetch(`${apiOrigin()}${path}`, { credentials: 'include' });
-  if (response.status === 401 && typeof window !== 'undefined' && window.location.pathname !== '/') {
-    window.location.href = '/';
-  }
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => ({}))) as { error?: string };
-    throw new ApiError(response.status, payload.error ?? 'הבקשה נכשלה');
-  }
+async function saveBlob(response: Response, filename: string): Promise<void> {
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -69,4 +61,28 @@ export async function downloadFile(path: string, filename: string): Promise<void
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+
+export async function downloadForm(path: string, body: FormData, filename: string): Promise<void> {
+  const response = await fetch(`${apiOrigin()}${path}`, { method: 'POST', body, credentials: 'include' });
+  if (response.status === 401 && typeof window !== 'undefined' && window.location.pathname !== '/') {
+    window.location.href = '/';
+  }
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new ApiError(response.status, payload.error ?? 'הבקשה נכשלה');
+  }
+  await saveBlob(response, filename);
+}
+
+export async function downloadFile(path: string, filename: string): Promise<void> {
+  const response = await fetch(`${apiOrigin()}${path}`, { credentials: 'include' });
+  if (response.status === 401 && typeof window !== 'undefined' && window.location.pathname !== '/') {
+    window.location.href = '/';
+  }
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new ApiError(response.status, payload.error ?? 'הבקשה נכשלה');
+  }
+  await saveBlob(response, filename);
 }

@@ -43,6 +43,21 @@ export function assertNotNeonHost(connectionString: string, label: string): void
   }
 }
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+/** Destructive helpers (tenant purge, e2e cleanup) may only open a database on this machine. */
+export function assertLocalDatabase(connectionString: string | undefined, label: string): void {
+  if (!connectionString?.trim()) throw new Error(`${label} is required`);
+  assertNotNeonHost(connectionString, label);
+  const url = new URL(connectionString);
+  const hostParam = url.searchParams.get('host');
+  const hosts = [url.hostname, ...(hostParam ? [hostParam] : [])].map((host) => host.trim().toLowerCase());
+  for (const host of hosts) {
+    const local = host === '' || host.startsWith('/') || LOCAL_HOSTS.has(host);
+    if (!local) throw new Error(`${label} points at ${host}. Refusing to run against a database that is not local.`);
+  }
+}
+
 export function databaseEnvKeys(): readonly string[] {
   return DATABASE_ENV_KEYS;
 }

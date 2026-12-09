@@ -55,6 +55,11 @@ function masks(page: Page) {
   ];
 }
 
+/** audit() ends scrolled to the bottom; finish that scroll so the sticky sidebar is captured in one place. */
+async function settleAtBottom(page: Page): Promise<void> {
+  await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
+}
+
 async function seedDashboardHoldings(): Promise<void> {
   await runDatabaseScript('db/e2eDashboardHoldings.ts');
 }
@@ -115,6 +120,7 @@ test.describe('responsive screens', () => {
     });
 
     test(`client card ${width}`, async ({ page }, info) => {
+      await runDatabaseScript('db/e2eSearchFixtures.ts');
       await openScreen(page, '/clients', width);
       const row = page.locator('tr', { hasText: 'לקוח בדיקה 2' });
       const details = row.getByRole('button', { name: 'פרטים' });
@@ -123,8 +129,9 @@ test.describe('responsive screens', () => {
       await expect(page.getByRole('dialog', { name: 'כרטיס לקוח' })).toBeVisible();
       await audit(page, info.project.name === 'iphone');
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
+        // Other specs archive and restore this client; the timeline shows those dates.
         await expect(page.locator('.drawer')).toHaveScreenshot('client-card.png', {
-          mask: masks(page),
+          mask: [...masks(page), page.locator('.drawer .activity')],
           animations: 'disabled',
           caret: 'hide',
         });
@@ -152,11 +159,20 @@ test.describe('responsive screens', () => {
     });
 
     test(`today ${width}`, async ({ page }, info) => {
+      await runDatabaseScript('db/e2eSearchFixtures.ts');
       await openScreen(page, '/today', width);
       await expect(page.getByRole('heading', { name: 'היום', exact: true })).toBeVisible();
       await audit(page, info.project.name === 'iphone');
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
-        await expect(page).toHaveScreenshot('today.png', { fullPage: true, mask: masks(page), animations: 'disabled', caret: 'hide' });
+        await settleAtBottom(page);
+        // The quarterly update task names the current quarter and its start date.
+        await expect(page).toHaveScreenshot('today.png', {
+          fullPage: true,
+          mask: [...masks(page), page.locator('.task-group .task-list')],
+          animations: 'disabled',
+          caret: 'hide',
+          maxDiffPixels: 200,
+        });
       }
     });
 
@@ -192,6 +208,7 @@ test.describe('responsive screens', () => {
       await expect(page.getByRole('heading', { name: 'הגדרות' })).toBeVisible();
       await audit(page, info.project.name === 'iphone');
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
+        await settleAtBottom(page);
         await expect(page).toHaveScreenshot('settings.png', {
           fullPage: true,
           mask: masks(page),

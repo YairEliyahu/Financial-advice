@@ -4,6 +4,8 @@ export const RISKS_PRODUCT_NAME = 'סיכונים';
 
 export type AssetStatus = 'active' | 'transferred' | 'closed';
 
+export type DepositKind = 'new_money' | 'transfer' | 'standing_new_money' | 'standing_transfer';
+
 export interface BalanceReading {
   asOf: string;
   balanceAgorot: number | null;
@@ -52,6 +54,8 @@ export interface AssetDraft {
 export interface HoldingTotals {
   managedAgorot: number;
   externalAgorot: number;
+  /** Held at a company outside the system (e.g. managed by the bank): part of the client's assets, never AUM. */
+  outsideAgorot: number;
 }
 
 export function isRisksProduct(nameHe: string): boolean {
@@ -240,20 +244,23 @@ export function closeAsset(current: { openedOn: string }, closedOn: string, toda
 }
 
 export function sumHoldings(
-  assets: readonly { managedByMe: boolean; status: AssetStatus; balanceAgorot: number | null }[],
+  assets: readonly { managedByMe: boolean; outsideSystem?: boolean; status: AssetStatus; balanceAgorot: number | null }[],
 ): HoldingTotals {
   let managedAgorot = 0;
   let externalAgorot = 0;
+  let outsideAgorot = 0;
   for (const asset of assets) {
     if (asset.status === 'closed') {
       continue;
     }
     const amount = asset.balanceAgorot ?? 0;
-    if (asset.managedByMe) {
+    if (asset.outsideSystem) {
+      outsideAgorot += amount;
+    } else if (asset.managedByMe) {
       managedAgorot += amount;
     } else {
       externalAgorot += amount;
     }
   }
-  return { managedAgorot, externalAgorot };
+  return { managedAgorot, externalAgorot, outsideAgorot };
 }

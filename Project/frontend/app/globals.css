@@ -642,6 +642,13 @@ a.kpi-value {
 }
 .data-table tbody tr { cursor: pointer; }
 .import-table tbody tr { cursor: default; }
+.import-companies { border: 1px solid var(--line); border-radius: 1rem; padding: 0.85rem 1rem; margin: 0.8rem 0; background: var(--card); }
+.import-company-list, .import-mapping { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.import-company-list li { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; justify-content: space-between; }
+.import-company-list label { font-weight: 700; margin: 0; }
+.import-company-list select { min-height: 44px; width: auto; min-width: 11rem; }
+.import-mapping { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); margin-bottom: 1rem; }
+.import-mapping li { display: flex; gap: 0.5rem; align-items: center; }
 .data-table tbody tr:hover { background: var(--hover); }
 .sort-mobile { display: block; }
 @media (min-width: 1024px) {
@@ -1448,3 +1455,16 @@ textarea { max-width: min(100%, 40rem); }
   border-radius: 999px !important;
   font-family: inherit !important;
 }
+.import-gathering { display: grid; gap: 0.4rem; min-width: 12rem; }
+.import-gathering label { display: grid; gap: 0.2rem; margin: 0; font-size: 0.85rem; }
+.import-gathering .import-gathering-toggle { display: flex; align-items: center; gap: 0.45rem; min-height: 44px; font-weight: 700; }
+.import-gathering-toggle input { width: 1.1rem; height: 1.1rem; }
+.import-gathering input[type='date'], .import-gathering input[inputmode] { min-height: 44px; }
+.import-gathering-scope { font-weight: 700; font-variant-numeric: tabular-nums; }
+.import-fixes { display: grid; gap: 0.6rem; margin: 0.8rem 0; padding: 0.8rem; border: 1px solid var(--line); border-radius: 12px; background: var(--paper-2, #f7f4ee); }
+.import-fixes-actions, .import-issue-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.import-issue { display: grid; gap: 0.35rem; margin: 0.35rem 0; padding: 0.45rem 0; border-top: 1px solid var(--line); }
+.import-issue p { margin: 0; }
+.import-issue-actions .btn, .import-cell-edit .btn { min-height: 44px; }
+.import-cell-edit { display: grid; gap: 0.25rem; margin-top: 0.35rem; }
+.import-cell-edit input { min-height: 44px; }

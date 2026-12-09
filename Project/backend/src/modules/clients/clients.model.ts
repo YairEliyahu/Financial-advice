@@ -649,6 +649,24 @@ export async function findClientByIdHash(
   return row ? { id: row.id, normalizedName: row.normalized_name, archived: row.archived } : null;
 }
 
+export async function listImportNames(
+  db: Db,
+): Promise<Array<{ id: string; normalizedName: string; archived: boolean; hasIdNumber: boolean }>> {
+  const rows = await queryRows<{ id: string; normalized_name: string; archived: boolean; has_id_number: boolean }>(
+    db,
+    `SELECT id, normalized_name, (archived_at IS NOT NULL) AS archived, (id_number_hash IS NOT NULL) AS has_id_number
+     FROM clients
+     WHERE tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       AND merged_into_client_id IS NULL`,
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    normalizedName: row.normalized_name,
+    archived: row.archived,
+    hasIdNumber: row.has_id_number,
+  }));
+}
+
 export async function insertImportedActivity(db: Db, clientId: string): Promise<void> {
   await db.query(
     `INSERT INTO client_activity (tenant_id, client_id, kind, label_he)

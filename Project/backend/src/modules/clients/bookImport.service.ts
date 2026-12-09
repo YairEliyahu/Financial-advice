@@ -1,6 +1,7 @@
 import { DomainError } from '../../domain/errors.js';
+import { priceDeal } from '../deals/deals.pricing.js';
 import { withTenantTransaction, type Db } from '../../db/transaction.js';
-import { agorotToNumeric, formatAgorotWords } from '../commission/money.js';
+import { agorotToNumeric, formatAgorotWords, shekelsToAgorot } from '../commission/money.js';
 import { jerusalemToday } from '../dashboard/dates.js';
 import { quoteTrailingNetAgorot } from '../dashboard/trailingBook.js';
 import { createClientAssetOn, replaceBalanceOn, updateClientAssetOn } from '../assets/assets.service.js';
@@ -8,27 +9,57 @@ import { findAsset, findOpenAssetByIdentity, listReadings, patchImportedAsset, s
 import { latestReading } from '../assets/assets.rules.js';
 import { createDealOn, type QuoteRequest } from '../deals/deals.service.js';
 import * as settingsModel from '../settings/settings.model.js';
+import { createInstitutionOn, createProductOn } from '../settings/settings.service.js';
 import { createClientOn, updateClientOn } from './clients.service.js';
 import * as clientsModel from './clients.model.js';
+import { cellKey, suggestCompanyName } from './bookImport.fixes.js';
 import { canonicalIsraeliId, idNumberBlindIndex } from './idNumber.js';
+import { normalizeClientName } from './names.js';
 import {
   assessWorkbook,
+  buildCorrectedWorkbook,
   buildImportTemplate,
+  isPendingId,
+  mapWideProducts,
   parseWorkbook,
+  pendingId,
+  rowFullName,
+  unknownInstitutionNames,
+  type CatalogName,
   type ClientWrite,
+  type ImportFormat,
+  type NamedClient,
+  type ProductMappingLine,
   type ProductWrite,
+  type RowOverride,
   type WorkbookAssessment,
 } from './bookImport.js';
 
+export type InstitutionChoice = 'insurance' | 'investment_house';
+
 export interface ImportPreview {
+  format: ImportFormat;
   lines: WorkbookAssessment['lines'];
+  /** Wide book only: companies the commit creates, listed once. */
+  unknownInstitutions: string[];
+  /** Wide book only: how each product label maps to the catalog. */
+  productMapping: ProductMappingLine[];
   totals: {
     clients: number;
     products: number;
     aumLabel: string;
     baseSalaryLabel: string;
     missingSalaryRules: number;
-  };
+    /** Net scope of the rows marked as new gathering. */
+      gatheringScopeLabel: string;
+      gatherings: number;
+      /** Balances at a company outside the system, kept out of AUM and base salary. */
+      outsideLabel: string | null;
+      /** Extra spaces collapsed in names. A count, never the names. */
+      whitespaceNames: number;
+      problems: number;
+      suggestions: number;
+    };
   canCommit: boolean;
 }
 
@@ -39,20 +70,47 @@ export interface ImportCommitSummary {
   updatedClients: number;
   createdProducts: number;
   updatedProducts: number;
+  createdInstitutions: number;
+  addedProductTypes: string[];
   deals: number;
   aumLabel: string;
   baseSalaryLabel: string;
+  gatheringScopeLabel: string;
+}
+
+interface Assessed {
+  format: ImportFormat;
+  assessment: WorkbookAssessment;
+  unknownInstitutions: string[];
+  productMapping: ProductMappingLine[];
 }
 
 async function lookupClients(db: Db, digits: readonly string[]) {
   const known = new Map<string, { id: string; normalizedName: string; archived: boolean }>();
   for (const value of digits) {
-    const hash = idNumberBlindIndex(value);
-    if (!hash || known.has(value)) continue;
-    const found = await clientsModel.findClientByIdHash(db, hash);
-    if (found) known.set(value, found);
+    if (known.has(value)) continue;
+    // The client card stores the ID as typed, so an ID saved without its leading zeros hashes differently.
+    for (const candidate of new Set([value, value.replace(/^0+/, '')])) {
+      const hash = idNumberBlindIndex(candidate);
+      if (!hash) continue;
+      const found = await clientsModel.findClientByIdHash(db, hash);
+      if (found) {
+        known.set(value, found);
+        break;
+      }
+    }
   }
   return known;
+}
+
+function groupByName(rows: readonly NamedClient[]): Map<string, NamedClient[]> {
+  const grouped = new Map<string, NamedClient[]>();
+  for (const row of rows) {
+    const list = grouped.get(row.normalizedName) ?? [];
+    list.push(row);
+    grouped.set(row.normalizedName, list);
+  }
+  return grouped;
 }
 
 function collectDigits(parsed: { clients: { values: Map<string, string> }[]; products: { values: Map<string, string> }[] }): string[] {
@@ -68,16 +126,60 @@ function collectDigits(parsed: { clients: { values: Map<string, string> }[]; pro
   return [...digits];
 }
 
-async function assessBuffer(db: Db, buffer: Buffer, today: string): Promise<WorkbookAssessment> {
+async function assessBuffer(
+  db: Db,
+  buffer: Buffer,
+  today: string,
+  overrides: ReadonlyMap<string, RowOverride> = new Map(),
+  cells: ReadonlyMap<string, string> = new Map(),
+  ignored: ReadonlySet<string> = new Set(),
+): Promise<Assessed> {
   const parsed = await parseWorkbook(buffer);
   const sources = await settingsModel.listSources(db);
-  const institutions = await settingsModel.listInstitutions(db);
+  const listed = await settingsModel.listInstitutions(db);
+  const catalogInstitutions: CatalogName[] = [...listed, ...(await settingsModel.listInstitutionAliases(db))];
+  const outsideInstitution = listed.find((institution) => institution.outsideSystem) ?? null;
   const catalogProducts = await settingsModel.listProducts(db);
   const tracks = await settingsModel.listInvestmentTracks(db);
   const activeNames = await clientsModel.listActiveNames(db);
+  const knownByName = groupByName(await clientsModel.listImportNames(db));
   const digits = collectDigits(parsed);
   const knownByDigits = await lookupClients(db, digits);
-  const clientIds = [...knownByDigits.values()].map((client) => client.id);
+
+  let institutions = catalogInstitutions;
+  let productMap: Map<string, CatalogName> | undefined;
+  let productMapping: ProductMappingLine[] = [];
+  let unknownInstitutions: string[] = [];
+  if (parsed.format === 'wide') {
+    const labels = parsed.products.map((row) => row.values.get('סוג מוצר') ?? '').filter(Boolean);
+    const mapped = mapWideProducts(labels, catalogProducts);
+    productMap = mapped.byLabel;
+    productMapping = mapped.mapping;
+    const realNames = catalogInstitutions.map((institution) => institution.nameHe);
+    const editedProducts = parsed.products.map((row) => {
+      const values = new Map(row.values);
+      const rowId = row.lineKey ?? String(row.row);
+      for (const header of values.keys()) {
+        const edited = cells.get(cellKey('product', rowId, header));
+        if (edited !== undefined) values.set(header, edited);
+      }
+      return { ...row, values };
+    });
+    unknownInstitutions = unknownInstitutionNames(editedProducts, catalogInstitutions).filter((name) => {
+      if (!suggestCompanyName(name, realNames)) return true;
+      const rows = editedProducts.filter((row) => normalizeClientName(row.values.get('חברה') ?? '') === name);
+      return rows.length > 0 && rows.every((row) => ignored.has(cellKey('product', row.lineKey ?? String(row.row), 'חברה')));
+    });
+    institutions = [...catalogInstitutions, ...unknownInstitutions.map((name) => ({ id: pendingId('institution', name), nameHe: name }))];
+  }
+
+  const fileNames = new Set(parsed.clients.map(rowFullName));
+  const clientIds = [
+    ...new Set([
+      ...[...knownByDigits.values()].map((client) => client.id),
+      ...[...knownByName.entries()].filter(([name]) => fileNames.has(name)).flatMap(([, rows]) => rows.map((row) => row.id)),
+    ]),
+  ];
   const knownAssets =
     clientIds.length === 0
       ? []
@@ -94,18 +196,26 @@ async function assessBuffer(db: Db, buffer: Buffer, today: string): Promise<Work
           productId: row.product_id,
           policyNumber: row.policy_number ?? '',
         }));
-  return assessWorkbook({
+  const assessment = assessWorkbook({
+    format: parsed.format,
     clients: parsed.clients,
     products: parsed.products,
     sources,
     institutions,
     catalogProducts,
+    ...(productMap ? { productMap } : {}),
     tracks,
     knownByDigits,
+    knownByName,
     knownAssets,
     activeNames,
     today,
+    outsideInstitution,
+    overrides,
+    cells,
+    ignored,
   });
+  return { format: parsed.format, assessment, unknownInstitutions, productMapping };
 }
 
 async function salaryFor(db: Db, products: readonly ProductWrite[]): Promise<{ agorot: number; missing: number }> {
@@ -113,7 +223,11 @@ async function salaryFor(db: Db, products: readonly ProductWrite[]): Promise<{ a
   let missing = 0;
   for (const product of products) {
     const balance = BigInt(product.balanceAgorot ?? 0);
-    if (balance <= 0n) continue;
+    if (balance <= 0n || product.outsideSystem) continue;
+    if (isPendingId(product.productId) || isPendingId(product.institutionId)) {
+      missing += 1;
+      continue;
+    }
     const net = await quoteTrailingNetAgorot(db, {
       productId: product.productId,
       institutionId: product.institutionId,
@@ -128,18 +242,100 @@ async function salaryFor(db: Db, products: readonly ProductWrite[]): Promise<{ a
   return { agorot, missing };
 }
 
-function previewFrom(assessment: WorkbookAssessment, salary: { agorot: number; missing: number }): ImportPreview {
+export function gatheringDepositOf(product: ProductWrite): ReturnType<typeof gatheringDeposit> {
+  return gatheringDeposit({
+    oneTimeAgorot: product.gatheringOneTimeAgorot !== undefined ? product.gatheringOneTimeAgorot : product.oneTimeAgorot,
+    monthlyAgorot: product.monthlyAgorot,
+  });
+}
+
+/**
+ * The file has no pension variant. Both pension variants carry the same contribution rate per
+ * institution type, so a new pension gathering is priced on the comprehensive one.
+ */
+const PENSION_GATHERING_VARIANT = 'קרן פנסיה מקיפה';
+
+async function gatheringVariantId(db: Db, productId: string): Promise<string | null> {
+  const variants = await settingsModel.listVariants(db);
+  return variants.find((variant) => variant.productId === productId && variant.nameHe === PENSION_GATHERING_VARIANT)?.id ?? null;
+}
+
+const NO_GATHERING_RATE = 'אין תעריף עמלת היקף לחברה ולסוג המוצר האלה, ולכן אי אפשר לסמן גיוס חדש';
+
+/**
+ * Prices every row marked as new gathering the way the deal flow will, without writing.
+ * A row the deal flow would refuse becomes a row error, so the commit never fails halfway.
+ */
+async function priceGatherings(db: Db, assessed: Assessed): Promise<{ netAgorot: bigint; count: number }> {
+  let netAgorot = 0n;
+  let count = 0;
+  for (const product of assessed.assessment.products) {
+    if (!product.newRecruitment) continue;
+    const line = assessed.assessment.lines.find((item) => item.gathering?.key === product.lineKey);
+    const fail = (message: string) => {
+      if (!line) throw new DomainError('IMPORT_INVALID');
+      line.status = 'error';
+      line.errors.push({ header: 'גיוס חדש', message });
+    };
+    const deposit = gatheringDepositOf(product);
+    if (!deposit) {
+      fail('גיוס חדש דורש סכום הפקדה');
+      continue;
+    }
+    if (isPendingId(product.productId) || isPendingId(product.institutionId)) {
+      fail(NO_GATHERING_RATE);
+      continue;
+    }
+    try {
+      const priced = await priceDeal(db, {
+        productId: product.productId,
+        variantId: await gatheringVariantId(db, product.productId),
+        manufacturerId: product.institutionId,
+        dealDate: product.openedOn,
+        ...deposit,
+      });
+      if (!priced.quote.ready) {
+        fail(priced.quote.message ?? NO_GATHERING_RATE);
+        continue;
+      }
+      const net = shekelsToAgorot(priced.quote.legacy.netScope);
+      netAgorot += net;
+      count += 1;
+      if (line?.gathering) line.gathering.scopeNetLabel = formatAgorotWords(net);
+    } catch (error) {
+      if (!(error instanceof DomainError)) throw error;
+      fail(NO_GATHERING_RATE);
+    }
+  }
+  return { netAgorot, count };
+}
+
+function previewFrom(
+  assessed: Assessed,
+  salary: { agorot: number; missing: number },
+  gathering: { netAgorot: bigint; count: number },
+): ImportPreview {
+  const { assessment } = assessed;
   const errors = assessment.lines.some((line) => line.status === 'error');
   const clients = assessment.clients.length;
   const products = assessment.products.length;
   return {
+    format: assessed.format,
     lines: assessment.lines,
+    unknownInstitutions: assessed.unknownInstitutions,
+    productMapping: assessed.productMapping,
     totals: {
       clients,
       products,
       aumLabel: formatAgorotWords(assessment.aumAgorot),
       baseSalaryLabel: formatAgorotWords(BigInt(salary.agorot)),
       missingSalaryRules: salary.missing,
+      gatheringScopeLabel: formatAgorotWords(gathering.netAgorot),
+      gatherings: gathering.count,
+      outsideLabel: assessment.outsideAgorot > 0n ? formatAgorotWords(assessment.outsideAgorot) : null,
+      whitespaceNames: assessment.whitespaceNames,
+      problems: assessment.lines.reduce((count, line) => count + (line.issues ?? []).filter((issue) => issue.severity === 'error').length, 0),
+      suggestions: assessment.lines.reduce((count, line) => count + (line.issues ?? []).filter((issue) => issue.suggestion).length, 0),
     },
     canCommit: !errors && (clients > 0 || products > 0),
   };
@@ -160,12 +356,21 @@ export async function buildTenantTemplate(tenantId: string): Promise<Buffer> {
   });
 }
 
-export async function previewWorkbook(tenantId: string, buffer: Buffer): Promise<ImportPreview> {
+export async function correctedWorkbook(buffer: Buffer, cells: ReadonlyMap<string, string>): Promise<Buffer> {
+  return buildCorrectedWorkbook(buffer, cells);
+}
+
+export async function previewWorkbook(
+  tenantId: string,
+  buffer: Buffer,
+  options: { overrides?: ReadonlyMap<string, RowOverride>; cells?: ReadonlyMap<string, string>; ignored?: ReadonlySet<string> } = {},
+): Promise<ImportPreview> {
   return withTenantTransaction(tenantId, async (db) => {
     const today = jerusalemToday();
-    const assessment = await assessBuffer(db, buffer, today);
-    const salary = await salaryFor(db, assessment.products);
-    return previewFrom(assessment, salary);
+    const assessed = await assessBuffer(db, buffer, today, options.overrides, options.cells, options.ignored);
+    const salary = await salaryFor(db, assessed.assessment.products);
+    const gathering = await priceGatherings(db, assessed);
+    return previewFrom(assessed, salary, gathering);
   });
 }
 
@@ -196,10 +401,12 @@ async function writeClient(db: Db, tenantId: string, client: ClientWrite): Promi
   if (client.existingId) {
     const updated = await updateClientOn(db, client.existingId, {
       fullName: client.fullName,
+      ...(client.setIdNumber && client.digits ? { idNumber: client.digits } : {}),
       ...(client.phone ? { phone: client.phone } : {}),
       ...(client.email ? { email: client.email } : {}),
       ...(client.birthDate ? { birthDate: client.birthDate } : {}),
       ...(client.sourceId ? { sourceId: client.sourceId } : {}),
+      ...(client.joinedOn ? { joinedOn: client.joinedOn } : {}),
       ...(client.lastContactOn ? { lastContactOn: client.lastContactOn } : {}),
       ...(client.notes ? { notes: client.notes } : {}),
     });
@@ -207,11 +414,12 @@ async function writeClient(db: Db, tenantId: string, client: ClientWrite): Promi
   }
   const created = await createClientOn(db, tenantId, {
     fullName: client.fullName,
-    idNumber: client.digits,
+    ...(client.digits ? { idNumber: client.digits } : {}),
     ...(client.phone ? { phone: client.phone } : {}),
     ...(client.email ? { email: client.email } : {}),
     ...(client.birthDate ? { birthDate: client.birthDate } : {}),
     ...(client.sourceId ? { sourceId: client.sourceId } : {}),
+    ...(client.joinedOn ? { joinedOn: client.joinedOn } : {}),
     ...(client.lastContactOn ? { lastContactOn: client.lastContactOn } : {}),
     ...(client.notes ? { notes: client.notes } : {}),
   });
@@ -293,23 +501,29 @@ export async function saveClientProduct(
       trackName: product.trackName,
       ...(product.investmentTrackId ? { investmentTrackId: product.investmentTrackId } : {}),
       policyNumber: product.policyNumber,
-      managedByMe: true,
+      depositKind: product.depositKind ?? null,
+      managedByMe: !product.outsideSystem,
       openedOn: product.openedOn,
       opening,
     });
     assetId = created.id;
   } else {
-    if (product.trackName || product.policyNumber) {
-      await patchImportedAsset(db, assetId, { trackName: product.trackName, policyNumber: product.policyNumber });
+    if (product.trackName || product.policyNumber || product.depositKind) {
+      await patchImportedAsset(db, assetId, {
+        trackName: product.trackName,
+        policyNumber: product.policyNumber,
+        depositKind: product.depositKind ?? null,
+      });
     }
     if (opening) await replaceBalanceOn(db, tenantId, assetId, opening);
   }
   if (shouldCreateDeal(undefined, product.status === 'new' && product.newRecruitment)) {
-    const deposit = gatheringDeposit(product);
+    const deposit = gatheringDepositOf(product);
     if (!deposit) throw new DomainError('DEPOSIT_REQUIRED', 'גיוס חדש דורש סכום הפקדה');
     await createDealOn(db, tenantId, {
       clientId,
       productId: product.productId,
+      variantId: await gatheringVariantId(db, product.productId),
       manufacturerId: product.institutionId,
       assetId,
       dealDate: product.openedOn,
@@ -320,39 +534,94 @@ export async function saveClientProduct(
   return 0;
 }
 
-export async function commitWorkbook(tenantId: string, buffer: Buffer): Promise<ImportCommitSummary> {
+const institutionTypeNames: Record<InstitutionChoice, { typeName: string; manufacturerType: 'INSURANCE' | 'INVESTMENT_HOUSE' }> = {
+  insurance: { typeName: 'חברות ביטוח', manufacturerType: 'INSURANCE' },
+  investment_house: { typeName: 'בתי השקעות', manufacturerType: 'INVESTMENT_HOUSE' },
+};
+
+/** Creates the companies and product types the preview listed, and returns pending id → real id. */
+async function createPendingCatalog(
+  db: Db,
+  tenantId: string,
+  assessed: Assessed,
+  choices: Readonly<Record<string, InstitutionChoice>>,
+): Promise<{ resolved: Map<string, string>; addedProductTypes: string[] }> {
+  const resolved = new Map<string, string>();
+  const missingChoice = assessed.unknownInstitutions.some((name) => !choices[name]);
+  if (missingChoice) throw new DomainError('IMPORT_INSTITUTION_TYPE');
+  const types = await settingsModel.listInstitutionTypes(db);
+  for (const name of assessed.unknownInstitutions) {
+    const choice = institutionTypeNames[choices[name]!];
+    const created = await createInstitutionOn(db, tenantId, {
+      nameHe: name,
+      institutionTypeId: types.find((type) => type.nameHe === choice.typeName)?.id ?? null,
+      manufacturerType: choice.manufacturerType,
+    });
+    resolved.set(pendingId('institution', name), created.id);
+  }
+  const addedProductTypes: string[] = [];
+  for (const product of assessed.assessment.products) {
+    if (!isPendingId(product.productId) || resolved.has(product.productId)) continue;
+    const created = await createProductOn(db, tenantId, product.productName);
+    resolved.set(product.productId, created.id);
+    addedProductTypes.push(created.nameHe);
+  }
+  return { resolved, addedProductTypes };
+}
+
+export async function commitWorkbook(
+  tenantId: string,
+  buffer: Buffer,
+  options: {
+    institutionTypes?: Readonly<Record<string, InstitutionChoice>>;
+    overrides?: ReadonlyMap<string, RowOverride>;
+    cells?: ReadonlyMap<string, string>;
+    ignored?: ReadonlySet<string>;
+  } = {},
+): Promise<ImportCommitSummary> {
   try {
     return await withTenantTransaction(tenantId, async (db) => {
       const today = jerusalemToday();
-      const assessment = await assessBuffer(db, buffer, today);
+      const assessed = await assessBuffer(db, buffer, today, options.overrides, options.cells, options.ignored);
+      const gathering = await priceGatherings(db, assessed);
+      const { assessment } = assessed;
       if (assessment.lines.some((line) => line.status === 'error') || (assessment.clients.length === 0 && assessment.products.length === 0)) {
         throw new DomainError('IMPORT_INVALID');
       }
+      const { resolved, addedProductTypes } = await createPendingCatalog(db, tenantId, assessed, options.institutionTypes ?? {});
+      const products = assessment.products.map((product) => ({
+        ...product,
+        institutionId: resolved.get(product.institutionId) ?? product.institutionId,
+        productId: resolved.get(product.productId) ?? product.productId,
+      }));
       const ids = new Map<string, string>();
       for (const client of assessment.clients) {
-        ids.set(client.digits, await writeClient(db, tenantId, client));
+        ids.set(client.key, await writeClient(db, tenantId, client));
       }
       let deals = 0;
-      for (const product of assessment.products) {
-        const clientId = ids.get(product.digits) ?? product.existingClientId;
+      for (const product of products) {
+        const clientId = ids.get(product.clientKey) ?? product.existingClientId;
         if (!clientId) throw new DomainError('CLIENT_NOT_FOUND');
         deals += await saveClientProduct(db, tenantId, clientId, product, today);
-        ids.set(product.digits, clientId);
+        ids.set(product.clientKey, clientId);
       }
       for (const clientId of new Set(ids.values())) {
         await clientsModel.insertImportedActivity(db, clientId);
       }
-      const salary = await salaryFor(db, assessment.products);
+      const salary = await salaryFor(db, products);
       return {
         clients: assessment.clients.length,
-        products: assessment.products.length,
+        products: products.length,
         createdClients: assessment.clients.filter((client) => client.status === 'new').length,
         updatedClients: assessment.clients.filter((client) => client.status === 'update').length,
-        createdProducts: assessment.products.filter((product) => product.status === 'new').length,
-        updatedProducts: assessment.products.filter((product) => product.status === 'update').length,
+        createdProducts: products.filter((product) => product.status === 'new').length,
+        updatedProducts: products.filter((product) => product.status === 'update').length,
+        createdInstitutions: assessed.unknownInstitutions.length,
+        addedProductTypes,
         deals,
         aumLabel: formatAgorotWords(assessment.aumAgorot),
         baseSalaryLabel: formatAgorotWords(BigInt(salary.agorot)),
+        gatheringScopeLabel: formatAgorotWords(gathering.netAgorot),
       };
     });
   } catch (error) {

@@ -10,6 +10,8 @@ const PRODUCT_TYPE_BY_NAME: Record<string, string> = {
   'גמל והשתלמות': 'STUDY_FUND',
   גמל: 'STUDY_FUND',
   השתלמות: 'STUDY_FUND',
+  'קופת גמל': 'STUDY_FUND',
+  'קרן השתלמות': 'STUDY_FUND',
   'גמל להשקעה': 'INVESTMENT_PROVIDENT_ONGOING',
   חיסכון: 'SAVINGS',
   פנסיה: 'PENSION_TRANSFER',

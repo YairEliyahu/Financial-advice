@@ -1,4 +1,4 @@
-import { externalTotalExplanation, managedTotalExplanation } from '../../../../shared/explanations.js';
+import { externalTotalExplanation, managedTotalExplanation, outsideTotalExplanation } from '../../../../shared/explanations.js';
 import { labels } from '../../../../shared/labels.js';
 import { DomainError } from '../../domain/errors.js';
 import { withTenantTransaction, type Db } from '../../db/transaction.js';
@@ -21,6 +21,7 @@ import {
   type AssetStatus,
   type BalanceInput,
   type BalanceReading,
+  type DepositKind,
 } from './assets.rules.js';
 
 export interface BalanceView {
@@ -50,8 +51,10 @@ export interface AssetView {
   investmentTrackId: string | null;
   investmentTrackName: string | null;
   policyNumber: string | null;
+  depositKind: DepositKind | null;
   hasDeal: boolean;
   managedByMe: boolean;
+  outsideSystem: boolean;
   managedLabel: string;
   status: AssetStatus;
   statusLabel: string;
@@ -70,6 +73,9 @@ export interface AssetListView {
     externalAgorot: number;
     externalLabel: string;
     externalExplanation: string;
+    outsideAgorot: number;
+    outsideLabel: string;
+    outsideExplanation: string;
   };
 }
 
@@ -80,6 +86,7 @@ export interface CreateAssetInput {
   trackName: string | null;
   investmentTrackId?: string | null;
   policyNumber?: string | null;
+  depositKind?: DepositKind | null;
   managedByMe: boolean;
   openedOn: string;
   opening: BalanceInput | null;
@@ -162,9 +169,15 @@ function presentAsset(row: assetsModel.AssetRow, readings: assetsModel.StoredRea
     investmentTrackId: row.investmentTrackId,
     investmentTrackName: row.investmentTrackName,
     policyNumber: row.policyNumber,
+    depositKind: row.depositKind,
     hasDeal: row.hasDeal,
     managedByMe: row.managedByMe,
-    managedLabel: row.managedByMe ? labels.assets.managed : labels.assets.notManaged,
+    outsideSystem: row.outsideSystem,
+    managedLabel: row.outsideSystem
+      ? labels.assets.outsideSystem
+      : row.managedByMe
+        ? labels.assets.managed
+        : labels.assets.notManaged,
     status: row.status,
     statusLabel: statusLabel(row.status),
     openedOn: row.openedOn,
@@ -242,6 +255,7 @@ export async function listClientAssets(tenantId: string, clientId: string, asOf?
     const totals = sumHoldings(
       assets.map((asset) => ({
         managedByMe: asset.managedByMe,
+        outsideSystem: asset.outsideSystem,
         status: asset.status,
         balanceAgorot: asset.current?.balanceAgorot ?? null,
       })),
@@ -255,6 +269,9 @@ export async function listClientAssets(tenantId: string, clientId: string, asOf?
         externalLabel: moneyLabel(totals.externalAgorot) ?? '₪0.00',
         managedExplanation: managedTotalExplanation(formatAgorotWords(BigInt(totals.managedAgorot))),
         externalExplanation: externalTotalExplanation(formatAgorotWords(BigInt(totals.externalAgorot))),
+        outsideAgorot: totals.outsideAgorot,
+        outsideLabel: moneyLabel(totals.outsideAgorot) ?? '₪0.00',
+        outsideExplanation: outsideTotalExplanation(formatAgorotWords(BigInt(totals.outsideAgorot))),
       },
     };
   });
@@ -285,7 +302,7 @@ export async function createClientAssetOn(
       variantId: input.variantId,
       trackName: input.trackName,
       investmentTrackId: input.investmentTrackId ?? null,
-      managedByMe: input.managedByMe,
+      managedByMe: input.managedByMe && !institution?.outsideSystem,
       openedOn: input.openedOn,
       today: jerusalemToday(),
       opening: input.opening,
@@ -293,6 +310,7 @@ export async function createClientAssetOn(
     const id = await assetsModel.insertAsset(db, tenantId, {
       ...drafted.asset,
       policyNumber: input.policyNumber ?? null,
+      depositKind: input.depositKind ?? null,
     });
     if (drafted.opening) {
       try {
@@ -356,7 +374,10 @@ export async function updateClientAssetOn(db: Db, assetId: string, input: Update
     if (edited.closedOn && edited.openedOn > edited.closedOn) {
       throw new DomainError('DATE_BEFORE_OPEN');
     }
-    await assetsModel.updateAsset(db, assetId, edited);
+    const outsideSystem = catalogTouched
+      ? (await assetsModel.findInstitution(db, institutionId))?.outsideSystem === true
+      : row.outsideSystem;
+    await assetsModel.updateAsset(db, assetId, outsideSystem ? { ...edited, managedByMe: false } : edited);
     const saved = await assetsModel.findAsset(db, assetId);
     if (!saved) {
       throw new DomainError('ASSET_NOT_FOUND');

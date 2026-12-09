@@ -104,6 +104,10 @@ export function externalTotalExplanation(amount: string): string {
   return `סך היתרות העדכניות של הנכסים שאינם בניהולך הוא ${amount}.`;
 }
 
+export function outsideTotalExplanation(amount: string): string {
+  return `נכסים בחברה שמחוץ למערכת, למשל מוצר שמנוהל בבנק: ${amount}. הם נספרים בסך נכסי הלקוח, אבל לא בשווי התיק, לא בשכר הבסיס ולא בעמלות היקף.`;
+}
+
 export function aumExplanation(input: { total: string; base: string; partnership: string }): string {
   return `שווי התיק הפעיל הוא ${input.total}. מתוכו תיק בסיס ${input.base} ושותפות ${input.partnership}.`;
 }

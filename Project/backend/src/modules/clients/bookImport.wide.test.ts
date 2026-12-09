@@ -1,0 +1,228 @@
+import ExcelJS from 'exceljs';
+import { describe, expect, it } from 'vitest';
+import { wideBook, type WideClient } from '../../test/wideBook.js';
+import {
+  assessWorkbook,
+  mapWideProducts,
+  parseDepositKind,
+  parseWorkbook,
+  pendingId,
+  unknownInstitutionNames,
+  type CatalogName,
+  type NamedClient,
+} from './bookImport.js';
+
+const today = '2026-12-07';
+const sources: CatalogName[] = [];
+const institutions: CatalogName[] = [
+  { id: 'inst-meitav', nameHe: 'מיטב' },
+  { id: 'inst-harel', nameHe: 'הראל' },
+  { id: 'inst-altshuler', nameHe: 'אלטשולר שחם' },
+];
+const defaultCatalog: CatalogName[] = [
+  { id: 'prod-gemel-study', nameHe: 'גמל והשתלמות', active: true },
+  { id: 'prod-investment', nameHe: 'גמל להשקעה', active: true },
+  { id: 'prod-savings', nameHe: 'חיסכון', active: true },
+  { id: 'prod-pension', nameHe: 'פנסיה', active: true },
+  { id: 'prod-portfolio', nameHe: 'ניהול תיקים', active: true },
+];
+
+const first: WideClient = {
+  name: '  בדוי   אלמוני  ',
+  signedOn: '01/03/2024',
+  lastMeeting: new Date(Date.UTC(2026, 5, 1)),
+  products: {
+    'קופת גמל': { company: 'מיטב', amount: 120000 },
+    'פוליסת חיסכון': { company: 'הראל', amount: '45000.50', deposit: 'הוראת קבע + ניוד' },
+    'מוצר מנוהל': { company: 'אלטשולר שחם', amount: 30000 },
+  },
+};
+const second: WideClient = {
+  name: 'דמה',
+  products: { 'קרן פנסיה': { company: 'הראל', amount: 0 } },
+};
+
+async function assess(clients: readonly WideClient[], options: { catalog?: CatalogName[]; knownByName?: Map<string, NamedClient[]> } = {}) {
+  const parsed = await parseWorkbook(await wideBook(clients));
+  const catalog = options.catalog ?? defaultCatalog;
+  const labels = parsed.products.map((row) => row.values.get('סוג מוצר') ?? '');
+  const { byLabel, mapping } = mapWideProducts(labels, catalog);
+  const unknown = unknownInstitutionNames(parsed.products, institutions);
+  const assessment = assessWorkbook({
+    format: parsed.format,
+    clients: parsed.clients,
+    products: parsed.products,
+    sources,
+    institutions: [...institutions, ...unknown.map((name) => ({ id: pendingId('institution', name), nameHe: name }))],
+    catalogProducts: catalog,
+    productMap: byLabel,
+    knownByDigits: new Map(),
+    knownByName: options.knownByName ?? new Map(),
+    knownAssets: [],
+    activeNames: [...(options.knownByName?.values() ?? [])].flat().filter((item) => !item.archived),
+    today,
+  });
+  return { parsed, assessment, mapping, unknown };
+}
+
+describe('wide client book import', () => {
+  it('detects the wide sheet below a title and totals row and reads headers by name', async () => {
+    for (const reversePairs of [false, true]) {
+      const parsed = await parseWorkbook(await wideBook([first, second], { reversePairs }));
+      expect(parsed.format).toBe('wide');
+      expect(parsed.clients.map((row) => row.row)).toEqual([5, 6]);
+      expect(parsed.products).toHaveLength(4);
+      const savings = parsed.products.find((row) => row.values.get('סוג מוצר') === 'פוליסת חיסכון');
+      expect(savings?.values.get('חברה')).toBe('הראל');
+      expect(savings?.values.get('יתרה צבורה (₪)')).toBe('45000.50');
+      expect(savings?.values.get('סוג הפקדה')).toBe('הוראת קבע + ניוד');
+    }
+  });
+
+  it('finds the header on any of the first ten rows, in a sheet with another name', async () => {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet('גיליון1');
+    for (let index = 0; index < 6; index += 1) sheet.addRow([index === 0 ? 'כותרת' : null]);
+    sheet.addRow(['תאריך חתימה', 'שם לקוח', 'קרן השתלמות - יצרן', 'קרן השתלמות - סכום']);
+    sheet.addRow([null, 'בדוי שני', 'מיטב', 5000]);
+    sheet.addRow(['סה"כ', null, null, 5000]);
+    const parsed = await parseWorkbook(Buffer.from(await book.xlsx.writeBuffer()));
+    expect(parsed.format).toBe('wide');
+    expect(parsed.clients).toHaveLength(1);
+    expect(parsed.products[0]?.values.get('סוג מוצר')).toBe('קרן השתלמות');
+  });
+
+  it('rejects a workbook that is neither the template nor the client book', async () => {
+    const book = new ExcelJS.Workbook();
+    book.addWorksheet('משהו').addRow(['שם', 'טלפון']);
+    await expect(parseWorkbook(Buffer.from(await book.xlsx.writeBuffer()))).rejects.toMatchObject({ code: 'IMPORT_FORMAT' });
+  });
+
+  it('turns each filled pair into one existing product with balance and deposit kind', async () => {
+    const { assessment, mapping, unknown } = await assess([first, second]);
+    expect(assessment.lines.filter((line) => line.status === 'error')).toEqual([]);
+    expect(unknown).toEqual([]);
+    expect(assessment.clients.map((client) => [client.fullName, client.key, client.digits])).toEqual([
+      ['בדוי אלמוני', 'name:בדוי אלמוני', null],
+      ['דמה', 'name:דמה', null],
+    ]);
+    expect(assessment.clients[0]?.joinedOn).toBe('2024-03-01');
+    expect(assessment.clients[0]?.lastContactOn).toBe('2026-06-01');
+    expect(assessment.clients[1]?.joinedOn).toBeNull();
+    expect(
+      assessment.products.map((product) => [product.clientKey, product.institutionName, product.productName, product.balanceAgorot, product.depositKind]),
+    ).toEqual([
+      ['name:בדוי אלמוני', 'מיטב', 'גמל והשתלמות', 12_000_000, null],
+      ['name:בדוי אלמוני', 'אלטשולר שחם', 'מוצר מנוהל', 3_000_000, null],
+      ['name:בדוי אלמוני', 'הראל', 'חיסכון', 4_500_050, 'standing_transfer'],
+      ['name:דמה', 'הראל', 'פנסיה', 0, null],
+    ]);
+    expect(assessment.products.every((product) => product.newRecruitment === false && product.policyNumber === null)).toBe(true);
+    expect(assessment.products[0]?.openedOn).toBe('2024-03-01');
+    expect(assessment.products[3]?.openedOn).toBe(today);
+    expect(assessment.products.find((product) => product.productName === 'מוצר מנוהל')?.productId).toBe(pendingId('product', 'מוצר מנוהל'));
+    expect(assessment.aumAgorot).toBe(19_500_050n);
+    expect(mapping).toEqual([
+      { label: 'קופת גמל', catalogName: 'גמל והשתלמות', added: false },
+      { label: 'מוצר מנוהל', catalogName: 'מוצר מנוהל', added: true },
+      { label: 'פוליסת חיסכון', catalogName: 'חיסכון', added: false },
+      { label: 'קרן פנסיה', catalogName: 'פנסיה', added: false },
+    ]);
+  });
+
+  it('reports an amount without a company, and a company without an amount, on the exact cell', async () => {
+    const { assessment } = await assess([
+      { name: 'בדוי חסר', products: { 'קופת גמל': { amount: 1000 }, 'קרן פנסיה': { company: 'הראל' }, 'גמל להשקעה': { deposit: 'כסף חדש' } } },
+    ]);
+    const errors = assessment.lines.flatMap((line) => line.errors);
+    expect(errors).toContainEqual({ header: 'קופת גמל – יצרן', message: 'חסר יצרן לסכום הזה' });
+    expect(errors).toContainEqual({ header: 'קרן פנסיה – סכום', message: 'חסר סכום ליצרן הזה' });
+    expect(errors).toContainEqual({ header: 'גמל להשקעה – יצרן', message: 'חסר יצרן לסכום הזה' });
+    expect(assessment.products).toEqual([]);
+    expect(assessment.lines.find((line) => line.sheet === 'לקוחות')?.status).toBe('new');
+  });
+
+  it('flags an unknown deposit kind and accepts the four known ones', async () => {
+    expect(['כסף חדש', 'ניוד', 'הוראת קבע+כסף חדש', 'הוראת קבע + ניוד'].map(parseDepositKind)).toEqual([
+      'new_money',
+      'transfer',
+      'standing_new_money',
+      'standing_transfer',
+    ]);
+    const { assessment } = await assess([
+      { name: 'בדוי הפקדה', products: { 'גמל להשקעה': { company: 'מיטב', amount: 100, deposit: 'משהו אחר' } } },
+    ]);
+    expect(assessment.lines.flatMap((line) => line.errors)).toContainEqual({ header: 'גמל להשקעה – סוג הפקדה', message: 'סוג הפקדה לא מוכר' });
+  });
+
+  it('lists an unknown company once and does not turn it into a row error', async () => {
+    const { assessment, unknown } = await assess([
+      { name: 'בדוי א', products: { 'קופת גמל': { company: 'איילון', amount: 10 } } },
+      { name: 'בדוי ב', products: { 'קרן פנסיה': { company: ' איילון ', amount: 20 } } },
+    ]);
+    expect(unknown).toEqual(['איילון']);
+    expect(assessment.lines.every((line) => line.status === 'new')).toBe(true);
+    expect(assessment.products.map((product) => product.institutionId)).toEqual([pendingId('institution', 'איילון'), pendingId('institution', 'איילון')]);
+  });
+
+  it('prefers a dedicated catalog type and adds nothing when the catalog already has both added types', async () => {
+    const split: CatalogName[] = [
+      { id: 'prod-gemel', nameHe: 'גמל', active: true },
+      { id: 'prod-study', nameHe: 'השתלמות', active: true },
+      { id: 'prod-managed', nameHe: 'מוצר מנוהל', active: true },
+      ...defaultCatalog,
+    ];
+    const { mapping } = mapWideProducts(['קופת גמל', 'קרן השתלמות', 'מוצר מנוהל', 'ניהול תיקים'], split);
+    expect(mapping).toEqual([
+      { label: 'קופת גמל', catalogName: 'גמל', added: false },
+      { label: 'קרן השתלמות', catalogName: 'השתלמות', added: false },
+      { label: 'מוצר מנוהל', catalogName: 'מוצר מנוהל', added: false },
+      { label: 'ניהול תיקים', catalogName: 'ניהול תיקים', added: false },
+    ]);
+    const bare = mapWideProducts(['ניהול תיקים', 'קרן פנסיה'], [{ id: 'x', nameHe: 'חיסכון', active: true }]);
+    expect(bare.mapping).toEqual([{ label: 'ניהול תיקים', catalogName: 'ניהול תיקים', added: true }]);
+  });
+
+  it('stops gemel and study fund at the same company when both map to one catalog type', async () => {
+    const { assessment } = await assess([
+      { name: 'בדוי כפול', products: { 'קופת גמל': { company: 'מיטב', amount: 10 }, 'קרן השתלמות': { company: 'מיטב', amount: 20 } } },
+    ]);
+    expect(assessment.lines.flatMap((line) => line.errors)).toContainEqual({
+      header: 'קרן השתלמות – יצרן',
+      message: 'כבר יש בשורה מוצר עם אותה חברה ואותו סוג מוצר בקטלוג',
+    });
+  });
+
+  it('splits the name into first word and the rest, and errors on a repeated name without an ID', async () => {
+    const parsed = await parseWorkbook(await wideBook([first]));
+    expect(parsed.clients[0]?.values.get('שם פרטי')).toBe('בדוי');
+    expect(parsed.clients[0]?.values.get('שם משפחה')).toBe('אלמוני');
+
+    const { assessment } = await assess([
+      { name: 'בדוי תאום', products: { 'קופת גמל': { company: 'מיטב', amount: 10 } } },
+      { name: 'בדוי  תאום', products: { 'קרן פנסיה': { company: 'הראל', amount: 20 } } },
+    ]);
+    const clientLines = assessment.lines.filter((line) => line.sheet === 'לקוחות');
+    expect(clientLines.map((line) => line.status)).toEqual(['error', 'error']);
+    expect(clientLines[0]?.errors[0]).toEqual({
+      header: 'שם לקוח',
+      message: 'השם מופיע יותר מפעם אחת בקובץ בלי ת"ז. הוסיפו ת"ז כדי להבדיל ביניהם',
+    });
+    expect(assessment.lines.filter((line) => line.sheet === 'מוצרים').every((line) => line.status === 'error')).toBe(true);
+    expect(assessment.clients).toEqual([]);
+  });
+
+  it('updates a client matched by name, and refuses a name that only an archived client has', async () => {
+    const knownByName = new Map<string, NamedClient[]>([
+      ['בדוי אלמוני', [{ id: 'client-1', normalizedName: 'בדוי אלמוני', archived: false, hasIdNumber: false }]],
+      ['דמה', [{ id: 'client-2', normalizedName: 'דמה', archived: true, hasIdNumber: false }]],
+    ]);
+    const { assessment } = await assess([first, second], { knownByName });
+    expect(assessment.clients.map((client) => [client.fullName, client.status, client.existingId])).toEqual([
+      ['בדוי אלמוני', 'update', 'client-1'],
+    ]);
+    expect(assessment.lines.find((line) => line.title === 'דמה')?.errors).toEqual([
+      { header: 'שם לקוח', message: 'לקוח עם השם הזה נמצא בארכיון' },
+    ]);
+  });
+});

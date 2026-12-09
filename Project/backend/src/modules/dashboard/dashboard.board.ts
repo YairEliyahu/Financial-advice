@@ -123,6 +123,7 @@ export interface DashboardBoard {
 
 interface PeriodFacts {
   aum: MoneyFigure;
+  outside: number;
   trailingNet: number;
   trailingGross: number;
   trailingAnnual: number;
@@ -183,6 +184,35 @@ async function loadAum(db: Db, periodEnd: string, trackId: string | null = null)
   const row = rows[0];
   if (!row) return aumFigure(0, 0, 0);
   return aumFigure(Number(row.active), Number(row.with_reading), shekels(String(row.total)));
+}
+
+/** Balances at companies outside the system (e.g. managed by the bank): client assets, never AUM. */
+async function loadOutside(db: Db, periodEnd: string): Promise<number> {
+  const rows = await queryRows<{ total: string }>(
+    db,
+    `SELECT COALESCE(SUM(latest.balance_agorot), 0)::numeric / 100 AS total
+     FROM client_assets a
+     JOIN clients c ON c.id = a.client_id
+     JOIN manufacturers m ON m.id = a.institution_id AND m.outside_system
+     JOIN LATERAL (
+       SELECT b.balance_agorot
+       FROM client_asset_balances b
+       WHERE b.asset_id = a.id
+         AND b.tenant_id = ${TENANT}
+         AND b.as_of < $1::date
+       ORDER BY b.as_of DESC, b.created_at DESC
+       LIMIT 1
+     ) latest ON true
+     WHERE a.tenant_id = ${TENANT}
+       AND a.status <> 'transferred'
+       AND a.opened_on < $1::date
+       AND (a.closed_on IS NULL OR a.closed_on >= $1::date)
+       AND c.tenant_id = ${TENANT}
+       AND c.merged_into_client_id IS NULL
+       AND c.archive_reason IS DISTINCT FROM 'mistake'`,
+    [periodEnd],
+  );
+  return shekels(String(rows[0]?.total ?? '0'));
 }
 
 async function loadRedemptions(db: Db, start: string, end: string): Promise<number> {
@@ -292,6 +322,7 @@ async function loadFacts(db: Db, start: string, end: string, trackId: string | n
   lastDay.setUTCDate(lastDay.getUTCDate() - 1);
   const trailMonth = monthBounds(lastDay.getUTCFullYear(), lastDay.getUTCMonth() + 1);
   const aum = await loadAum(db, end, trackId);
+  const outside = await loadOutside(db, end);
   const scope = await loadScopeNet(db, start, end);
   const raises = await loadRaises(db, start, end);
   const redemptions = await loadRedemptions(db, start, end);
@@ -303,6 +334,7 @@ async function loadFacts(db: Db, start: string, end: string, trackId: string | n
   const actual = scopeActual(scope.scopeNet, scope.clawback);
   return {
     aum,
+    outside,
     trailingNet,
     trailingGross,
     trailingAnnual: trailing.annualNetAgorot / 100,
@@ -774,6 +806,20 @@ export async function loadBoard(
         subLabel: 'חדשים',
         subValue: current.newClients,
       }),
+      ...(current.outside > 0
+        ? [
+            kpi({
+              id: 'outside',
+              label: 'נכסים מחוץ למערכת',
+              tier: 'secondary',
+              unit: 'money',
+              href: '/clients',
+              explanation: `נכסים בחברה שמחוץ למערכת, למשל מוצר שמנוהל בבנק: ${words(current.outside)}. הם נספרים בסך נכסי הלקוחות, אבל לא בנכסים בניהול, לא בשכר הבסיס ולא בעמלות היקף.`,
+              figure: flowFigure(current.outside),
+              previous: prior.outside,
+            }),
+          ]
+        : []),
       kpi({
         id: 'forecast',
         label: 'תחזית שנתית',

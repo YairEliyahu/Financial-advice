@@ -14,6 +14,10 @@ test.afterEach(async ({ page }) => {
   await assertNoLegacyProductName(page);
 });
 
+test.beforeAll(async () => {
+  await runDatabaseScript('db/e2eQuarterlyCleanup.ts');
+});
+
 test.afterAll(async () => {
   await runDatabaseScript('db/e2eQuarterlyCleanup.ts');
 });
@@ -84,6 +88,7 @@ test('quarterly task, client chart, and balance import', async ({ page }, info) 
   await page.screenshot({ path: path.join('test-results', `quarterly-task-${info.project.name}.png`), fullPage: true });
   await task.click();
   await expect(page).toHaveURL(/\/import/);
+  await expect(page.getByRole('heading', { name: 'ייבוא לקוחות' })).toBeVisible();
 
   await page.goto('/clients');
   await page.locator('#client-search').fill(names.stale);

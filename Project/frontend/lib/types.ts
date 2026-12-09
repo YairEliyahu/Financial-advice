@@ -58,8 +58,10 @@ export interface ClientAsset {
   investmentTrackId: string | null;
   investmentTrackName: string | null;
   policyNumber: string | null;
+  depositKind: 'new_money' | 'transfer' | 'standing_new_money' | 'standing_transfer' | null;
   hasDeal: boolean;
   managedByMe: boolean;
+  outsideSystem?: boolean;
   managedLabel: string;
   status: 'active' | 'transferred' | 'closed';
   statusLabel: string;
@@ -78,6 +80,9 @@ export interface ClientAssetList {
     externalAgorot: number;
     externalLabel: string;
     externalExplanation: string;
+    outsideAgorot: number;
+    outsideLabel: string;
+    outsideExplanation: string;
   };
 }
 

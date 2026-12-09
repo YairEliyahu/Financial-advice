@@ -358,7 +358,7 @@ describe.skipIf(!localShadow)('advisor rates on local shadow_test', () => {
         await db.query(`SELECT seed_settings_for_current_tenant()`);
         const untyped = await queryRows<{ count: number }>(
           db,
-          `SELECT count(*)::int AS count FROM manufacturers WHERE tenant_id = $1 AND institution_type_id IS NULL`,
+          `SELECT count(*)::int AS count FROM manufacturers WHERE tenant_id = $1 AND institution_type_id IS NULL AND NOT outside_system`,
           [tenantId],
         );
         expect(untyped[0]?.count).toBe(0);

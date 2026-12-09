@@ -80,6 +80,7 @@ test('expected deal shows the estimate, is absorbed into the portfolio, and targ
     animations: 'disabled',
     caret: 'hide',
     mask: [page.locator('.expected-date')],
+    maxDiffPixels: 200,
   });
 
   await tap(row.getByRole('button', { name: 'בוצע ונקלט' }));

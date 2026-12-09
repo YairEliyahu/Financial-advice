@@ -26,7 +26,7 @@ const RANGES: Array<{ id: DashboardRange; label: string }> = [
 ];
 
 const EMPTY_CHART = 'אין נתונים לתקופה';
-const STRIP_IDS = ['scope', 'raises', 'raisesYear', 'redemptions', 'clients', 'forecast'] as const;
+const STRIP_IDS = ['scope', 'raises', 'raisesYear', 'redemptions', 'clients', 'forecast', 'outside'] as const;
 
 export function DashboardView({
   initialMonth,
