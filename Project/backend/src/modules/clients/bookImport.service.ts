@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { DomainError } from '../../domain/errors.js';
 import { priceDeal } from '../deals/deals.pricing.js';
 import { withTenantTransaction, type Db } from '../../db/transaction.js';
@@ -11,11 +12,15 @@ import { latestReading } from '../assets/assets.rules.js';
 import { createDealOn, type QuoteRequest } from '../deals/deals.service.js';
 import * as settingsModel from '../settings/settings.model.js';
 import { createInstitutionOn, createProductOn } from '../settings/settings.service.js';
-import { createClientOn, updateClientOn } from './clients.service.js';
+import { createClientOn, updateClientOn, writeNameImport } from './clients.service.js';
 import * as clientsModel from './clients.model.js';
 import { cellKey, suggestCompanyName } from './bookImport.fixes.js';
 import { canonicalIsraeliId, idNumberBlindIndex } from './idNumber.js';
-import { normalizeClientName } from './names.js';
+import { planImport } from './importPlan.js';
+import { defaultReviewPatterns, normalizeClientName, reviewName } from './names.js';
+import { readClientNameColumn } from './workbook.js';
+import { progressEvent, type ImportProgress, type ImportStage } from './importProgress.js';
+import type { ImportFailAfter } from './bookImport.stream.js';
 import {
   assessWorkbook,
   buildCorrectedWorkbook,
@@ -38,6 +43,12 @@ import {
 
 export type InstitutionChoice = 'insurance' | 'investment_house';
 
+export interface ImportReviewLine {
+  clientId: string | null;
+  name: string;
+  reason: string;
+}
+
 export interface ImportPreview {
   format: ImportFormat;
   lines: WorkbookAssessment['lines'];
@@ -45,6 +56,10 @@ export interface ImportPreview {
   unknownInstitutions: string[];
   /** Wide book only: how each product label maps to the catalog. */
   productMapping: ProductMappingLine[];
+  /** Names-only: each client the name rules flagged, with the Hebrew reason. */
+  reviews: ImportReviewLine[];
+  /** Names-only sentence. Wide and template imports leave this empty. */
+  namesSentence: string | null;
   totals: {
     clients: number;
     products: number;
@@ -52,19 +67,36 @@ export interface ImportPreview {
     baseSalaryLabel: string;
     missingSalaryRules: number;
     /** Net scope of the rows marked as new gathering. */
-      gatheringScopeLabel: string;
-      gatherings: number;
-      /** Balances at a company outside the system, kept out of AUM and base salary. */
-      outsideLabel: string | null;
-      /** Extra spaces collapsed in names. A count, never the names. */
-      whitespaceNames: number;
-      problems: number;
-      suggestions: number;
-    };
+    gatheringScopeLabel: string;
+    gatherings: number;
+    /** Balances at a company outside the system, kept out of AUM and base salary. */
+    outsideLabel: string | null;
+    /** Extra spaces collapsed in names. A count, never the names. */
+    whitespaceNames: number;
+    problems: number;
+    suggestions: number;
+  };
   canCommit: boolean;
 }
 
+export interface ImportAmountRow {
+  name: string;
+  count: number;
+  amountLabel: string;
+  shareLabel: string;
+  kindLabel?: string;
+}
+
+export interface ImportGatheringLine {
+  clientId: string;
+  clientName: string;
+  productName: string;
+  dealDate: string;
+  scopeLabel: string;
+}
+
 export interface ImportCommitSummary {
+  format: ImportFormat;
   clients: number;
   products: number;
   createdClients: number;
@@ -77,6 +109,16 @@ export interface ImportCommitSummary {
   aumLabel: string;
   baseSalaryLabel: string;
   gatheringScopeLabel: string;
+  outsideLabel: string;
+  byProduct: ImportAmountRow[];
+  byCompany: ImportAmountRow[];
+  gatheringLines: ImportGatheringLine[];
+  approvedFixes: number;
+  editedCells: number;
+  missingIds: number;
+  whitespaceNames: number;
+  reviews: ImportReviewLine[];
+  namesSentence: string | null;
 }
 
 interface Assessed {
@@ -325,6 +367,8 @@ function previewFrom(
     lines: assessment.lines,
     unknownInstitutions: assessed.unknownInstitutions,
     productMapping: assessed.productMapping,
+    reviews: [],
+    namesSentence: null,
     totals: {
       clients,
       products,
@@ -361,16 +405,109 @@ export async function correctedWorkbook(buffer: Buffer, cells: ReadonlyMap<strin
   return buildCorrectedWorkbook(buffer, cells);
 }
 
+const PREVIEW_STAGES = ['read', 'check'] as const satisfies readonly ImportStage[];
+
+async function emitStage(
+  onProgress: ((event: ImportProgress) => Promise<void>) | undefined,
+  stage: ImportStage,
+  done: number,
+  total: number,
+  active: readonly ImportStage[],
+  failAfter?: ImportFailAfter,
+): Promise<void> {
+  await onProgress?.(progressEvent(stage, done, total, active));
+  if (failAfter && failAfter.stage === stage && failAfter.count > 0 && done >= failAfter.count) {
+    throw new Error('IMPORT_FAIL_AFTER');
+  }
+}
+
+async function emitEach(
+  onProgress: ((event: ImportProgress) => Promise<void>) | undefined,
+  stage: ImportStage,
+  total: number,
+  active: readonly ImportStage[],
+): Promise<void> {
+  const count = Math.max(total, 1);
+  if (total <= 0) {
+    await emitStage(onProgress, stage, 0, count, active);
+    return;
+  }
+  for (let done = 1; done <= total; done += 1) {
+    await emitStage(onProgress, stage, done, total, active);
+  }
+}
+
+function namesSentenceOf(summary: { created: number; reused: number; merged: number; skipped: number; needsReview: number }): string {
+  return `נוספו ${summary.created} לקוחות, שוחזרו ${summary.reused}, אוחדו ${summary.merged} שמות זהים, דולגו ${summary.skipped} שורות ריקות, ו-${summary.needsReview} לקוחות דורשים בדיקה.`;
+}
+
+async function previewNames(db: Db, buffer: Buffer): Promise<ImportPreview> {
+  const contentHash = createHash('sha256').update(buffer).digest('hex');
+  const rows = await readClientNameColumn(buffer);
+  const stored = await clientsModel.listReviewPatterns(db);
+  const patterns = stored.length > 0 ? stored : defaultReviewPatterns;
+  const existing = await clientsModel.listActiveNames(db);
+  const knownHashes = await clientsModel.listBatchHashes(db);
+  const plan = planImport({ rows, patterns, existing, contentHash, knownHashes });
+  const reviews: ImportReviewLine[] = plan.clients.flatMap((client) =>
+    client.needsReview && client.reviewReason ? [{ clientId: client.existingId, name: client.displayName, reason: client.reviewReason }] : [],
+  );
+  return {
+    format: 'names',
+    lines: plan.clients.map((client) => ({
+      sheet: 'לקוחות' as const,
+      row: client.lines[0]?.lineNumber ?? 0,
+      status: client.existingId ? ('update' as const) : ('new' as const),
+      title: client.displayName,
+      idMask: '—',
+      errors: [],
+      warning: client.reviewReason,
+    })),
+    unknownInstitutions: [],
+    productMapping: [],
+    reviews,
+    namesSentence: namesSentenceOf(plan),
+    totals: {
+      clients: plan.uniqueClients,
+      products: 0,
+      aumLabel: formatAgorotWords(0n),
+      baseSalaryLabel: formatAgorotWords(0n),
+      missingSalaryRules: 0,
+      gatheringScopeLabel: formatAgorotWords(0n),
+      gatherings: 0,
+      outsideLabel: null,
+      whitespaceNames: 0,
+      problems: 0,
+      suggestions: 0,
+    },
+    canCommit: plan.uniqueClients > 0 && !plan.alreadyImported,
+  };
+}
+
 export async function previewWorkbook(
   tenantId: string,
   buffer: Buffer,
-  options: { overrides?: ReadonlyMap<string, RowOverride>; cells?: ReadonlyMap<string, string>; ignored?: ReadonlySet<string> } = {},
+  options: {
+    overrides?: ReadonlyMap<string, RowOverride>;
+    cells?: ReadonlyMap<string, string>;
+    ignored?: ReadonlySet<string>;
+    onProgress?: (event: ImportProgress) => Promise<void>;
+  } = {},
 ): Promise<ImportPreview> {
+  await emitStage(options.onProgress, 'read', 0, 1, PREVIEW_STAGES);
   return withTenantTransaction(tenantId, async (db) => {
+    await emitStage(options.onProgress, 'read', 1, 1, PREVIEW_STAGES);
+    const parsed = await parseWorkbook(buffer);
+    if (parsed.format === 'names') {
+      const preview = await previewNames(db, buffer);
+      await emitEach(options.onProgress, 'check', preview.lines.length, PREVIEW_STAGES);
+      return preview;
+    }
     const today = jerusalemToday();
     const assessed = await assessBuffer(db, buffer, today, options.overrides, options.cells, options.ignored);
     const salary = await salaryFor(db, assessed.assessment.products);
     const gathering = await priceGatherings(db, assessed);
+    await emitEach(options.onProgress, 'check', assessed.assessment.lines.length, PREVIEW_STAGES);
     return previewFrom(assessed, salary, gathering);
   });
 }
@@ -430,6 +567,8 @@ async function writeClient(db: Db, tenantId: string, client: ClientWrite): Promi
 export interface ProductSaveOptions {
   assetId?: string;
   balanceAsOf?: string;
+  /** Import commits products first, then opens gathering deals in their own stage. */
+  deferDeals?: boolean;
 }
 
 function openingOf(product: ProductWrite, asOf: string) {
@@ -480,11 +619,11 @@ export async function saveClientProduct(
   product: ProductWrite,
   today: string,
   options: ProductSaveOptions = {},
-): Promise<number> {
+): Promise<{ deals: number; assetId: string | null }> {
   const asOf = options.balanceAsOf ?? today;
   if (options.assetId) {
     await updateNamedProduct(db, tenantId, clientId, product, options.assetId, asOf);
-    return 0;
+    return { deals: 0, assetId: options.assetId };
   }
   const opening = openingOf(product, asOf);
   const existing = await findOpenAssetByIdentity(db, {
@@ -518,7 +657,7 @@ export async function saveClientProduct(
     }
     if (opening) await replaceBalanceOn(db, tenantId, assetId, opening);
   }
-  if (shouldCreateDeal(undefined, product.status === 'new' && product.newRecruitment)) {
+  if (!options.deferDeals && shouldCreateDeal(undefined, product.status === 'new' && product.newRecruitment)) {
     const deposit = gatheringDepositOf(product);
     if (!deposit) throw new DomainError('DEPOSIT_REQUIRED', 'גיוס חדש דורש סכום הפקדה');
     await createDealOn(db, tenantId, {
@@ -530,9 +669,9 @@ export async function saveClientProduct(
       dealDate: product.openedOn,
       ...deposit,
     });
-    return 1;
+    return { deals: 1, assetId };
   }
-  return 0;
+  return { deals: 0, assetId };
 }
 
 const institutionTypeNames: Record<InstitutionChoice, { typeName: string; manufacturerType: 'INSURANCE' | 'INVESTMENT_HOUSE' }> = {
@@ -570,6 +709,56 @@ async function createPendingCatalog(
   return { resolved, addedProductTypes };
 }
 
+function shareOf(part: bigint, total: bigint): string {
+  if (total <= 0n || part <= 0n) return '0%';
+  const tenths = Number((part * 1000n) / total) / 10;
+  return `${new Intl.NumberFormat('he-IL', { maximumFractionDigits: 1 }).format(tenths)}%`;
+}
+
+function companyKind(type: string | null | undefined): string {
+  if (type === 'INSURANCE') return 'חברת ביטוח';
+  if (type === 'INVESTMENT_HOUSE') return 'בית השקעות';
+  return '—';
+}
+
+function amountTables(products: readonly ProductWrite[], aum: bigint, kinds: ReadonlyMap<string, string>): {
+  byProduct: ImportAmountRow[];
+  byCompany: ImportAmountRow[];
+} {
+  const byProduct = new Map<string, { count: number; agorot: bigint }>();
+  const byCompany = new Map<string, { count: number; agorot: bigint }>();
+  for (const product of products) {
+    const amount = BigInt(product.balanceAgorot ?? 0);
+    const productRow = byProduct.get(product.productName) ?? { count: 0, agorot: 0n };
+    productRow.count += 1;
+    if (!product.outsideSystem) productRow.agorot += amount;
+    byProduct.set(product.productName, productRow);
+    const companyName = product.institutionName || '—';
+    const companyRow = byCompany.get(companyName) ?? { count: 0, agorot: 0n };
+    companyRow.count += 1;
+    companyRow.agorot += amount;
+    byCompany.set(companyName, companyRow);
+  }
+  return {
+    byProduct: [...byProduct.entries()].map(([name, row]) => ({
+      name,
+      count: row.count,
+      amountLabel: formatAgorotWords(row.agorot),
+      shareLabel: shareOf(row.agorot, aum),
+    })),
+    byCompany: [...byCompany.entries()].map(([name, row]) => ({
+      name,
+      count: row.count,
+      amountLabel: formatAgorotWords(row.agorot),
+      shareLabel: shareOf(row.agorot, aum),
+      kindLabel: kinds.get(name) ?? '—',
+    })),
+  };
+}
+
+const COMMIT_STAGES = ['read', 'check', 'clients', 'products', 'deals', 'dashboard'] as const satisfies readonly ImportStage[];
+const NAME_COMMIT_STAGES = ['read', 'check', 'clients', 'dashboard'] as const satisfies readonly ImportStage[];
+
 export async function commitWorkbook(
   tenantId: string,
   buffer: Buffer,
@@ -578,13 +767,57 @@ export async function commitWorkbook(
     overrides?: ReadonlyMap<string, RowOverride>;
     cells?: ReadonlyMap<string, string>;
     ignored?: ReadonlySet<string>;
+    approvedFixes?: number;
+    onProgress?: (event: ImportProgress) => Promise<void>;
+    failAfter?: ImportFailAfter;
+    fileName?: string;
   } = {},
 ): Promise<ImportCommitSummary> {
+  const failAfter = options.failAfter;
   try {
     return await withTenantTransaction(tenantId, async (db) => {
+      const parsed = await parseWorkbook(buffer);
+      if (parsed.format === 'names') {
+        const emit = (stage: ImportStage, done: number, total: number) => emitStage(options.onProgress, stage, done, total, NAME_COMMIT_STAGES, failAfter);
+        await emit('read', 1, 1);
+        const written = await writeNameImport(db, tenantId, buffer, options.fileName ?? 'ייבוא.xlsx', async (event) => {
+          if (event.stage === 'check' || event.stage === 'clients') await emit(event.stage, event.done, event.total);
+        });
+        await emit('dashboard', 0, 1);
+        await emit('dashboard', 1, 1);
+        const zero = formatAgorotWords(0n);
+        return {
+          format: 'names',
+          clients: written.uniqueClients,
+          products: 0,
+          createdClients: written.created,
+          updatedClients: written.reused,
+          createdProducts: 0,
+          updatedProducts: 0,
+          createdInstitutions: 0,
+          addedProductTypes: [],
+          deals: 0,
+          aumLabel: zero,
+          baseSalaryLabel: zero,
+          gatheringScopeLabel: zero,
+          outsideLabel: zero,
+          byProduct: [],
+          byCompany: [],
+          gatheringLines: [],
+          approvedFixes: 0,
+          editedCells: 0,
+          missingIds: written.uniqueClients,
+          whitespaceNames: 0,
+          reviews: written.reviews,
+          namesSentence: written.alreadyImported ? 'הקובץ הזה כבר יובא בעבר. לא נוספו לקוחות חדשים.' : namesSentenceOf(written),
+        };
+      }
+      const emit = (stage: ImportStage, done: number, total: number) => emitStage(options.onProgress, stage, done, total, COMMIT_STAGES, failAfter);
+      await emit('read', 1, 1);
       const today = jerusalemToday();
       const assessed = await assessBuffer(db, buffer, today, options.overrides, options.cells, options.ignored);
       const gathering = await priceGatherings(db, assessed);
+      await emitEach(options.onProgress, 'check', assessed.assessment.lines.length, COMMIT_STAGES);
       const { assessment } = assessed;
       if (assessment.lines.some((line) => line.status === 'error') || (assessment.clients.length === 0 && assessment.products.length === 0)) {
         throw new DomainError('IMPORT_INVALID');
@@ -596,22 +829,69 @@ export async function commitWorkbook(
         productId: resolved.get(product.productId) ?? product.productId,
       }));
       const ids = new Map<string, string>();
+      let savedClients = 0;
       for (const client of assessment.clients) {
         ids.set(client.key, await writeClient(db, tenantId, client));
+        savedClients += 1;
+        await emit('clients', savedClients, assessment.clients.length);
       }
-      let deals = 0;
+      const savedAssets = new Map<ProductWrite, string>();
+      let savedProducts = 0;
       for (const product of products) {
         const clientId = ids.get(product.clientKey) ?? product.existingClientId;
         if (!clientId) throw new DomainError('CLIENT_NOT_FOUND');
-        deals += await saveClientProduct(db, tenantId, clientId, product, today);
+        const saved = await saveClientProduct(db, tenantId, clientId, product, today, { deferDeals: true });
+        if (saved.assetId) savedAssets.set(product, saved.assetId);
         ids.set(product.clientKey, clientId);
+        savedProducts += 1;
+        await emit('products', savedProducts, products.length);
       }
+      const gatherings = products.filter((product) => shouldCreateDeal(undefined, product.status === 'new' && product.newRecruitment));
+      const gatheringLines: ImportGatheringLine[] = [];
+      let deals = 0;
+      for (const product of gatherings) {
+        const clientId = ids.get(product.clientKey) ?? product.existingClientId;
+        const assetId = savedAssets.get(product);
+        if (!clientId || !assetId) throw new DomainError('CLIENT_NOT_FOUND');
+        const deposit = gatheringDepositOf(product);
+        if (!deposit) throw new DomainError('DEPOSIT_REQUIRED', 'גיוס חדש דורש סכום הפקדה');
+        await createDealOn(db, tenantId, {
+          clientId,
+          productId: product.productId,
+          variantId: await gatheringVariantId(db, product.productId),
+          manufacturerId: product.institutionId,
+          assetId,
+          dealDate: product.openedOn,
+          ...deposit,
+        });
+        deals += 1;
+        const scopeLabel = assessment.lines.find((line) => line.gathering?.key === product.lineKey)?.gathering?.scopeNetLabel ?? '';
+        const clientName = assessment.clients.find((client) => client.key === product.clientKey)?.fullName ?? '';
+        gatheringLines.push({ clientId, clientName, productName: product.productName, dealDate: product.openedOn, scopeLabel });
+        await emit('deals', deals, gatherings.length);
+      }
+      if (gatherings.length === 0) await emit('deals', 0, 0);
       for (const clientId of new Set(ids.values())) {
         await clientsModel.insertImportedActivity(db, clientId);
       }
+      await emit('dashboard', 0, 1);
       await syncPortfolioTask(db, today);
+      await emit('dashboard', 1, 1);
       const salary = await salaryFor(db, products);
+      const listed = await settingsModel.listInstitutions(db);
+      const kinds = new Map(listed.map((institution) => [institution.nameHe, companyKind(institution.manufacturerType)]));
+      const tables = amountTables(products, assessment.aumAgorot, kinds);
+      const stored = await clientsModel.listReviewPatterns(db);
+      const patterns = stored.length > 0 ? stored : defaultReviewPatterns;
+      const universe = assessment.clients.map((client) => client.fullName);
+      const reviews: ImportReviewLine[] = assessment.clients.flatMap((client) => {
+        const review = reviewName(client.fullName, universe.filter((name) => name !== client.fullName), patterns);
+        const clientId = ids.get(client.key);
+        if (!review.needsReview || !review.reviewReason || !clientId) return [];
+        return [{ clientId, name: client.fullName, reason: review.reviewReason }];
+      });
       return {
+        format: assessed.format,
         clients: assessment.clients.length,
         products: products.length,
         createdClients: assessment.clients.filter((client) => client.status === 'new').length,
@@ -624,6 +904,15 @@ export async function commitWorkbook(
         aumLabel: formatAgorotWords(assessment.aumAgorot),
         baseSalaryLabel: formatAgorotWords(BigInt(salary.agorot)),
         gatheringScopeLabel: formatAgorotWords(gathering.netAgorot),
+        outsideLabel: formatAgorotWords(assessment.outsideAgorot),
+        ...tables,
+        gatheringLines,
+        approvedFixes: options.approvedFixes ?? 0,
+        editedCells: options.cells?.size ?? 0,
+        missingIds: assessment.clients.filter((client) => !client.digits).length,
+        whitespaceNames: assessment.whitespaceNames,
+        reviews,
+        namesSentence: null,
       };
     });
   } catch (error) {

@@ -177,6 +177,95 @@ describe.skipIf(!databaseUrl)('wide client book import', () => {
     expect(preview.totals.products).toBe(3);
     expect(preview.totals.aumLabel).toContain('2,050,000');
     expect(preview.unknownInstitutions).toEqual(['הכשרה']);
+    expect(preview.namesSentence).toBeNull();
+  });
+
+  it('commits the advisor-shaped workbook with products, AUM, and two new gatherings', async () => {
+    await withTenantTransaction(tenantId, async (db) => {
+      await db.query(
+        `INSERT INTO manufacturers (id, tenant_id, name_he, manufacturer_type)
+         SELECT $1, $2, 'הכשרה', 'INSURANCE'
+         WHERE NOT EXISTS (SELECT 1 FROM manufacturers WHERE tenant_id = $2 AND name_he = 'הכשרה')`,
+        [randomUUID(), tenantId],
+      );
+      await db.query(`SELECT seed_settings_for_current_tenant()`);
+      await db.query(
+        `UPDATE rate_rules SET rate_value = 8000
+         WHERE tenant_id = $1 AND kind = 'scope' AND institution_id IN (SELECT id FROM manufacturers WHERE tenant_id = $1 AND name_he = 'הכשרה')`,
+        [tenantId],
+      );
+    });
+    const stages: string[] = [];
+    const summary = await commitWorkbook(tenantId, await realisticWideBook(), {
+      onProgress: async (event) => {
+        stages.push(event.stage);
+      },
+    });
+    expect(summary.format).toBe('wide');
+    expect(summary.namesSentence).toBeNull();
+    expect(summary.clients).toBe(3);
+    expect(summary.products).toBe(3);
+    expect(summary.deals).toBe(2);
+    expect(summary.aumLabel).toContain('2,050,000');
+    expect(summary.gatheringLines.map((line) => line.scopeLabel).sort()).toEqual(['3,050.85 ₪', '3,813.56 ₪']);
+    const compact = stages.filter((stage, index) => stage !== stages[index - 1]);
+    expect(compact).toEqual(['read', 'check', 'clients', 'products', 'deals', 'dashboard']);
+    const nets = (await storedDeals(tenantId)).map((deal) => Number(deal.net_scope).toFixed(2)).sort();
+    expect(nets).toEqual(['3050.85', '3813.56']);
+    expect((await snapshot(tenantId)).assets).toBe(3);
+  });
+
+  it('rolls back a wide import when saving products fails mid-way', async () => {
+    await withTenantTransaction(tenantId, async (db) => {
+      await db.query(
+        `INSERT INTO manufacturers (id, tenant_id, name_he, manufacturer_type)
+         SELECT $1, $2, 'הכשרה', 'INSURANCE'
+         WHERE NOT EXISTS (SELECT 1 FROM manufacturers WHERE tenant_id = $2 AND name_he = 'הכשרה')`,
+        [randomUUID(), tenantId],
+      );
+      await db.query(`SELECT seed_settings_for_current_tenant()`);
+    });
+    try {
+      await expect(
+        commitWorkbook(tenantId, await realisticWideBook(), { failAfter: { stage: 'products', count: 1 } }),
+      ).rejects.toThrow('IMPORT_FAIL_AFTER');
+      expect(await snapshot(tenantId)).toMatchObject({ clients: 0, assets: 0, deals: 0 });
+    } finally {
+      await withOwnerTenantTransaction(tenantId, async (db) => {
+        await db.query(
+          `DELETE FROM rate_rules WHERE tenant_id = $1 AND institution_id IN (SELECT id FROM manufacturers WHERE tenant_id = $1 AND name_he = 'הכשרה')`,
+          [tenantId],
+        );
+        await db.query(`DELETE FROM manufacturers WHERE tenant_id = $1 AND name_he = 'הכשרה'`, [tenantId]);
+      });
+    }
+  });
+
+  it('loads the dashboard for 126 clients and 110 products in under two seconds', async () => {
+    await withTenantTransaction(tenantId, async (db) => {
+      await db.query(
+        `INSERT INTO clients (tenant_id, full_name, normalized_name, status, needs_review)
+         SELECT $1, 'לקוח עומס ' || i, 'לקוח עומס ' || i, 'ACTIVE', false
+         FROM generate_series(1, 126) AS i`,
+        [tenantId],
+      );
+      await db.query(
+        `INSERT INTO client_assets (tenant_id, client_id, product_id, institution_id, managed_by_me, opened_on)
+         SELECT $1, c.id, p.id, m.id, true, '2026-01-01'
+         FROM (
+           SELECT id FROM clients WHERE tenant_id = $1 ORDER BY full_name LIMIT 110
+         ) AS c
+         JOIN products p ON p.tenant_id = $1 AND p.name_he = 'חיסכון'
+         JOIN manufacturers m ON m.tenant_id = $1 AND m.name_he = 'הפניקס'`,
+        [tenantId],
+      );
+    });
+    const started = performance.now();
+    const payload = await dashboard(tenantId, 2026, 12, 'month');
+    const elapsed = performance.now() - started;
+    expect(payload.clientCount).toBeGreaterThanOrEqual(126);
+    console.log(`dashboard_126_clients_ms ${Math.round(elapsed)}`);
+    expect(elapsed).toBeLessThan(2000);
   });
 
   it('previews the wide book with statuses, totals, the unknown company, and the catalog mapping', async () => {

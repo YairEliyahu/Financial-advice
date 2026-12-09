@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
 import { realisticWideBook, wideBook, type WideClient } from '../../test/wideBook.js';
 import { readClientNameColumn } from './workbook.js';
+import { importClientWorkbook } from './clients.service.js';
 import {
   assessWorkbook,
   mapWideProducts,
@@ -91,6 +92,29 @@ describe('wide client book import', () => {
     expect(parsed.format).toBe('wide');
     expect(parsed.clients).toHaveLength(1);
     expect(parsed.products[0]?.values.get('סוג מוצר')).toBe('קרן השתלמות');
+  });
+
+  it('keeps a name column with no product pairs on the names-only path', async () => {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet('רשימה');
+    sheet.addRow(['כותרת']);
+    sheet.addRow(['שם לקוח', 'טלפון']);
+    sheet.addRow(['נועה ברק', '0501234567']);
+    const parsed = await parseWorkbook(Buffer.from(await book.xlsx.writeBuffer()));
+    expect(parsed.format).toBe('names');
+    expect(parsed.products).toEqual([]);
+  });
+
+  it('does not treat a product pair as a names-only file, even without a client name', async () => {
+    const book = new ExcelJS.Workbook();
+    book.addWorksheet('גיליון1').addRow(['קופת גמל – סכום', 'הערה']);
+    await expect(parseWorkbook(Buffer.from(await book.xlsx.writeBuffer()))).rejects.toThrow(/שם לקוח/);
+  });
+
+  it('refuses the wide book on the old names-only importer before any client is written', async () => {
+    await expect(importClientWorkbook('11111111-1111-4111-8111-111111111111', await realisticWideBook(), 'book.xlsx')).rejects.toMatchObject({
+      code: 'IMPORT_HAS_PRODUCTS',
+    });
   });
 
   it('rejects a workbook that is neither the template nor the client book', async () => {

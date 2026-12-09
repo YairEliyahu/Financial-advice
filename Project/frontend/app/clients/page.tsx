@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { labels, productName } from '../../../shared/labels';
 import { ClientAssets } from '../../components/ClientAssets';
@@ -15,10 +16,10 @@ import { Shell } from '../../components/Shell';
 import { TableSkeleton } from '../../components/TableSkeleton';
 import { useClient, useClientsList, usePrefetchClient, useSources, useStatuses } from '../../hooks/useAppData';
 import { useAppMutation } from '../../hooks/useAppMutation';
-import { api, apiForm, ApiError, downloadFile } from '../../lib/api';
+import { api, ApiError, downloadFile } from '../../lib/api';
 import { PAGE_SIZE } from '../../lib/endpoints';
 import { formatDate, jerusalemToday } from '../../lib/format';
-import type { Client, ClientDetail, ClientImportSummary } from '../../lib/types';
+import type { Client, ClientDetail } from '../../lib/types';
 
 const text = labels.clientsPage;
 
@@ -79,15 +80,12 @@ function ClientsBody() {
     (id: string) => api(`/api/clients/${id}/restore`, { method: 'POST' }),
     (id) => ({ clientId: id }),
   );
-  const importClients = useAppMutation('importClients', (body: FormData) => apiForm<{ summary: ClientImportSummary }>('/api/clients/import', body));
   const [error, setError] = useState<string | null>(null);
-  const [summary, setSummary] = useState<ClientImportSummary | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
   const [creating, setCreating] = useState(false);
   const [merging, setMerging] = useState(false);
-  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const handle = window.setTimeout(() => setQuery(search.trim()), 250);
@@ -128,22 +126,6 @@ function ClientsBody() {
       await patchClient.mutateAsync({ id: client.id, body: { fullName: next } });
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'עדכון השם נכשל');
-    }
-  }
-
-  async function onImport(file: File | undefined) {
-    if (!file) return;
-    setError(null);
-    setBusy(true);
-    try {
-      const body = new FormData();
-      body.set('file', file);
-      const payload = await importClients.mutateAsync(body);
-      setSummary(payload.summary);
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'הייבוא נכשל');
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -218,19 +200,9 @@ function ClientsBody() {
           <button className="btn btn-secondary" type="button" onClick={() => setCreating(true)}>
             {text.newClient}
           </button>
-          <label className="btn btn-secondary file-button">
-            {busy ? 'מייבא…' : text.importFile}
-            <input
-              type="file"
-              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              aria-label={text.importFile}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = '';
-                void onImport(file);
-              }}
-            />
-          </label>
+          <Link className="btn btn-secondary" href="/import">
+            {text.importFile}
+          </Link>
           <button className="btn btn-ghost" type="button" onClick={() => void onExport()}>
             {text.exportFile}
           </button>
@@ -238,7 +210,6 @@ function ClientsBody() {
       </header>
 
       {error ? <p className="error">{error}</p> : null}
-      {summary ? <ImportSummary summary={summary} /> : null}
       {clients.some((client) => client.needsReview) && !needsReview ? (
         <p className="review-banner">יש לקוחות שמסומנים כ{text.needsReview}. השם לא אוחד אוטומטית.</p>
       ) : null}
@@ -511,18 +482,6 @@ function ClientsBody() {
         </Drawer>
       ) : null}
     </>
-  );
-}
-
-function ImportSummary({ summary }: { summary: ClientImportSummary }) {
-  if (summary.alreadyImported) {
-    return <p className="import-banner">הקובץ הזה כבר יובא בעבר. לא נוספו לקוחות חדשים.</p>;
-  }
-  return (
-    <p className="import-banner">
-      נוספו {summary.created} לקוחות, שוחזרו {summary.reused}, אוחדו {summary.merged} שמות זהים, דולגו {summary.skipped} שורות
-      ריקות, ו-{summary.needsReview} לקוחות דורשים בדיקה.
-    </p>
   );
 }
 

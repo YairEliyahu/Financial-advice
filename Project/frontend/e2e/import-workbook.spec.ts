@@ -79,7 +79,7 @@ test('advisor downloads a template, previews a synthetic file, and confirms the 
   });
 
   await page.getByRole('button', { name: 'אשר ייבוא' }).click();
-  await expect(page.getByRole('heading', { name: 'הייבוא הושלם' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'סיכום ייבוא' })).toBeVisible();
 
   await page.goto('/clients');
   await page.locator('#client-search').fill('אלמוני');

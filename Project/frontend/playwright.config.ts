@@ -107,6 +107,7 @@ export default defineConfig({
         COOKIE_SECURE: 'false',
         COOKIE_SAMESITE: 'lax',
         APP_DATABASE_URL: e2eDatabaseUrl.replace(/\/\/[^@/]*@/, '//shadow_app@'),
+        E2E_IMPORT_FAIL: '1',
       }),
     },
     {

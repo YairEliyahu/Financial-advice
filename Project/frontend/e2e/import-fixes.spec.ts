@@ -58,6 +58,6 @@ test('advisor fixes a future date, a near company, and a text amount in the prev
   await page.screenshot({ path: path.join('test-results', `import-fixes-after-${info.project.name}.png`), fullPage: true });
 
   await page.getByRole('button', { name: 'אשר ייבוא' }).click();
-  await expect(page.getByRole('heading', { name: 'הייבוא הושלם' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'סיכום ייבוא' })).toBeVisible();
   await page.screenshot({ path: path.join('test-results', `import-fixes-done-${info.project.name}.png`), fullPage: true });
 });

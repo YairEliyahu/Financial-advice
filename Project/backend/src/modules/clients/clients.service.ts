@@ -9,6 +9,8 @@ import { planImport, planRename } from './importPlan.js';
 import { decryptIdNumber, encryptIdNumber, idNumberBlindIndex, maskIdNumber } from './idNumber.js';
 import { applyClientMerge } from './merge.js';
 import { defaultReviewPatterns, levenshtein, normalizeClientName, reviewName, type ReviewPattern } from './names.js';
+import { parseWorkbook } from './bookImport.js';
+import type { ImportProgress } from './importProgress.js';
 import { buildClientsWorkbook, readClientNameColumn, type ClientExportRow } from './workbook.js';
 import { applyFormProducts, type FormProductInput } from './clientFormProducts.js';
 import { applyAssetClawback } from '../clawback/clawback.apply.js';
@@ -73,6 +75,12 @@ export interface ClientListResult {
   manufacturers: clientsModel.ManufacturerClientCount[];
 }
 
+export interface ImportReviewClient {
+  clientId: string;
+  name: string;
+  reason: string;
+}
+
 export interface ImportSummary {
   totalRows: number;
   uniqueClients: number;
@@ -82,6 +90,7 @@ export interface ImportSummary {
   created: number;
   reused: number;
   alreadyImported: boolean;
+  reviews: ImportReviewClient[];
 }
 
 function statusLabel(client: clientsModel.ClientRecord): string {
@@ -479,7 +488,7 @@ export async function requireClient(tenantId: string, clientId: string): Promise
   return client;
 }
 
-function summaryOf(plan: ReturnType<typeof planImport>): ImportSummary {
+function summaryOf(plan: ReturnType<typeof planImport>, ids: ReadonlyMap<string, string>): ImportSummary {
   return {
     totalRows: plan.totalRows,
     uniqueClients: plan.uniqueClients,
@@ -489,96 +498,130 @@ function summaryOf(plan: ReturnType<typeof planImport>): ImportSummary {
     created: plan.created,
     reused: plan.reused,
     alreadyImported: plan.alreadyImported,
+    reviews: plan.clients.flatMap((client) => {
+      if (!client.needsReview || !client.reviewReason) return [];
+      const clientId = client.existingId ?? ids.get(client.normalizedName);
+      if (!clientId) return [];
+      return [{ clientId, name: client.displayName, reason: client.reviewReason }];
+    }),
   };
 }
 
-export async function importClientWorkbook(
+/** Names-only writer. Refuses a file that has product columns so it cannot swallow the wide book. */
+export async function writeNameImport(
+  db: Db,
   tenantId: string,
   buffer: Buffer,
   fileName: string,
+  onProgress?: (event: ImportProgress) => Promise<void>,
 ): Promise<ImportSummary> {
   const contentHash = createHash('sha256').update(buffer).digest('hex');
   const rows = await readClientNameColumn(buffer);
-  return withTenantTransaction(tenantId, async (db) => {
-    const patterns = await patternsFor(db);
-    const existing = await clientsModel.listActiveNames(db);
-    const knownHashes = await clientsModel.listBatchHashes(db);
-    const plan = planImport({ rows, patterns, existing, contentHash, knownHashes });
-    if (plan.alreadyImported) {
-      return summaryOf(plan);
-    }
-    const activeStatus = await clientsModel.findStatusByLegacy(db, 'ACTIVE');
-    const batchId = await clientsModel.insertBatch(db, tenantId, {
-      contentHash,
-      fileName,
-      totalRows: plan.totalRows,
-      uniqueClients: plan.uniqueClients,
-      merged: plan.merged,
-      skipped: plan.skipped,
-      needsReview: plan.needsReview,
-      created: plan.created,
-      reused: plan.reused,
-    });
-    const ids = new Map<string, string>();
-    for (const planned of plan.clients) {
-      let clientId = planned.existingId;
-      if (!clientId) {
-        try {
-          const created = await clientsModel.insertClient(
-            db,
-            tenantId,
-            writeFrom(null, {
-              fullName: planned.displayName,
-              normalizedName: planned.normalizedName,
-              idNumberIv: null,
-              idNumberCiphertext: null,
-              idNumberAuthTag: null,
-              birthDate: null,
-              isBasePortfolio: false,
-              status: 'ACTIVE',
-              phone: null,
-              email: null,
-              joinedOn: null,
-              sourceId: null,
-              statusId: activeStatus?.id ?? null,
-              notes: null,
-              lastContactOn: null,
-              nextContactOn: null,
-              needsReview: planned.needsReview,
-              reviewReason: planned.reviewReason,
-            }),
-          );
-          clientId = created.id;
-        } catch (error) {
-          if (!isUniqueViolation(error)) throw error;
-          const found = await clientsModel.findByNormalizedName(db, planned.normalizedName);
-          if (!found) throw error;
-          clientId = found.id;
-        }
-      } else if (planned.needsReview) {
-        await clientsModel.setReview(db, clientId, {
-          needsReview: true,
-          reviewReason: planned.reviewReason,
-        });
+  const patterns = await patternsFor(db);
+  const existing = await clientsModel.listActiveNames(db);
+  const knownHashes = await clientsModel.listBatchHashes(db);
+  const plan = planImport({ rows, patterns, existing, contentHash, knownHashes });
+  const named = Math.max(rows.length, 1);
+  for (let index = 0; index < rows.length; index += 1) {
+    await onProgress?.({ stage: 'check', label: `בודק שורות (${index + 1}/${rows.length})`, done: index + 1, total: rows.length, percent: 0 });
+  }
+  if (rows.length === 0) {
+    await onProgress?.({ stage: 'check', label: `בודק שורות (0/${named})`, done: 0, total: named, percent: 0 });
+  }
+  if (plan.alreadyImported) {
+    return summaryOf(plan, new Map());
+  }
+  const activeStatus = await clientsModel.findStatusByLegacy(db, 'ACTIVE');
+  const batchId = await clientsModel.insertBatch(db, tenantId, {
+    contentHash,
+    fileName,
+    totalRows: plan.totalRows,
+    uniqueClients: plan.uniqueClients,
+    merged: plan.merged,
+    skipped: plan.skipped,
+    needsReview: plan.needsReview,
+    created: plan.created,
+    reused: plan.reused,
+  });
+  const ids = new Map<string, string>();
+  let saved = 0;
+  for (const planned of plan.clients) {
+    let clientId = planned.existingId;
+    if (!clientId) {
+      try {
+        const created = await clientsModel.insertClient(
+          db,
+          tenantId,
+          writeFrom(null, {
+            fullName: planned.displayName,
+            normalizedName: planned.normalizedName,
+            idNumberIv: null,
+            idNumberCiphertext: null,
+            idNumberAuthTag: null,
+            birthDate: null,
+            isBasePortfolio: false,
+            status: 'ACTIVE',
+            phone: null,
+            email: null,
+            joinedOn: null,
+            sourceId: null,
+            statusId: activeStatus?.id ?? null,
+            notes: null,
+            lastContactOn: null,
+            nextContactOn: null,
+            needsReview: planned.needsReview,
+            reviewReason: planned.reviewReason,
+          }),
+        );
+        clientId = created.id;
+      } catch (error) {
+        if (!isUniqueViolation(error)) throw error;
+        const found = await clientsModel.findByNormalizedName(db, planned.normalizedName);
+        if (!found) throw error;
+        clientId = found.id;
       }
-      ids.set(planned.normalizedName, clientId);
-    }
-    for (const update of plan.existingReviewUpdates) {
-      await clientsModel.setReview(db, update.id, update);
-    }
-    for (const line of plan.lines) {
-      const clientId = ids.get(line.normalizedName);
-      if (!clientId) continue;
-      await clientsModel.insertImportLine(db, tenantId, {
-        batchId,
-        lineNumber: line.lineNumber,
-        rawName: line.rawName,
-        normalizedName: line.normalizedName,
-        clientId,
+    } else if (planned.needsReview) {
+      await clientsModel.setReview(db, clientId, {
+        needsReview: true,
+        reviewReason: planned.reviewReason,
       });
     }
-    return summaryOf(plan);
-  });
+    ids.set(planned.normalizedName, clientId);
+    saved += 1;
+    await onProgress?.({
+      stage: 'clients',
+      label: `שומר לקוחות (${saved}/${plan.clients.length})`,
+      done: saved,
+      total: plan.clients.length,
+      percent: 0,
+    });
+  }
+  for (const update of plan.existingReviewUpdates) {
+    await clientsModel.setReview(db, update.id, update);
+  }
+  for (const line of plan.lines) {
+    const clientId = ids.get(line.normalizedName);
+    if (!clientId) continue;
+    await clientsModel.insertImportLine(db, tenantId, {
+      batchId,
+      lineNumber: line.lineNumber,
+      rawName: line.rawName,
+      normalizedName: line.normalizedName,
+      clientId,
+    });
+  }
+  return summaryOf(plan, ids);
+}
+
+export async function importClientWorkbook(tenantId: string, buffer: Buffer, fileName: string): Promise<ImportSummary> {
+  const parsed = await parseWorkbook(buffer);
+  if (parsed.format !== 'names') {
+    throw new DomainError(
+      'IMPORT_HAS_PRODUCTS',
+      'הקובץ מכיל עמודות מוצר (יצרן וסכום). ייבוא כזה נעשה ממסך ייבוא הלקוחות, עם תצוגה מקדימה, ולא כייבוא שמות בלבד.',
+    );
+  }
+  return withTenantTransaction(tenantId, (db) => writeNameImport(db, tenantId, buffer, fileName));
 }
 
 export async function mergeClients(tenantId: string, survivorId: string, absorbId: string): Promise<ClientDetail> {

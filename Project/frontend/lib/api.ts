@@ -35,6 +35,59 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+export interface ImportStreamEvent {
+  type: 'progress' | 'result' | 'error';
+  stage?: string;
+  label?: string;
+  done?: number;
+  total?: number;
+  percent?: number;
+  message?: string;
+  detail?: string;
+  preview?: unknown;
+  summary?: unknown;
+}
+
+export async function apiFormNdjson(path: string, body: FormData, onEvent: (event: ImportStreamEvent) => void): Promise<void> {
+  const response = await fetch(`${apiOrigin()}${path}`, {
+    method: 'POST',
+    body,
+    credentials: 'include',
+    headers: { Accept: 'application/x-ndjson' },
+  });
+  const type = response.headers.get('content-type') ?? '';
+  if (!type.includes('ndjson')) {
+    const payload = (await response.json().catch(() => ({}))) as { error?: string };
+    if (response.status === 401 && typeof window !== 'undefined' && window.location.pathname !== '/') {
+      window.location.href = '/';
+    }
+    if (!response.ok) throw new ApiError(response.status, payload.error ?? 'הבקשה נכשלה');
+    onEvent({ type: 'result', ...payload });
+    return;
+  }
+  if (!response.body) throw new ApiError(response.status, 'הבקשה נכשלה');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let saw = false;
+  const take = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    saw = true;
+    onEvent(JSON.parse(trimmed) as ImportStreamEvent);
+  };
+  while (true) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    buffer += decoder.decode(chunk.value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+    for (const line of lines) take(line);
+  }
+  if (buffer) take(buffer);
+  if (!saw) throw new ApiError(response.status, 'הייבוא נעצר באמצע');
+}
+
 export async function apiForm<T>(path: string, body: FormData): Promise<T> {
   const response = await fetch(`${apiOrigin()}${path}`, {
     method: 'POST',

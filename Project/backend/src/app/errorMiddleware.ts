@@ -31,6 +31,7 @@ const messages: Record<string, { status: number; error: string }> = {
   IMPORT_TOO_LARGE: { status: 413, error: 'אפשר לייבא עד 5,000 שורות' },
   IMPORT_SHEET: { status: 400, error: 'בקובץ חסר גיליון לקוחות או גיליון מוצרים' },
   IMPORT_FORMAT: { status: 400, error: 'הקובץ לא בפורמט מוכר. אפשר להוריד את התבנית או להעלות את קובץ תיק הלקוחות' },
+  IMPORT_HAS_PRODUCTS: { status: 400, error: 'הקובץ מכיל עמודות מוצר. ייבוא כזה נעשה ממסך ייבוא הלקוחות, עם תצוגה מקדימה.' },
   IMPORT_INSTITUTION_TYPE: { status: 422, error: 'בחרו סוג לכל חברה חדשה לפני האישור' },
   IMPORT_HEADERS: { status: 400, error: 'בגיליון חסרות עמודות חובה' },
   IMPORT_INVALID: { status: 422, error: 'יש שגיאות בקובץ. לא יובא דבר.' },

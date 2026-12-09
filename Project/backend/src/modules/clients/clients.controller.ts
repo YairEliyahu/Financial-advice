@@ -7,6 +7,7 @@ import { parsePagination } from '../pagination.js';
 import * as clientsService from './clients.service.js';
 import { MAX_IMPORT_BYTES, type RowOverride } from './bookImport.js';
 import * as bookImportService from './bookImport.service.js';
+import { e2eImportHook, wantsNdjson, writeImportStream } from './bookImport.stream.js';
 import * as balanceService from '../balances/balances.service.js';
 import { previewFormProduct } from './clientFormProducts.js';
 import { withTenantTransaction } from '../../db/transaction.js';
@@ -267,11 +268,6 @@ clientsRouter.post(
     if (!file.originalname.toLowerCase().endsWith('.xlsx')) {
       throw new DomainError('IMPORT_FILE_TYPE');
     }
-    if (await balanceService.isBalanceWorkbook(file.buffer)) {
-      const preview = await balanceService.previewBalanceWorkbook(tenantId, file.buffer);
-      res.json({ preview });
-      return;
-    }
     const overrides = parseRowOverrides(req.body?.overrides);
     const cells = parseCellEdits(req.body?.cells);
     const ignored = parseIgnored(req.body?.ignored);
@@ -279,8 +275,27 @@ clientsRouter.post(
       res.status(400).json({ error: BAD_OVERRIDES });
       return;
     }
-    const preview = await bookImportService.previewWorkbook(tenantId, file.buffer, { overrides, cells, ignored });
-    res.json({ preview });
+    const hook = e2eImportHook(req);
+    const run = async (onProgress?: (event: import('./importProgress.js').ImportProgress) => Promise<void>) => {
+      if (await balanceService.isBalanceWorkbook(file.buffer)) {
+        await onProgress?.({ stage: 'read', label: 'קורא את הקובץ', done: 1, total: 1, percent: 50 });
+        const preview = await balanceService.previewBalanceWorkbook(tenantId, file.buffer);
+        await onProgress?.({
+          stage: 'check',
+          label: `בודק שורות (${preview.lines.length}/${preview.lines.length})`,
+          done: preview.lines.length,
+          total: preview.lines.length,
+          percent: 100,
+        });
+        return preview;
+      }
+      return bookImportService.previewWorkbook(tenantId, file.buffer, { overrides, cells, ignored, ...(onProgress ? { onProgress } : {}) });
+    };
+    if (wantsNdjson(req)) {
+      await writeImportStream(req, res, 'preview', hook.paceMs, async (onProgress) => ({ preview: await run(onProgress) }));
+      return;
+    }
+    res.json({ preview: await run() });
   }),
 );
 
@@ -324,11 +339,6 @@ clientsRouter.post(
     if (!file.originalname.toLowerCase().endsWith('.xlsx')) {
       throw new DomainError('IMPORT_FILE_TYPE');
     }
-    if (await balanceService.isBalanceWorkbook(file.buffer)) {
-      const summary = await balanceService.commitBalanceWorkbook(tenantId, file.buffer);
-      res.status(201).json({ summary });
-      return;
-    }
     const institutionTypes = parseInstitutionTypes(req.body?.institutionTypes);
     if (!institutionTypes) {
       res.status(400).json({ error: 'סוגי החברות החדשות לא תקינים' });
@@ -341,7 +351,33 @@ clientsRouter.post(
       res.status(400).json({ error: BAD_OVERRIDES });
       return;
     }
-    const summary = await bookImportService.commitWorkbook(tenantId, file.buffer, { institutionTypes, overrides, cells, ignored });
+    const approvedRaw = Number(req.body?.approvedFixes);
+    const approvedFixes = Number.isInteger(approvedRaw) && approvedRaw >= 0 && approvedRaw <= 5000 ? approvedRaw : 0;
+    const hook = e2eImportHook(req);
+    const run = async (onProgress?: (event: import('./importProgress.js').ImportProgress) => Promise<void>) => {
+      if (await balanceService.isBalanceWorkbook(file.buffer)) {
+        await onProgress?.({ stage: 'read', label: 'קורא את הקובץ', done: 1, total: 1, percent: 20 });
+        await onProgress?.({ stage: 'dashboard', label: 'מעדכן דאשבורד', done: 0, total: 1, percent: 80 });
+        const summary = await balanceService.commitBalanceWorkbook(tenantId, file.buffer);
+        await onProgress?.({ stage: 'dashboard', label: 'מעדכן דאשבורד', done: 1, total: 1, percent: 100 });
+        return summary;
+      }
+      return bookImportService.commitWorkbook(tenantId, file.buffer, {
+        institutionTypes,
+        overrides,
+        cells,
+        ignored,
+        approvedFixes,
+        fileName: file.originalname,
+        ...(hook.failAfter ? { failAfter: hook.failAfter } : {}),
+        ...(onProgress ? { onProgress } : {}),
+      });
+    };
+    if (wantsNdjson(req)) {
+      await writeImportStream(req, res, 'commit', hook.paceMs, async (onProgress) => ({ summary: await run(onProgress) }));
+      return;
+    }
+    const summary = await run();
     res.status(201).json({ summary });
   }),
 );

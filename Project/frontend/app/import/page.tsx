@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { labels, productName } from '../../../shared/labels';
 import { HelpTip } from '../../components/HelpTip';
+import { ImportRunDialog, type ImportRunState, type ImportRunSummary } from '../../components/ImportRunDialog';
 import { Shell } from '../../components/Shell';
-import { useAppMutation } from '../../hooks/useAppMutation';
-import { ApiError, apiForm, downloadFile, downloadForm } from '../../lib/api';
+import { ApiError, apiForm, apiFormNdjson, downloadFile, downloadForm, type ImportStreamEvent } from '../../lib/api';
 
 const text = labels.clientImport;
 const salaryHelp = `${labels.baseSalary.help} ${labels.trailingVatOnly}`;
@@ -75,7 +75,9 @@ interface ProductMappingLine {
 
 interface Preview {
   kind?: 'balances';
-  format?: 'template' | 'wide';
+  format?: 'template' | 'wide' | 'names';
+  reviews?: Array<{ clientId: string | null; name: string; reason: string }>;
+  namesSentence?: string | null;
   unknownInstitutions?: string[];
   productMapping?: ProductMappingLine[];
   lines: PreviewLine[];
@@ -97,20 +99,11 @@ interface Preview {
   canCommit: boolean;
 }
 
-interface Summary {
+interface Summary extends ImportRunSummary {
   kind?: 'balances';
-  clients?: number;
-  products?: number;
-  createdClients?: number;
-  updatedClients?: number;
   createdProducts?: number;
   updatedProducts?: number;
-  createdInstitutions?: number;
   addedProductTypes?: string[];
-  deals?: number;
-  aumLabel?: string;
-  baseSalaryLabel?: string;
-  gatheringScopeLabel?: string;
   updated?: number;
   progressLabel?: string;
 }
@@ -136,7 +129,11 @@ function ImportBody() {
   const [problemsOnly, setProblemsOnly] = useState(false);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [openRows, setOpenRows] = useState<Record<string, boolean>>({});
-  const commitMutation = useAppMutation('importWorkbook', (body: FormData) => apiForm<{ summary: Summary }>('/api/clients/import-commit', body));
+  const [approvedKeys, setApprovedKeys] = useState<string[]>([]);
+  const [run, setRun] = useState<ImportRunState | null>(null);
+  const [progressLog, setProgressLog] = useState<string[]>([]);
+  const retryRef = useRef<(() => void) | null>(null);
+  const running = run?.phase === 'running';
 
   async function downloadBalances() {
     setError(null);
@@ -189,18 +186,72 @@ function ImportBody() {
     }
   }
 
+  function streamForm(mode: 'preview' | 'commit', body: FormData) {
+    const startedAt = Date.now();
+    setProgressLog([]);
+    setRun({ phase: 'running', label: 'קורא את הקובץ', percent: 0, startedAt });
+    setError(null);
+    const path = mode === 'preview' ? '/api/clients/import-preview' : '/api/clients/import-commit';
+    void apiFormNdjson(path, body, (event: ImportStreamEvent) => {
+      if (event.type === 'progress' && event.label) {
+        const label = event.label;
+        setProgressLog((log) => [...log, label]);
+        setRun({ phase: 'running', label, percent: event.percent ?? 0, startedAt });
+      }
+      if (event.type === 'error') {
+        setRun({ phase: 'error', message: event.message || text.nothingSaved, ...(event.detail ? { detail: event.detail } : {}) });
+      }
+      if (event.type === 'result' && event.preview) {
+        setPreview(event.preview as Preview);
+        setRun(null);
+      }
+      if (event.type === 'result' && event.summary) {
+        const next = event.summary as Summary;
+        if (next.kind === 'balances') {
+          setSummary(next);
+          setPreview(null);
+          setRun(null);
+          return;
+        }
+        setSummary(null);
+        setPreview(null);
+        setFile(null);
+        setOverrides({});
+        setCellEdits({});
+        setIgnored([]);
+        setApprovedKeys([]);
+        setRun({ phase: 'summary', summary: next });
+      }
+    }).catch((caught: unknown) => {
+      setRun({
+        phase: 'error',
+        message: mode === 'commit' ? text.nothingSaved : caught instanceof ApiError ? caught.message : 'קריאת הקובץ נכשלה',
+      });
+    });
+  }
+
   async function showPreview(event: FormEvent) {
     event.preventDefault();
-    setError(null);
     setSummary(null);
     setCompanyTypes({});
     setOverrides({});
     setCellEdits({});
     setIgnored([]);
+    setApprovedKeys([]);
     setProblemsOnly(false);
     setEditingKey(null);
     setOpenRows({});
-    await requestPreview({}, {}, []);
+    const body = workbookBody({}, {}, []);
+    if (!body) {
+      setError('צריך לבחור קובץ אקסל');
+      return;
+    }
+    const again = () => {
+      const next = workbookBody({}, {}, []);
+      if (next) streamForm('preview', next);
+    };
+    retryRef.current = again;
+    streamForm('preview', body);
   }
 
   function changeRow(key: string, change: RowOverride) {
@@ -219,6 +270,7 @@ function ImportBody() {
   }
 
   function approveSuggestion(key: string, suggestion: string) {
+    setApprovedKeys((current) => (current.includes(key) ? current : [...current, key]));
     applyCells({ ...cellEdits, [key]: suggestion }, ignored.filter((item) => item !== key));
   }
 
@@ -234,11 +286,16 @@ function ImportBody() {
 
   function approveAll() {
     const nextCells = { ...cellEdits };
+    const approved = [...approvedKeys];
     for (const line of preview?.lines ?? []) {
       for (const issue of line.issues ?? []) {
-        if (issue.suggestion && !ignored.includes(issue.key)) nextCells[issue.key] = issue.suggestion;
+        if (issue.suggestion && !ignored.includes(issue.key)) {
+          nextCells[issue.key] = issue.suggestion;
+          if (!approved.includes(issue.key)) approved.push(issue.key);
+        }
       }
     }
+    setApprovedKeys(approved);
     applyCells(nextCells, ignored);
   }
 
@@ -259,26 +316,28 @@ function ImportBody() {
   const unknownCompanies = preview?.unknownInstitutions ?? [];
   const companyTypesChosen = unknownCompanies.every((name) => companyTypes[name]);
 
-  async function confirmImport() {
-    if (!file || !preview?.canCommit || !companyTypesChosen) return;
-    setError(null);
+  function confirmBody(): FormData | null {
+    if (!file) return null;
     const body = new FormData();
     body.set('file', file);
     if (unknownCompanies.length > 0) body.set('institutionTypes', JSON.stringify(companyTypes));
     if (Object.keys(overrides).length > 0) body.set('overrides', JSON.stringify(overrides));
     if (Object.keys(cellEdits).length > 0) body.set('cells', JSON.stringify(cellEdits));
     if (ignored.length > 0) body.set('ignored', JSON.stringify(ignored));
-    try {
-      const result = await commitMutation.mutateAsync(body);
-      setSummary(result.summary);
-      setPreview(null);
-      setFile(null);
-      setOverrides({});
-      setCellEdits({});
-      setIgnored([]);
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'הייבוא נכשל ולא נשמר דבר');
-    }
+    if (approvedKeys.length > 0) body.set('approvedFixes', String(approvedKeys.length));
+    return body;
+  }
+
+  function confirmImport() {
+    if (!file || !preview?.canCommit || !companyTypesChosen || running) return;
+    const body = confirmBody();
+    if (!body) return;
+    const again = () => {
+      const next = confirmBody();
+      if (next) streamForm('commit', next);
+    };
+    retryRef.current = again;
+    streamForm('commit', body);
   }
 
   const problemLine = (line: PreviewLine) => line.status === 'error' || Boolean(line.warning) || (line.issues?.length ?? 0) > 0;
@@ -323,7 +382,7 @@ function ImportBody() {
             setOpenRows({});
           }}
         />
-        <button className="btn btn-primary" type="submit" disabled={previewing}>
+        <button className="btn btn-primary" type="submit" disabled={previewing || running}>
           {text.preview}
         </button>
       </form>
@@ -355,13 +414,34 @@ function ImportBody() {
           </p>
           {preview.lines.length === 0 ? <p className="empty">{text.nothing}</p> : <BalancePreviewTable lines={preview.lines} />}
           {!preview.canCommit && preview.lines.some((line) => line.status === 'error') ? <p className="error">{text.blocked}</p> : null}
-          <button className="btn btn-primary" type="button" disabled={!preview.canCommit || commitMutation.isPending} onClick={() => void confirmImport()}>
+          <button className="btn btn-primary" type="button" disabled={!preview.canCommit || running} onClick={() => confirmImport()}>
             {text.confirm}
           </button>
         </section>
       ) : null}
       {preview && preview.kind !== 'balances' ? (
         <section className="card" aria-label={text.preview}>
+          <p data-testid="import-format">
+            {text.detected}: {preview.format === 'wide' ? text.wideFormat : preview.format === 'names' ? text.namesFormat : text.templateFormat}
+          </p>
+          {preview.namesSentence ? <p>{preview.namesSentence}</p> : null}
+          {(preview.reviews ?? []).length > 0 ? (
+            <div data-testid="import-reviews">
+              <p className="inline-note">
+                <span>
+                  {text.reviewClients}: {preview.reviews?.length}
+                </span>
+                <HelpTip text={text.reviewHelp} />
+              </p>
+              <ul>
+                {(preview.reviews ?? []).map((review) => (
+                  <li key={`${review.name}-${review.reason}`}>
+                    {review.name}: {review.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <div className="summary inline-note">
             <span>
               {preview.totals.clients} {text.clients} · {preview.totals.products} {text.products} · {text.aum} {preview.totals.aumLabel} ·{' '}
@@ -456,13 +536,17 @@ function ImportBody() {
           <button
             className="btn btn-primary"
             type="button"
-            disabled={!preview.canCommit || !companyTypesChosen || commitMutation.isPending || previewing}
+            disabled={!preview.canCommit || !companyTypesChosen || running || previewing}
             onClick={() => void confirmImport()}
           >
             {text.confirm}
           </button>
         </section>
       ) : null}
+      <p className="sr-only" data-testid="import-progress-log">
+        {progressLog.join(' | ')}
+      </p>
+      {run ? <ImportRunDialog state={run} onRetry={() => retryRef.current?.()} /> : null}
     </>
   );
 }
@@ -573,9 +657,10 @@ function IssueList({
   onToggleRow: (key: string) => void;
 }) {
   const issues = line.issues ?? [];
-  if (issues.length === 0 && line.errors.length === 0 && !problemRow(line)) return '—';
+  if (issues.length === 0 && line.errors.length === 0 && !line.warning && !problemRow(line)) return '—';
   return (
     <div>
+      {line.warning ? <p>{line.warning}</p> : null}
       {issues.length === 0
         ? line.errors.map((item) => (
             <span key={`${item.header}-${item.message}`}>

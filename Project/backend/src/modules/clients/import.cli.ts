@@ -37,7 +37,8 @@ if (dryRun) {
   const tenantId = process.env.PILOT_TENANT_ID ?? '11111111-1111-4111-8111-111111111111';
   try {
     const summary = await importClientWorkbook(tenantId, buffer, path.basename(filePath));
-    console.log(JSON.stringify(summary));
+    const { reviews: _reviews, ...counts } = summary;
+    console.log(JSON.stringify(counts));
   } finally {
     await closePool();
   }

@@ -39,7 +39,7 @@ const WIDE_HEADER_SCAN_ROWS = 10;
 const OUTSIDE_SYSTEM_LABELS = new Set(['מוצר מנוהל']);
 const PENSION_PRODUCTS = new Set(['פנסיה', 'קרן פנסיה']);
 
-export type ImportFormat = 'template' | 'wide';
+export type ImportFormat = 'template' | 'wide' | 'names';
 
 /** Catalog names tried in order for each product label of the wide book. */
 const WIDE_PRODUCT_CATALOG: Record<string, readonly string[]> = {
@@ -360,6 +360,46 @@ interface WideLayout {
   columns: Map<string, number>;
 }
 
+function headerColumns(sheet: ExcelJS.Worksheet, rowNumber: number): Map<string, number> {
+  const columns = new Map<string, number>();
+  sheet.getRow(rowNumber).eachCell({ includeEmpty: false }, (cell, column) => {
+    const name = wideHeader(readCell(cell));
+    if (name && !columns.has(name)) columns.set(name, column);
+  });
+  return columns;
+}
+
+function isProductPairHeader(name: string): boolean {
+  return name.endsWith(` – ${WIDE_COMPANY}`) || name.endsWith(` – ${WIDE_AMOUNT}`);
+}
+
+function productLabelOf(header: string): string | null {
+  if (header.endsWith(` – ${WIDE_COMPANY}`)) return header.slice(0, -` – ${WIDE_COMPANY}`.length).trim();
+  if (header.endsWith(` – ${WIDE_AMOUNT}`)) return header.slice(0, -` – ${WIDE_AMOUNT}`.length).trim();
+  return null;
+}
+
+/** A product pair anywhere in the scanned header rows. Names-only is allowed only when this is false. */
+export function workbookHasProductPairs(workbook: ExcelJS.Workbook): boolean {
+  for (const sheet of workbook.worksheets) {
+    const last = Math.min(WIDE_HEADER_SCAN_ROWS, sheet.rowCount);
+    for (let rowNumber = 1; rowNumber <= last; rowNumber += 1) {
+      if ([...headerColumns(sheet, rowNumber).keys()].some(isProductPairHeader)) return true;
+    }
+  }
+  return false;
+}
+
+function workbookHasClientName(workbook: ExcelJS.Workbook): boolean {
+  for (const sheet of workbook.worksheets) {
+    const last = Math.min(WIDE_HEADER_SCAN_ROWS, sheet.rowCount);
+    for (let rowNumber = 1; rowNumber <= last; rowNumber += 1) {
+      if (headerColumns(sheet, rowNumber).has(WIDE_NAME)) return true;
+    }
+  }
+  return false;
+}
+
 function findWideLayout(workbook: ExcelJS.Workbook): WideLayout | null {
   const sheets = [...workbook.worksheets].sort(
     (left, right) => Number(right.name.trim() === WIDE_SHEET) - Number(left.name.trim() === WIDE_SHEET),
@@ -367,12 +407,8 @@ function findWideLayout(workbook: ExcelJS.Workbook): WideLayout | null {
   for (const sheet of sheets) {
     const last = Math.min(WIDE_HEADER_SCAN_ROWS, sheet.rowCount);
     for (let rowNumber = 1; rowNumber <= last; rowNumber += 1) {
-      const columns = new Map<string, number>();
-      sheet.getRow(rowNumber).eachCell({ includeEmpty: false }, (cell, column) => {
-        const name = wideHeader(readCell(cell));
-        if (name && !columns.has(name)) columns.set(name, column);
-      });
-      const hasProduct = [...columns.keys()].some((name) => name.endsWith(` – ${WIDE_COMPANY}`));
+      const columns = headerColumns(sheet, rowNumber);
+      const hasProduct = [...columns.keys()].some(isProductPairHeader);
       if (columns.has(WIDE_NAME) && hasProduct) return { sheet, headerRow: rowNumber, columns };
     }
   }
@@ -415,8 +451,7 @@ function wideProductLabels(label: string): ReadonlyMap<string, string> {
 
 function readWide(layout: WideLayout): ParsedWorkbook {
   const { sheet, headerRow, columns } = layout;
-  const suffix = ` – ${WIDE_COMPANY}`;
-  const groups = [...columns.keys()].filter((name) => name.endsWith(suffix)).map((name) => name.slice(0, -suffix.length).trim());
+  const groups = [...new Set([...columns.keys()].map(productLabelOf).filter((label): label is string => Boolean(label)))];
   const read = (row: ExcelJS.Row, header: string): string => {
     const column = columns.get(header);
     return column ? readCell(row.getCell(column)) : '';
@@ -569,9 +604,14 @@ export async function parseWorkbook(buffer: Buffer): Promise<ParsedWorkbook> {
     sheetHasHeaders(clients, requiredClientHeaders) &&
     sheetHasHeaders(products, requiredProductHeaders);
   if (!template) {
+    // Exact template already failed. A name column plus a product pair is the wide book.
+    // Names-only is the last resort, and only when the file has no product columns at all.
     const layout = findWideLayout(workbook);
     if (layout) return readWide(layout);
-    throw new DomainError('IMPORT_FORMAT', wideHeaderScanError(workbook));
+    if (workbookHasProductPairs(workbook) || !workbookHasClientName(workbook)) {
+      throw new DomainError('IMPORT_FORMAT', wideHeaderScanError(workbook));
+    }
+    return { format: 'names', clients: [], products: [] };
   }
   const clientRows = readSheet(clients, clientHeaders);
   const productRows = readSheet(products, productHeaders);

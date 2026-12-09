@@ -176,8 +176,8 @@ test('advisor imports the wide client book with new gatherings, monthly deposits
   await page.screenshot({ path: path.join('test-results', `import-wide-preview-${info.project.name}.png`), fullPage: true });
 
   await page.getByRole('button', { name: 'אשר ייבוא' }).click();
-  await expect(page.getByRole('heading', { name: 'הייבוא הושלם' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'הייבוא הושלם' })).toContainText('עמלות היקף מגיוס חדש');
+  await expect(page.getByRole('heading', { name: 'סיכום ייבוא' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'סיכום ייבוא' })).toContainText('עמלות היקף מגיוס חדש');
   await page.screenshot({ path: path.join('test-results', `import-wide-done-${info.project.name}.png`), fullPage: true });
 
   await page.goto('/clients');
@@ -214,6 +214,7 @@ test('advisor workbook with formula columns and a sheet name that contains לק�
   await expect(page.getByText("לא נמצאה שורת כותרות עם 'שם לקוח'")).toHaveCount(0);
   await expect(page.getByText('3,050.85').first()).toBeVisible();
   await expect(page.getByText('3,813.56').first()).toBeVisible();
+  await expect(page.getByTestId('import-format')).toHaveText('זוהה: קובץ תיק לקוחות');
   await expect(page.getByText('3 לקוחות · 3 מוצרים')).toBeVisible();
   await page.screenshot({ path: path.join('test-results', `import-realistic-${info.project.name}.png`), fullPage: true });
 });
