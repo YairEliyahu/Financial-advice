@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
-import { wideBook, type WideClient } from '../../test/wideBook.js';
+import { realisticWideBook, wideBook, type WideClient } from '../../test/wideBook.js';
+import { readClientNameColumn } from './workbook.js';
 import {
   assessWorkbook,
   mapWideProducts,
@@ -95,7 +96,48 @@ describe('wide client book import', () => {
   it('rejects a workbook that is neither the template nor the client book', async () => {
     const book = new ExcelJS.Workbook();
     book.addWorksheet('משהו').addRow(['שם', 'טלפון']);
-    await expect(parseWorkbook(Buffer.from(await book.xlsx.writeBuffer()))).rejects.toMatchObject({ code: 'IMPORT_FORMAT' });
+    await expect(parseWorkbook(Buffer.from(await book.xlsx.writeBuffer()))).rejects.toThrow(
+      "בגיליון 'משהו' לא נמצאה שורת כותרות עם 'שם לקוח' ב-10 השורות הראשונות",
+    );
+  });
+
+  it('does not treat template sheet names as the wide book unless their headers are the template headers', async () => {
+    const book = new ExcelJS.Workbook();
+    const clients = book.addWorksheet('לקוחות');
+    const products = book.addWorksheet('מוצרים');
+    clients.getCell('A1').value = 'כותרת';
+    clients.getCell('A4').value = 'שם לקוח';
+    clients.getCell('B4').value = 'תאריך חתימה';
+    clients.getCell('C4').value = 'קופת גמל – יצרן';
+    clients.getCell('D4').value = 'קופת גמל – סכום';
+    clients.getCell('A5').value = 'בדוי תבנית';
+    clients.getCell('C5').value = 'הפניקס';
+    clients.getCell('D5').value = 10;
+    products.getCell('A1').value = 'לא כותרות של התבנית';
+    const parsed = await parseWorkbook(Buffer.from(await book.xlsx.writeBuffer()));
+    expect(parsed.format).toBe('wide');
+    expect(parsed.clients).toHaveLength(1);
+    expect(parsed.products[0]?.values.get('יתרה צבורה (₪)')).toBe('10');
+  });
+
+  it('reads the advisor workbook: sheet name contains לקוחות, rich-text headers on row 4, and formula caches', async () => {
+    const buffer = await realisticWideBook();
+    const parsed = await parseWorkbook(buffer);
+    expect(parsed.format).toBe('wide');
+    expect(parsed.clients.map((row) => row.row)).toEqual([5, 6, 7]);
+    expect(parsed.clients.map((row) => [row.values.get('שם פרטי'), row.values.get('שם משפחה')])).toEqual([
+      ['סינתטי', 'פניקס'],
+      ['סינתטי', 'הכשרה'],
+      ['סינתטי', 'אפס'],
+    ]);
+    const savings = parsed.products.filter((row) => row.values.get('סוג מוצר') === 'פוליסת חיסכון');
+    expect(savings.map((row) => row.values.get('יתרה צבורה (₪)'))).toEqual(['1000000', '1000000']);
+    const pension = parsed.products.find((row) => row.values.get('סוג מוצר') === 'קרן פנסיה');
+    expect(pension?.values.get('יתרה צבורה (₪)')).toBe('50000');
+    expect(pension?.values.get('הפקדה חודשית (₪)')).toBe('0');
+    expect(pension?.values.get('חברה')).toBe('כלל');
+    const names = await readClientNameColumn(buffer);
+    expect(names.filter((row) => row.rawName).map((row) => row.rawName)).toEqual(['סינתטי פניקס', 'סינתטי הכשרה', 'סינתטי אפס']);
   });
 
   it('turns each filled pair into one existing product with balance and deposit kind', async () => {

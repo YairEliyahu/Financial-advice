@@ -6,7 +6,7 @@ import { ensureRlsTester } from '../../db/rlsTester.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
 import { closeOwnerPool, queryRows, withOwnerTenantTransaction, withTenantTransaction } from '../../db/transaction.js';
 import { purgeTenant } from '../../test/purgeTenant.js';
-import { wideBook, type WideClient } from '../../test/wideBook.js';
+import { realisticWideBook, wideBook, type WideClient } from '../../test/wideBook.js';
 import { closeClientAsset, listClientAssets } from '../assets/assets.service.js';
 import { formatAgorotWords } from '../commission/money.js';
 import { dashboard } from '../dashboard/dashboard.service.js';
@@ -168,6 +168,15 @@ describe.skipIf(!databaseUrl)('wide client book import', () => {
     await purgeTenant(tenantId).catch(() => undefined);
     await closePool();
     await closeOwnerPool();
+  });
+
+  it('previews the advisor-shaped workbook with formula caches, not a missing name column', async () => {
+    const preview = await previewWorkbook(tenantId, await realisticWideBook());
+    expect(preview.format).toBe('wide');
+    expect(preview.totals.clients).toBe(3);
+    expect(preview.totals.products).toBe(3);
+    expect(preview.totals.aumLabel).toContain('2,050,000');
+    expect(preview.unknownInstitutions).toEqual(['הכשרה']);
   });
 
   it('previews the wide book with statuses, totals, the unknown company, and the catalog mapping', async () => {

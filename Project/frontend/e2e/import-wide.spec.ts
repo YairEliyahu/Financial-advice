@@ -101,6 +101,13 @@ async function syntheticWideFile(): Promise<string> {
   return file;
 }
 
+async function realisticWideFile(): Promise<string> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'import-realistic-'));
+  const file = path.join(dir, 'synthetic-realistic.xlsx');
+  await runDatabaseScript('src/test/writeRealisticWideBook.cli.ts', [file]);
+  return file;
+}
+
 async function openImport(page: Page, project: string): Promise<void> {
   await page.goto('/dashboard');
   if (project === 'iphone') {
@@ -195,4 +202,18 @@ test('advisor imports the wide client book with new gatherings, monthly deposits
   await expect(page.getByTestId('gathering-total')).not.toContainText(' · ');
   await expect(page.getByRole('region', { name: 'חברות שלא קיימות במערכת' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'אשר ייבוא' })).toBeEnabled();
+});
+
+test('advisor workbook with formula columns and a sheet name that contains לקוחות previews both scope oracles', async ({ page }, info) => {
+  await runDatabaseScript('db/e2eReset.ts');
+  await runDatabaseScript('db/e2eDeleteWideImport.ts');
+  await openImport(page, info.project.name);
+  await page.locator('#workbook').setInputFiles(await realisticWideFile());
+  await page.getByRole('button', { name: 'הצג תצוגה מקדימה' }).click();
+  await expect(page.getByText('בקובץ חסרה עמודה בשם «שם לקוח»')).toHaveCount(0);
+  await expect(page.getByText("לא נמצאה שורת כותרות עם 'שם לקוח'")).toHaveCount(0);
+  await expect(page.getByText('3,050.85').first()).toBeVisible();
+  await expect(page.getByText('3,813.56').first()).toBeVisible();
+  await expect(page.getByText('3 לקוחות · 3 מוצרים')).toBeVisible();
+  await page.screenshot({ path: path.join('test-results', `import-realistic-${info.project.name}.png`), fullPage: true });
 });

@@ -276,21 +276,44 @@ function cellText(value: ExcelJS.CellValue): string {
     return `${negative ? '-' : ''}${Math.trunc(abs / 100)}.${fraction}`;
   }
   if (typeof value === 'string' || typeof value === 'boolean') return String(value).trim();
+  if (Array.isArray(value)) return value.map((part) => cellText(part as ExcelJS.CellValue)).join('').trim();
   if (typeof value === 'object' && 'text' in value && typeof value.text === 'string') return value.text.trim();
   if (typeof value === 'object' && 'richText' in value && Array.isArray(value.richText)) {
-    return value.richText.map((part) => part.text).join('').trim();
+    return value.richText.map((part) => (typeof part.text === 'string' ? part.text : '')).join('').trim();
   }
   if (typeof value === 'object' && 'result' in value) return cellText(value.result as ExcelJS.CellValue);
   return '';
 }
 
+/**
+ * Formula cells expose `{ formula, result }` from `.value`, but ExcelJS drops a cached
+ * result of 0, false, or "" because it only copies truthy fields. `.result` keeps them.
+ * Rich text is an object; this returns its plain text.
+ */
+function readCell(cell: ExcelJS.Cell): string {
+  if (cell.type === ExcelJS.ValueType.Formula) return cellText(cell.result as ExcelJS.CellValue);
+  const text = cellText(cell.value);
+  if (text) return text;
+  if (cell.type === ExcelJS.ValueType.RichText) return cell.text.trim();
+  return text;
+}
+
 function headerIndex(sheet: ExcelJS.Worksheet): Map<string, number> {
   const map = new Map<string, number>();
   sheet.getRow(1).eachCell({ includeEmpty: false }, (cell, column) => {
-    const name = normHeader(cellText(cell.value));
+    const name = normHeader(readCell(cell));
     if (name) map.set(name, column);
   });
   return map;
+}
+
+function worksheetByExactName(workbook: ExcelJS.Workbook, name: string): ExcelJS.Worksheet | undefined {
+  return workbook.worksheets.find((sheet) => sheet.name === name);
+}
+
+function sheetHasHeaders(sheet: ExcelJS.Worksheet, required: readonly string[]): boolean {
+  const found = headerIndex(sheet);
+  return required.every((header) => found.has(normHeader(header)));
 }
 
 function requireHeaders(sheetName: string, found: Map<string, number>, required: readonly string[]): void {
@@ -310,7 +333,7 @@ function readSheet(sheet: ExcelJS.Worksheet, headers: readonly string[]): SheetR
     let any = false;
     for (const header of headers) {
       const column = columns.get(normHeader(header));
-      const text = column ? cellText(row.getCell(column).value) : '';
+      const text = column ? readCell(row.getCell(column)) : '';
       if (text) any = true;
       values.set(header, text);
     }
@@ -346,7 +369,7 @@ function findWideLayout(workbook: ExcelJS.Workbook): WideLayout | null {
     for (let rowNumber = 1; rowNumber <= last; rowNumber += 1) {
       const columns = new Map<string, number>();
       sheet.getRow(rowNumber).eachCell({ includeEmpty: false }, (cell, column) => {
-        const name = wideHeader(cellText(cell.value));
+        const name = wideHeader(readCell(cell));
         if (name && !columns.has(name)) columns.set(name, column);
       });
       const hasProduct = [...columns.keys()].some((name) => name.endsWith(` – ${WIDE_COMPANY}`));
@@ -354,6 +377,14 @@ function findWideLayout(workbook: ExcelJS.Workbook): WideLayout | null {
     }
   }
   return null;
+}
+
+function wideHeaderScanError(workbook: ExcelJS.Workbook): string {
+  const sheets = workbook.worksheets;
+  if (sheets.length === 0) return 'הקובץ לא מכיל גיליון';
+  return sheets
+    .map((sheet) => `בגיליון '${sheet.name}' לא נמצאה שורת כותרות עם 'שם לקוח' ב-${WIDE_HEADER_SCAN_ROWS} השורות הראשונות`)
+    .join('\n');
 }
 
 function isZeroAmount(raw: string): boolean {
@@ -388,13 +419,13 @@ function readWide(layout: WideLayout): ParsedWorkbook {
   const groups = [...columns.keys()].filter((name) => name.endsWith(suffix)).map((name) => name.slice(0, -suffix.length).trim());
   const read = (row: ExcelJS.Row, header: string): string => {
     const column = columns.get(header);
-    return column ? cellText(row.getCell(column).value) : '';
+    return column ? readCell(row.getCell(column)) : '';
   };
   const clients: SheetRow[] = [];
   const products: SheetRow[] = [];
   for (let rowNumber = headerRow + 1; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber);
-    if (isTotalsText(cellText(row.getCell(1).value))) continue;
+    if (isTotalsText(readCell(row.getCell(1)))) continue;
     const rawName = read(row, WIDE_NAME);
     const name = normalizeClientName(rawName);
     if (!name || isTotalsText(name)) continue;
@@ -530,12 +561,17 @@ export async function parseWorkbook(buffer: Buffer): Promise<ParsedWorkbook> {
   } catch {
     throw new DomainError('IMPORT_SHEET', 'לא הצלחנו לקרוא את קובץ האקסל');
   }
-  const clients = workbook.getWorksheet(CLIENT_SHEET);
-  const products = workbook.getWorksheet(PRODUCT_SHEET);
-  if (!clients || !products) {
+  const clients = worksheetByExactName(workbook, CLIENT_SHEET);
+  const products = worksheetByExactName(workbook, PRODUCT_SHEET);
+  const template =
+    clients != null &&
+    products != null &&
+    sheetHasHeaders(clients, requiredClientHeaders) &&
+    sheetHasHeaders(products, requiredProductHeaders);
+  if (!template) {
     const layout = findWideLayout(workbook);
     if (layout) return readWide(layout);
-    throw new DomainError(clients || products ? 'IMPORT_SHEET' : 'IMPORT_FORMAT');
+    throw new DomainError('IMPORT_FORMAT', wideHeaderScanError(workbook));
   }
   const clientRows = readSheet(clients, clientHeaders);
   const productRows = readSheet(products, productHeaders);
