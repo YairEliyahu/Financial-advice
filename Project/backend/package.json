@@ -21,7 +21,9 @@
     "rates:dry-run": "tsx db/advisorRates.ts",
     "rates:apply": "tsx db/advisorRates.ts --apply",
     "clients:reset:dry-run": "tsx db/resetTenantClients.ts",
-    "clients:reset:apply": "tsx db/resetTenantClients.ts --apply"
+    "clients:reset:apply": "tsx db/resetTenantClients.ts --apply",
+    "gatherings:absorb:dry-run": "tsx db/absorbImportedGatherings.ts",
+    "gatherings:absorb:apply": "tsx db/absorbImportedGatherings.ts --apply"
   },
   "dependencies": {
     "cors": "^2.8.5",

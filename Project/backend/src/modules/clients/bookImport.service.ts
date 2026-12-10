@@ -9,7 +9,7 @@ import { quoteTrailingNetAgorot } from '../dashboard/trailingBook.js';
 import { createClientAssetOn, replaceBalanceOn, updateClientAssetOn } from '../assets/assets.service.js';
 import { findAsset, findOpenAssetByIdentity, listReadings, patchImportedAsset, setAssetPolicy } from '../assets/assets.model.js';
 import { latestReading } from '../assets/assets.rules.js';
-import { createDealOn, type QuoteRequest } from '../deals/deals.service.js';
+import { absorbDealOn, createDealOn, type QuoteRequest } from '../deals/deals.service.js';
 import * as settingsModel from '../settings/settings.model.js';
 import { createInstitutionOn, createProductOn } from '../settings/settings.service.js';
 import { createClientOn, updateClientOn, writeNameImport } from './clients.service.js';
@@ -908,7 +908,7 @@ export async function commitWorkbook(
         if (!clientId || !assetId) throw new DomainError('CLIENT_NOT_FOUND');
         const deposit = gatheringDepositOf(product);
         if (!deposit) throw new DomainError('DEPOSIT_REQUIRED', 'גיוס חדש דורש סכום הפקדה');
-        await createDealOn(db, tenantId, {
+        const created = await createDealOn(db, tenantId, {
           clientId,
           productId: product.productId,
           variantId: await gatheringVariantId(db, product.productId),
@@ -917,6 +917,9 @@ export async function commitWorkbook(
           dealDate: product.openedOn,
           ...deposit,
         });
+        // A gathering already in the file is a closed gathering. The dashboard
+        // counts scope only after absorption, in the month of absorbed_on.
+        await absorbDealOn(db, tenantId, created.id, {}, { absorbedOn: product.openedOn });
         deals += 1;
         const scopeLabel = assessment.lines.find((line) => line.gathering?.key === product.lineKey)?.gathering?.scopeNetLabel ?? '';
         const clientName = assessment.clients.find((client) => client.key === product.clientKey)?.fullName ?? '';

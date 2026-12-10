@@ -737,6 +737,90 @@ describe.skipIf(!databaseUrl)('wide client book import', () => {
     expect(again.lines.every((line) => line.status === 'update')).toBe(true);
   });
 
+  it('counts imported new gatherings in dashboard scope and trailing, once', async () => {
+    const file = await wideBook(
+      [
+        {
+          name: 'בדוי גיוס דצמבר',
+          signedOn: '05/12/2026',
+          gathering: 'כן',
+          products: {
+            'ניהול תיקים': { company: 'אנליסט', amount: 400000 },
+            'פוליסת חיסכון': { company: 'הפניקס', amount: 250000 },
+          },
+        },
+      ],
+      withGathering,
+    );
+    const preview = await previewWorkbook(tenantId, file);
+    expect(preview.canCommit).toBe(true);
+    expect(preview.totals.gatherings).toBe(2);
+    const summary = await commitWorkbook(tenantId, file);
+    expect(summary.deals).toBe(2);
+    expect(summary.gatheringScopeLabel).toBe(preview.totals.gatheringScopeLabel);
+
+    const stored = await withTenantTransaction(tenantId, async (db) =>
+      queryRows<{ product: string; deal_status: string; deal_date: string; absorbed_on: string; has_snapshot: boolean; scope_net: string; recognized: string }>(
+        db,
+        `SELECT p.name_he AS product, d.deal_status, d.deal_date::text, d.absorbed_on::text,
+                (d.calculation_snapshot IS NOT NULL) AS has_snapshot,
+                (SELECT cl.net_agorot::text FROM commission_lines cl
+                  WHERE cl.deal_id = d.id AND cl.kind = 'scope' AND cl.voided_at IS NULL) AS scope_net,
+                d.recognized_net_scope::text AS recognized
+         FROM deals d
+         JOIN products p ON p.id = d.product_id
+         WHERE d.tenant_id = $1
+         ORDER BY p.name_he`,
+        [tenantId],
+      ),
+    );
+    expect(stored).toEqual([
+      expect.objectContaining({ product: 'חיסכון', deal_status: 'ABSORBED', deal_date: '2026-12-05', absorbed_on: '2026-12-05', has_snapshot: true }),
+      expect.objectContaining({ product: 'ניהול תיקים', deal_status: 'ABSORBED', deal_date: '2026-12-05', absorbed_on: '2026-12-05', has_snapshot: true }),
+    ]);
+    expect(stored.every((deal) => deal.scope_net != null && Number(deal.recognized) > 0)).toBe(true);
+
+    const view = await dashboard(tenantId, 2026, 12, 'month');
+    const scope = view.board.kpis.find((kpi) => kpi.id === 'scope')?.value;
+    const trailing = view.board.kpis.find((kpi) => kpi.id === 'trailing')?.value;
+    const scopeCard = view.cards.find((card) => card.id === 'scopeIncome')?.value;
+    const salary = view.cards.find((card) => card.id === 'baseSalary')?.value;
+    const aum = view.cards.find((card) => card.id === 'aum')?.value;
+    const scopeShekels = Number(preview.totals.gatheringScopeLabel.replace(/[^\d.]/g, ''));
+    const salaryShekels = Number(preview.totals.baseSalaryLabel.replace(/[^\d.]/g, ''));
+    expect(scope).toBeCloseTo(scopeShekels, 2);
+    expect(scopeCard).toBeCloseTo(scopeShekels, 2);
+    expect(trailing).toBeCloseTo(salaryShekels, 2);
+    expect(salary).toBeCloseTo(salaryShekels, 2);
+    expect(aum).toBe(650000);
+
+    const savingsTrail = await withTenantTransaction(tenantId, async (db) => {
+      const ids = await queryRows<{ product_id: string; institution_id: string; balance: string }>(
+        db,
+        `SELECT a.product_id::text, a.institution_id::text, b.balance_agorot::text AS balance
+         FROM client_assets a
+         JOIN products p ON p.id = a.product_id
+         JOIN client_asset_balances b ON b.asset_id = a.id
+         WHERE a.tenant_id = $1 AND p.name_he = 'חיסכון'`,
+        [tenantId],
+      );
+      const row = ids[0]!;
+      return quoteTrailingNetAgorot(db, {
+        productId: row.product_id,
+        institutionId: row.institution_id,
+        balanceAgorot: BigInt(row.balance),
+      });
+    });
+    expect(savingsTrail).toBeGreaterThan(0);
+    expect(salary! * 100).toBeGreaterThanOrEqual(savingsTrail!);
+
+    const again = await commitWorkbook(tenantId, file);
+    expect(again.deals).toBe(0);
+    const second = await dashboard(tenantId, 2026, 12, 'month');
+    expect(second.board.kpis.find((kpi) => kpi.id === 'scope')?.value).toBeCloseTo(scopeShekels, 2);
+    expect(second.cards.find((card) => card.id === 'aum')?.value).toBe(650000);
+  });
+
   it('keeps an empty company outside the managed-product column an error', async () => {
     const preview = await previewWorkbook(tenantId, await wideBook([{ name: 'בדוי חסר', products: { 'קופת גמל': { amount: 1000 } } }]));
     expect(preview.canCommit).toBe(false);

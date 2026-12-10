@@ -429,6 +429,7 @@ export async function absorbDealOn(
     oneTimeAmount?: string | number;
     monthlyDeposit?: string | number;
   },
+  options: { absorbedOn?: string } = {},
 ) {
     const existing = await dealsModel.findDealForUpdate(db, dealId);
     if (!existing) {
@@ -437,7 +438,7 @@ export async function absorbDealOn(
     if (existing.dealStatus !== 'SUBMITTED') {
       throw new DomainError('ALREADY_ABSORBED');
     }
-    const absorbedOn = jerusalemToday();
+    const absorbedOn = options.absorbedOn ?? jerusalemToday();
     const storedDeposit = readDeposit(existing.calculationSnapshot);
     const depositType = input.depositType ?? storedDeposit?.type;
     const oneTimeAmount =
