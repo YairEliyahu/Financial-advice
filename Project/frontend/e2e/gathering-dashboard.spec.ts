@@ -9,16 +9,35 @@ test.beforeAll(async () => {
 });
 
 test('dashboard shows imported new-gathering scope and trailing', async ({ page }, info) => {
-  const saved = JSON.parse(await readFile(path.join('e2e/.auth/gathering.json'), 'utf8')) as { scope: number; trailing: number };
+  const saved = JSON.parse(await readFile(path.join('e2e/.auth/gathering.json'), 'utf8')) as {
+    scope: number;
+    trailing: number;
+    newDealsTrailing: number;
+  };
   const width = info.project.name === 'iphone' ? 390 : 1440;
   await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
   await page.goto('/dashboard?month=2026-12');
   const scopeTile = page.locator('article', { has: page.getByRole('heading', { name: 'עמלת היקף', exact: true }) });
   const trailingTile = page.locator('article', { has: page.getByRole('heading', { name: 'הכנסה חודשית מנפרעים', exact: true }) });
+  const newTrailingTile = page.locator('article', { has: page.getByRole('heading', { name: 'עמלת נפרעים', exact: true }) });
   expect(saved.scope).toBeGreaterThan(0);
   expect(saved.trailing).toBeGreaterThan(0);
+  expect(saved.newDealsTrailing).toBeGreaterThan(0);
+  await expect(page.getByRole('heading', { name: 'סך הכנסות החודש' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'סך הכנסות', exact: true })).toHaveCount(0);
   await expect(scopeTile).toContainText(formatDashboardIls(saved.scope));
   await expect(trailingTile).toContainText(formatDashboardIls(saved.trailing));
+  await expect(newTrailingTile).toContainText(formatDashboardIls(saved.newDealsTrailing));
+  await expect(newTrailingTile).toContainText('צפוי');
+  await newTrailingTile.getByRole('button', { name: 'איך זה מחושב' }).first().click();
+  await expect(page.getByRole('dialog')).toContainText(
+    'עמלת הנפרעים החודשית נטו מגיוסים חדשים שנקלטו בתקופה הנבחרת. סכום זה כבר כלול אוטומטית גם ב\'הכנסה חודשית מנפרעים\'.',
+  );
+  await page.keyboard.press('Escape');
+  await trailingTile.getByRole('button', { name: 'איך זה מחושב' }).first().click();
+  await expect(page.getByRole('dialog')).toContainText('עמלת נפרעים מציגה רק את החלק של הגיוסים החדשים');
+  await expect(page.getByRole('dialog')).toContainText('כבר כלול כאן');
+  await page.keyboard.press('Escape');
   const shot = path.join('e2e/screenshots', `gathering-dashboard-${width}.png`);
   await page.screenshot({ path: shot, fullPage: true });
   await info.attach(`dashboard-${width}`, { path: shot, contentType: 'image/png' });

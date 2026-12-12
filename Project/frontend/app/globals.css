@@ -370,6 +370,7 @@ a.kpi-value {
   align-items: center;
 }
 .dash .kpi-primary { grid-template-columns: 1fr 1fr; }
+.dash .kpi-primary > :last-child:nth-child(3) { grid-column: 1 / -1; }
 .dash .metric-strip {
   display: flex;
   gap: 0.45rem;
@@ -457,10 +458,11 @@ a.kpi-value {
   .dash .chart-grid { grid-template-columns: 1fr 1fr; align-items: start; }
 }
 @media (min-width: 1200px) {
-  .dash .kpi-primary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dash .kpi-primary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dash .kpi-primary > :last-child:nth-child(3) { grid-column: auto; }
   .dash .metric-strip {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
     overflow: visible;
   }
   .dash .metric-tile { flex: none; width: auto; }
@@ -701,6 +703,27 @@ select {
 }
 .check { display: flex; align-items: center; gap: 0.55rem; margin: 0.85rem 0; color: var(--text); }
 .check input { width: 2.5rem; height: 2.5rem; min-height: 2.5rem; }
+.deal-products { display: grid; gap: 0.75rem; }
+.deal-product { display: grid; gap: 0.65rem; min-width: 0; }
+.deal-products.is-many .deal-product {
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 0.85rem;
+  background: color-mix(in srgb, var(--card) 86%, var(--line));
+}
+.deal-product-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.deal-product-head h3 { margin: 0; font-size: 1rem; }
+.deal-add { justify-self: start; }
+.deal-batch-summary {
+  display: grid;
+  gap: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 0.75rem 0.85rem;
+  background: var(--card);
+}
+.deal-batch-summary p { display: flex; justify-content: space-between; gap: 0.5rem; margin: 0; }
+.deal-batch-summary .summary-head { display: flex; align-items: center; gap: 0.35rem; }
 .form-grid { display: grid; gap: 0 0.8rem; grid-template-columns: minmax(0, 1fr); }
 .form-grid > * { min-width: 0; }
 @media (min-width: 720px) {
@@ -1473,6 +1496,16 @@ textarea { max-width: min(100%, 40rem); }
 .import-issue { display: grid; gap: 0.35rem; margin: 0.35rem 0; padding: 0.45rem 0; border-top: 1px solid var(--line); }
 .import-issue p { margin: 0; }
 .import-issue-actions .btn, .import-cell-edit .btn { min-height: 44px; }
+.import-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin: 0.6rem 0; }
+.import-error-list { display: grid; gap: 0.75rem; margin: 0.6rem 0; }
+.import-error-card {
+  display: grid;
+  gap: 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 0.85rem;
+}
+.import-error-card h3, .import-error-card p { margin: 0; }
 .import-cell-edit { display: grid; gap: 0.25rem; margin-top: 0.35rem; }
 .import-cell-edit input { min-height: 44px; }
 .head-actions a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }

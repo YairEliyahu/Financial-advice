@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { DomainError, ProductRowsError } from '../domain/errors.js';
+import { BatchItemError, DomainError, ProductRowsError } from '../domain/errors.js';
 import {
   CalculationBaseRequiredError,
   ProductNotValidForManufacturerError,
@@ -68,17 +68,36 @@ const messages: Record<string, { status: number; error: string }> = {
   FOLLOW_UP_ALREADY_LINKED: { status: 409, error: 'הפולואפ כבר מקושר לעסקה' },
 };
 
-export function domainErrorText(error: unknown): string {
+export function describeError(error: unknown): { status: number; error: string } {
   if (error instanceof DomainError) {
     const mapped = messages[error.code] ?? { status: 400, error: 'הבקשה לא תקינה' };
-    return error.message !== error.code ? error.message : mapped.error;
+    return { status: mapped.status, error: error.message !== error.code ? error.message : mapped.error };
   }
+  if (error instanceof ProductNotValidForManufacturerError) {
+    return { status: 422, error: 'המוצר לא תקף ליצרן שנבחר' };
+  }
+  if (error instanceof ManualCommissionRequiredError) {
+    return { status: 422, error: 'חובה להזין סכום עמלה ידני' };
+  }
+  if (error instanceof CalculationBaseRequiredError) {
+    return { status: 422, error: 'חסר בסיס חישוב להפקדות או לפרמיה' };
+  }
+  return { status: 400, error: 'הבקשה לא תקינה' };
+}
+
+export function domainErrorText(error: unknown): string {
+  if (error instanceof DomainError) return describeError(error).error;
   return 'השמירה נכשלה';
 }
 
 export function errorMiddleware(error: unknown, _req: Request, res: Response, _next: NextFunction): void {
   if (error instanceof ProductRowsError) {
     res.status(422).json({ error: 'יש שגיאות במוצרים', rows: error.rows });
+    return;
+  }
+  if (error instanceof BatchItemError) {
+    const described = describeError(error.cause);
+    res.status(described.status).json({ error: `מוצר ${error.block}: ${described.error}` });
     return;
   }
   if (error instanceof DomainError) {

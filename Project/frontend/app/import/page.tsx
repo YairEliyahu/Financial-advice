@@ -32,7 +32,8 @@ interface PreviewCell {
 interface PreviewLine {
   sheet: string;
   row: number;
-  status: 'new' | 'update' | 'error';
+  status: 'new' | 'update' | 'error' | 'skipped';
+  skipKey?: string;
   title: string;
   idMask: string;
   errors: CellError[];
@@ -109,8 +110,8 @@ interface Summary extends ImportRunSummary {
   progressLabel?: string;
 }
 
-const statusLabel = { new: text.new, update: text.update, error: text.error } as const;
-const statusClass = { new: 'badge badge-ok', update: 'badge badge-neutral', error: 'badge badge-danger' } as const;
+const statusLabel = { new: text.new, update: text.update, error: text.error, skipped: text.skipped } as const;
+const statusClass = { new: 'badge badge-ok', update: 'badge badge-neutral', error: 'badge badge-danger', skipped: 'badge badge-neutral' } as const;
 
 export default function ImportPage() {
   return <Shell>{() => <ImportBody />}</Shell>;
@@ -127,6 +128,7 @@ function ImportBody() {
   const [overrides, setOverrides] = useState<Overrides>({});
   const [cellEdits, setCellEdits] = useState<CellEdits>({});
   const [ignored, setIgnored] = useState<string[]>([]);
+  const [skipped, setSkipped] = useState<string[]>([]);
   const [problemsOnly, setProblemsOnly] = useState(false);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [openRows, setOpenRows] = useState<Record<string, boolean>>({});
@@ -159,18 +161,19 @@ function ImportBody() {
     }
   }
 
-  function workbookBody(nextOverrides: Overrides, nextCells: CellEdits, nextIgnored: string[]): FormData | null {
+  function workbookBody(nextOverrides: Overrides, nextCells: CellEdits, nextIgnored: string[], nextSkipped: string[]): FormData | null {
     if (!file) return null;
     const body = new FormData();
     body.set('file', file);
     if (Object.keys(nextOverrides).length > 0) body.set('overrides', JSON.stringify(nextOverrides));
     if (Object.keys(nextCells).length > 0) body.set('cells', JSON.stringify(nextCells));
     if (nextIgnored.length > 0) body.set('ignored', JSON.stringify(nextIgnored));
+    if (nextSkipped.length > 0) body.set('skipped', JSON.stringify(nextSkipped));
     return body;
   }
 
-  async function requestPreview(nextOverrides: Overrides, nextCells: CellEdits, nextIgnored: string[]): Promise<void> {
-    const body = workbookBody(nextOverrides, nextCells, nextIgnored);
+  async function requestPreview(nextOverrides: Overrides, nextCells: CellEdits, nextIgnored: string[], nextSkipped: string[]): Promise<void> {
+    const body = workbookBody(nextOverrides, nextCells, nextIgnored, nextSkipped);
     if (!body) {
       setError('צריך לבחור קובץ אקסל');
       return;
@@ -220,6 +223,7 @@ function ImportBody() {
         setOverrides({});
         setCellEdits({});
         setIgnored([]);
+        setSkipped([]);
         setApprovedKeys([]);
         setRun({ phase: 'summary', summary: next });
       }
@@ -238,17 +242,18 @@ function ImportBody() {
     setOverrides({});
     setCellEdits({});
     setIgnored([]);
+    setSkipped([]);
     setApprovedKeys([]);
     setProblemsOnly(false);
     setEditingKey(null);
     setOpenRows({});
-    const body = workbookBody({}, {}, []);
+    const body = workbookBody({}, {}, [], []);
     if (!body) {
       setError('צריך לבחור קובץ אקסל');
       return;
     }
     const again = () => {
-      const next = workbookBody({}, {}, []);
+      const next = workbookBody({}, {}, [], []);
       if (next) streamForm('preview', next);
     };
     retryRef.current = again;
@@ -259,7 +264,7 @@ function ImportBody() {
     const next = { ...overrides, [key]: { ...overrides[key], ...change } };
     setOverrides(next);
     setError(null);
-    void requestPreview(next, cellEdits, ignored);
+    void requestPreview(next, cellEdits, ignored, skipped);
   }
 
   function applyCells(nextCells: CellEdits, nextIgnored: string[]) {
@@ -267,7 +272,28 @@ function ImportBody() {
     setIgnored(nextIgnored);
     setEditingKey(null);
     setError(null);
-    void requestPreview(overrides, nextCells, nextIgnored);
+    void requestPreview(overrides, nextCells, nextIgnored, skipped);
+  }
+
+  function applySkipped(nextSkipped: string[]) {
+    setSkipped(nextSkipped);
+    setError(null);
+    void requestPreview(overrides, cellEdits, ignored, nextSkipped);
+  }
+
+  function recheckRow(line: PreviewLine, edits: CellEdits, change?: RowOverride) {
+    const nextCells = { ...cellEdits, ...edits };
+    const nextSkipped = line.skipKey ? skipped.filter((key) => key !== line.skipKey) : skipped;
+    const nextOverrides =
+      change && line.gathering?.key
+        ? { ...overrides, [line.gathering.key]: { ...overrides[line.gathering.key], ...change } }
+        : overrides;
+    setCellEdits(nextCells);
+    setSkipped(nextSkipped);
+    setOverrides(nextOverrides);
+    setEditingKey(null);
+    setError(null);
+    void requestPreview(nextOverrides, nextCells, ignored, nextSkipped);
   }
 
   function approveSuggestion(key: string, suggestion: string) {
@@ -301,7 +327,7 @@ function ImportBody() {
   }
 
   async function downloadCorrected() {
-    const body = workbookBody(overrides, cellEdits, ignored);
+    const body = workbookBody(overrides, cellEdits, ignored, skipped);
     if (!body) return;
     setError(null);
     setDownloading(true);
@@ -325,6 +351,7 @@ function ImportBody() {
     if (Object.keys(overrides).length > 0) body.set('overrides', JSON.stringify(overrides));
     if (Object.keys(cellEdits).length > 0) body.set('cells', JSON.stringify(cellEdits));
     if (ignored.length > 0) body.set('ignored', JSON.stringify(ignored));
+    if (skipped.length > 0) body.set('skipped', JSON.stringify(skipped));
     if (approvedKeys.length > 0) body.set('approvedFixes', String(approvedKeys.length));
     return body;
   }
@@ -346,6 +373,9 @@ function ImportBody() {
   const clientLines = visibleLines(preview?.lines.filter((line) => line.sheet === 'לקוחות') ?? []);
   const productLines = visibleLines(preview?.lines.filter((line) => line.sheet === 'מוצרים') ?? []);
   const correctedReady = Object.keys(cellEdits).length > 0 || (preview?.totals.whitespaceNames ?? 0) > 0;
+  const errorLines = (preview?.lines ?? []).filter((line) => line.status === 'error');
+  const skippedLines = (preview?.lines ?? []).filter((line) => line.status === 'skipped');
+  const importable = (preview?.lines ?? []).filter((line) => line.status === 'new' || line.status === 'update').length;
 
   return (
     <>
@@ -378,6 +408,7 @@ function ImportBody() {
             setOverrides({});
             setCellEdits({});
             setIgnored([]);
+            setSkipped([]);
             setProblemsOnly(false);
             setEditingKey(null);
             setOpenRows({});
@@ -508,6 +539,43 @@ function ImportBody() {
               </button>
             </div>
           </div>
+          <div className="import-plan" data-testid="import-plan">
+            <span>{text.importPlan.replace('{ok}', String(importable)).replace('{skipped}', String(skippedLines.length))}</span>
+            <HelpTip text={text.rowFixHelp} />
+          </div>
+          {errorLines.length > 0 ? (
+            <div className="import-fixes-actions">
+              <button className="btn btn-secondary" type="button" disabled={previewing} onClick={() => applySkipped([...new Set([...skipped, ...errorLines.map((line) => line.skipKey).filter((key): key is string => Boolean(key))])])}>
+                {text.skipAll}
+              </button>
+            </div>
+          ) : null}
+          <div className="import-error-list">
+            {errorLines.map((line) => (
+              <ErrorRowCard
+                key={line.skipKey ?? `${line.sheet}-${line.row}`}
+                line={line}
+                open={openRows[line.skipKey ?? ''] === true}
+                disabled={previewing}
+                onToggle={() => {
+                  const key = line.skipKey ?? '';
+                  setOpenRows((current) => ({ ...current, [key]: !current[key] }));
+                }}
+                onSkip={() => {
+                  if (line.skipKey) applySkipped(skipped.includes(line.skipKey) ? skipped : [...skipped, line.skipKey]);
+                }}
+                onRecheck={(edits, change) => recheckRow(line, edits, change)}
+              />
+            ))}
+            {skippedLines.map((line) => (
+              <p key={`skipped-${line.skipKey}`} className="meta">
+                {text.row} {line.row} · {line.title} · {text.skipped}
+                <button className="btn btn-ghost" type="button" disabled={previewing || !line.skipKey} onClick={() => applySkipped(skipped.filter((key) => key !== line.skipKey))}>
+                  {text.unskip}
+                </button>
+              </p>
+            ))}
+          </div>
           {preview.lines.length === 0 ? <p className="empty">{text.nothing}</p> : null}
           {clientLines.length > 0 ? (
             <PreviewTable
@@ -553,6 +621,91 @@ function ImportBody() {
       </p>
       {run ? <ImportRunDialog state={run} onRetry={() => retryRef.current?.()} /> : null}
     </>
+  );
+}
+
+function ErrorRowCard({
+  line,
+  open,
+  disabled,
+  onToggle,
+  onSkip,
+  onRecheck,
+}: {
+  line: PreviewLine;
+  open: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+  onSkip: () => void;
+  onRecheck: (edits: CellEdits, change?: RowOverride) => void;
+}) {
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries((line.cells ?? []).map((cell) => [cell.key, cell.value])));
+  const [recruit, setRecruit] = useState(line.gathering?.newRecruitment ?? false);
+  const [dealDate, setDealDate] = useState(line.gathering?.dealDate ?? '');
+  const [monthly, setMonthly] = useState(line.gathering?.monthlyDeposit ?? '');
+  const reasons = line.issues?.length ? line.issues.map((issue) => `${issue.header}: ${issue.message}`) : line.errors.map((item) => `${item.header}: ${item.message}`);
+  return (
+    <article className="import-error-card" data-testid={`import-error-${(line.skipKey ?? String(line.row)).replaceAll(':', '-')}`}>
+      <h3>
+        {text.row} {line.row} · {line.title}
+      </h3>
+      {reasons.map((reason) => (
+        <p key={reason}>{reason}</p>
+      ))}
+      <div className="import-fixes-actions">
+        <button className="btn btn-secondary" type="button" disabled={disabled || (line.cells ?? []).length === 0} onClick={onToggle}>
+          {text.editRow}
+        </button>
+        <button className="btn btn-secondary" type="button" disabled={disabled || !line.skipKey} onClick={onSkip}>
+          {text.skipRow}
+        </button>
+      </div>
+      {open ? (
+        <div className="import-cell-edit">
+          {(line.cells ?? []).map((cell) => (
+            <label key={cell.key}>
+              {cell.header}
+              <input
+                aria-label={`${cell.header} שורה ${line.row}`}
+                value={values[cell.key] ?? ''}
+                disabled={disabled}
+                onChange={(event) => setValues((current) => ({ ...current, [cell.key]: event.target.value }))}
+              />
+            </label>
+          ))}
+          {line.gathering ? (
+            <>
+              <label>
+                <input type="checkbox" checked={recruit} disabled={disabled} onChange={(event) => setRecruit(event.target.checked)} />
+                {text.gathering}
+              </label>
+              {recruit ? (
+                <label>
+                  {text.dealDate}
+                  <input type="date" aria-label={`${text.dealDate} שורה ${line.row}`} value={dealDate} disabled={disabled} onChange={(event) => setDealDate(event.target.value)} />
+                </label>
+              ) : null}
+              {recruit && (line.gathering.monthlyRequired || monthly) ? (
+                <label>
+                  {text.monthlyDeposit}
+                  <input aria-label={`${text.monthlyDeposit} שורה ${line.row}`} value={monthly} disabled={disabled} onChange={(event) => setMonthly(event.target.value)} />
+                </label>
+              ) : null}
+            </>
+          ) : null}
+          <button
+            className="btn btn-primary"
+            type="button"
+            disabled={disabled}
+            onClick={() =>
+              onRecheck(values, line.gathering ? { newRecruitment: recruit, dealDate: dealDate || null, monthlyDeposit: monthly || null } : undefined)
+            }
+          >
+            {text.recheck}
+          </button>
+        </div>
+      ) : null}
+    </article>
   );
 }
 

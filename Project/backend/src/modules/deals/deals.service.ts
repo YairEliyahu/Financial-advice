@@ -1,11 +1,12 @@
 import { legacyExplanation, legacyExplanations, type DealExplanations } from '../../../../shared/explanations.js';
 import { labels, type DecisionKey } from '../../../../shared/labels.js';
-import { DomainError } from '../../domain/errors.js';
+import { BatchItemError, DomainError } from '../../domain/errors.js';
 import { queryRows, withTenantTransaction, type Db } from '../../db/transaction.js';
 import { CALCULATION_BASE_LABELS, PRODUCT_LABELS, type ProductType } from '../commission/catalog.js';
 import { formatAgorot, shekelsToAgorot } from '../commission/money.js';
 import * as clientsModel from '../clients/clients.model.js';
-import { appendDepositSnapshot } from '../assets/assets.service.js';
+import { appendDepositSnapshot, createClientAssetOn } from '../assets/assets.service.js';
+import { findInstitution } from '../assets/assets.model.js';
 import { jerusalemToday } from '../dashboard/dates.js';
 import { pageWindow } from '../pagination.js';
 import * as settingsModel from '../settings/settings.model.js';
@@ -363,10 +364,23 @@ async function shown(db: Db, deal: dealsModel.DealRecord) {
   return presentDeal(deal, await dealsModel.listCommissionLines(db, deal.id));
 }
 
+type NewDealInput = QuoteRequest & { clientId: string; note?: string | null; policyNumber?: string | null };
+
+function cleanText(value: string | null | undefined, max: number): string | null {
+  const trimmed = value?.trim() ?? '';
+  return trimmed ? trimmed.slice(0, max) : null;
+}
+
+export function storedPolicyNumber(snapshot: unknown): string | null {
+  if (!snapshot || typeof snapshot !== 'object') return null;
+  const value = (snapshot as { policyNumber?: unknown }).policyNumber;
+  return typeof value === 'string' ? cleanText(value, 80) : null;
+}
+
 export async function createDealOn(
   db: Db,
   tenantId: string,
-  input: QuoteRequest & { clientId: string },
+  input: NewDealInput,
 ) {
   const client = await clientsModel.findClient(db, input.clientId);
   if (!client || client.archivedAt) {
@@ -399,12 +413,26 @@ export async function createDealOn(
     ruleSnapshot: priced.snapshot,
   });
   await savePriced(db, deal.id, priced, tenantId, input.investmentTrackId ?? null, input.topUp === true && input.assetId != null);
+  const note = cleanText(input.note, 2000);
+  const policyNumber = cleanText(input.policyNumber, 80);
+  if (note) {
+    await db.query(`UPDATE deals SET note = $2, updated_at = now() WHERE id = $1`, [deal.id, note]);
+  }
+  if (policyNumber) {
+    await db.query(
+      `UPDATE deals
+       SET calculation_snapshot = COALESCE(calculation_snapshot, '{}'::jsonb) || jsonb_build_object('policyNumber', $2::text),
+           updated_at = now()
+       WHERE id = $1`,
+      [deal.id, policyNumber],
+    );
+  }
   return shown(db, (await dealsModel.findDealForUpdate(db, deal.id)) ?? deal);
 }
 
 export async function createDeal(
   tenantId: string,
-  input: QuoteRequest & { clientId: string },
+  input: NewDealInput,
   followUpId?: string,
 ) {
   return withTenantTransaction(tenantId, async (db) => {
@@ -415,6 +443,77 @@ export async function createDeal(
     }
     return deal;
   });
+}
+
+/** Several products for one client. Any failure rolls the whole batch back. */
+export async function createDealsBatch(
+  tenantId: string,
+  input: { clientId: string; followUpId?: string; deals: NewDealInput[] },
+) {
+  if (input.deals.length < 1 || input.deals.length > 12) {
+    throw new DomainError('BATCH_SIZE', 'אפשר לשמור בין מוצר אחד ל-12 מוצרים בבת אחת');
+  }
+  return withTenantTransaction(tenantId, async (db) => {
+    const created = [];
+    for (let index = 0; index < input.deals.length; index += 1) {
+      const item = input.deals[index];
+      if (!item) continue;
+      try {
+        created.push(await createDealOn(db, tenantId, { ...item, clientId: input.clientId }));
+      } catch (error) {
+        throw new BatchItemError(index + 1, error);
+      }
+    }
+    const first = created[0];
+    if (input.followUpId && first) {
+      const { linkFollowUp } = await import('../followups/followups.service.js');
+      await linkFollowUp(db, input.followUpId, first.id, input.clientId);
+    }
+    return created;
+  });
+}
+
+/** A new product has no holding until absorption. Top-ups and imports already point at one. */
+async function openAbsorbedHolding(
+  db: Db,
+  tenantId: string,
+  dealId: string,
+  clientId: string,
+  manufacturerId: string,
+  absorbedOn: string,
+  priced: PricedDeal,
+  policyNumber: string | null,
+): Promise<void> {
+  const institution = await findInstitution(db, manufacturerId);
+  if (!institution || institution.outsideSystem) return;
+  const today = jerusalemToday();
+  if (absorbedOn > today) return;
+  const deposit = readDeposit(priced.snapshot);
+  const balanceAgorot = Number(shekelsToAgorot(priced.aumText));
+  const monthlyAgorot = deposit?.monthlyAgorot != null ? Number(deposit.monthlyAgorot) : 0;
+  if (balanceAgorot <= 0 && monthlyAgorot <= 0) return;
+  const tracks = await queryRows<{ investment_track_id: string | null }>(
+    db,
+    `SELECT investment_track_id FROM deals WHERE id = $1`,
+    [dealId],
+  );
+  const created = await createClientAssetOn(db, tenantId, clientId, {
+    productId: priced.productId,
+    institutionId: manufacturerId,
+    variantId: priced.variantId,
+    trackName: null,
+    investmentTrackId: tracks[0]?.investment_track_id ?? null,
+    managedByMe: true,
+    ...(policyNumber ? { policyNumber } : {}),
+    openedOn: absorbedOn,
+    opening: {
+      asOf: absorbedOn,
+      balanceAgorot,
+      ...(monthlyAgorot > 0 ? { monthlyDepositAgorot: monthlyAgorot } : {}),
+      ...(balanceAgorot > 0 ? { oneTimeDepositAgorot: balanceAgorot } : {}),
+    },
+  });
+  await db.query(`UPDATE deals SET asset_id = $2, updated_at = now() WHERE id = $1`, [dealId, created.id]);
 }
 
 export async function absorbDealOn(
@@ -485,8 +584,17 @@ export async function absorbDealOn(
       agreementVersionId: priced.quote.versionId,
       ruleSnapshot: priced.snapshot,
     });
+    const policyNumber = storedPolicyNumber(existing.calculationSnapshot);
     const topUp = readSnapshot(existing.calculationSnapshot)?.topUp === true && existing.assetId != null;
     await savePriced(db, deal.id, priced, tenantId, null, topUp);
+    if (policyNumber) {
+      await db.query(
+        `UPDATE deals
+         SET calculation_snapshot = COALESCE(calculation_snapshot, '{}'::jsonb) || jsonb_build_object('policyNumber', $2::text)
+         WHERE id = $1`,
+        [deal.id, policyNumber],
+      );
+    }
     if (topUp && existing.assetId) {
       const addedBalance =
         depositType && depositType !== 'monthly' && oneTimeAmount != null ? Number(shekelsToAgorot(String(oneTimeAmount))) : 0;
@@ -497,6 +605,8 @@ export async function absorbDealOn(
         addedBalanceAgorot: addedBalance,
         addedMonthlyAgorot: addedMonthly,
       });
+    } else if (!existing.assetId) {
+      await openAbsorbedHolding(db, tenantId, deal.id, existing.clientId, existing.manufacturerId, absorbedOn, priced, policyNumber);
     }
     return shown(db, (await dealsModel.findDealForUpdate(db, deal.id)) ?? deal);
 }

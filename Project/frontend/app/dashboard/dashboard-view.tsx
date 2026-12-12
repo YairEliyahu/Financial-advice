@@ -26,7 +26,7 @@ const RANGES: Array<{ id: DashboardRange; label: string }> = [
 ];
 
 const EMPTY_CHART = 'אין נתונים לתקופה';
-const STRIP_IDS = ['scope', 'raises', 'raisesYear', 'redemptions', 'clients', 'forecast', 'outside'] as const;
+const STRIP_IDS = ['scope', 'newDealsTrailing', 'raises', 'raisesYear', 'redemptions', 'clients', 'forecast', 'outside'] as const;
 
 export function DashboardView({
   initialMonth,
@@ -196,9 +196,7 @@ function sparkValues(kpi: BoardKpi, charts: DashboardBoard['charts']): number[] 
     ? charts.aum.map((point) => point.value)
     : kpi.id === 'trailing'
       ? charts.income.map((point) => point.trailing)
-      : kpi.id === 'income'
-        ? charts.income.map((point) => point.trailing + point.scope)
-        : kpi.id === 'netRaise'
+      : kpi.id === 'netRaise'
           ? charts.gathering.map((point) => point.raises - point.redemptions)
           : [];
   return series.length >= 2 ? series : null;

@@ -7,7 +7,7 @@ import type { DepositKind } from '../expected/expected.rules.js';
 import { forecastShekels, loadAnnualForecast } from '../forecast/forecast.js';
 import { salesFollowUpSummary } from '../followups/followups.service.js';
 import { recruitmentSummary } from '../targets/targets.service.js';
-import { loadRaises, loadScopeNet } from './dashboard.income.js';
+import { loadNewDealsTrailing, loadRaises, loadScopeNet } from './dashboard.income.js';
 import {
   aumFigure,
   expectedScopeFigure,
@@ -132,6 +132,8 @@ interface PeriodFacts {
   clawback: number;
   scopeActual: number;
   expectedScope: MoneyFigure & { unquoted: number };
+  newDealsTrailing: number;
+  expectedNewDealsTrailing: MoneyFigure & { unquoted: number };
   income: number;
   raises: number;
   redemptions: number;
@@ -328,6 +330,7 @@ async function loadFacts(db: Db, start: string, end: string, trackId: string | n
   const redemptions = await loadRedemptions(db, start, end);
   const clients = await loadClients(db, start, end);
   const expectedScope = await loadExpectedScope(db, start, end);
+  const newDeals = await loadNewDealsTrailing(db, start, end);
   const trailing = await loadTrailingBook(db, trailMonth.start, trailMonth.end);
   const trailingNet = trailing.monthlyNetAgorot / 100;
   const trailingGross = trailing.monthlyGrossAgorot / 100;
@@ -343,6 +346,11 @@ async function loadFacts(db: Db, start: string, end: string, trackId: string | n
     clawback: scope.clawback,
     scopeActual: actual,
     expectedScope,
+    newDealsTrailing: newDeals.trailingNet,
+    expectedNewDealsTrailing: {
+      ...expectedScopeFigure(newDeals.expectedCount, newDeals.expectedQuoted, newDeals.expectedTrailing),
+      unquoted: newDeals.expectedCount - newDeals.expectedQuoted,
+    },
     income: periodIncome(trailingNet, scope.scopeNet, scope.clawback),
     raises,
     redemptions,
@@ -440,9 +448,7 @@ export async function loadBoard(
   const href = dealsHref(input.bounds);
   const singleMonth = href.startsWith('/deals?month=');
   const raisesLabel = singleMonth ? 'גיוסים החודש' : 'גיוסים';
-  const clawbackTaken = Math.abs(current.clawback);
-  const trailingTip = `הכנסה חודשית מנפרעים לפי יתרת הנכסים הפעילים. ברוטו ${words(current.trailingGross)}, נטו ${words(current.trailingNet)}. לשנה ${words(current.trailingAnnual)}.`;
-  const incomeTip = `סך ההכנסות = נפרעים נטו ${words(current.trailingNet)} + עמלת היקף נטו ${words(current.scopeNet)} − קלאוובק ${words(clawbackTaken)}. בפועל וצפוי לא מחוברים.`;
+  const trailingTip = `הכנסה חודשית מנפרעים לפי יתרת כל הנכסים הפעילים, כולל גיוסים חדשים שנקלטו. עמלת נפרעים מציגה רק את החלק של הגיוסים החדשים בתקופה, והוא כבר כלול כאן. ברוטו ${words(current.trailingGross)}, נטו ${words(current.trailingNet)}. לשנה ${words(current.trailingAnnual)}.`;
   const updated = await queryRows<{ ts: Date | null }>(
     db,
     `SELECT max(ts) AS ts FROM (
@@ -726,16 +732,6 @@ export async function loadBoard(
         subValue: current.trailingAnnual,
       }),
       kpi({
-        id: 'income',
-        label: singleMonth ? 'סך הכנסות החודש' : 'סך הכנסות',
-        tier: 'primary',
-        unit: 'money',
-        href,
-        explanation: incomeTip,
-        figure: flowFigure(current.income),
-        previous: prior.income,
-      }),
-      kpi({
         id: 'netRaise',
         label: 'גיוס נטו',
         tier: 'primary',
@@ -761,6 +757,24 @@ export async function loadBoard(
           explanation: current.expectedScope.unquoted > 0 && current.expectedScope.missing
             ? `${current.expectedScope.unquoted} עסקאות ללא הצעת מחיר`
             : `צפוי: עסקאות פתוחות שתאריך הסגירה שלהן בתקופה, עמלת היקף נטו ${words(current.expectedScope.value)}. לא סוכם עם בפועל.`,
+        },
+      }),
+      kpi({
+        id: 'newDealsTrailing',
+        label: 'עמלת נפרעים',
+        tier: 'secondary',
+        unit: 'money',
+        href,
+        explanation:
+          'עמלת הנפרעים החודשית נטו מגיוסים חדשים שנקלטו בתקופה הנבחרת. סכום זה כבר כלול אוטומטית גם ב\'הכנסה חודשית מנפרעים\'.',
+        figure: flowFigure(current.newDealsTrailing),
+        previous: prior.newDealsTrailing,
+        expected: {
+          missing: current.expectedNewDealsTrailing.missing,
+          value: current.expectedNewDealsTrailing.value,
+          explanation: current.expectedNewDealsTrailing.unquoted > 0 && current.expectedNewDealsTrailing.missing
+            ? `${current.expectedNewDealsTrailing.unquoted} עסקאות ללא הצעת מחיר`
+            : `צפוי: עסקאות שנרשמו ועדיין לא נקלטו בתקופה, עמלת נפרעים נטו ${words(current.expectedNewDealsTrailing.value)}. לא סוכם עם בפועל.`,
         },
       }),
       kpi({

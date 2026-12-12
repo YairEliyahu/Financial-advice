@@ -13,12 +13,13 @@ import { useSearchParams } from 'next/navigation';
 import { legacyExplanation } from '../../../shared/explanations';
 import { labels, productName } from '../../../shared/labels';
 import { DepositKindFields, type DepositChoice } from '../../components/DepositKindFields';
+import { blankProduct, dealPayload, depositBody, ProductBlock, type ProductDraft } from './product-block';
 import { Drawer } from '../../components/Drawer';
 import { HelpTip } from '../../components/HelpTip';
 import { Shell } from '../../components/Shell';
 import { api, ApiError } from '../../lib/api';
 import { formatDate, formatIls, shekelsToAgorot } from '../../lib/format';
-import type { Client, ClientAsset, Deal, Preview } from '../../lib/types';
+import type { Client, Deal, Preview } from '../../lib/types';
 
 interface InstitutionOption {
   id: string;
@@ -42,23 +43,6 @@ interface DealKindOption {
   id: string;
   nameHe: string;
   countsAsRaise: boolean;
-}
-
-function depositBody(kind: DepositChoice, oneTime: string, monthly: string): Record<string, unknown> {
-  const one = kind === 'monthly' ? '' : oneTime.trim();
-  const month = kind === 'one_time' ? '' : monthly.trim();
-  if (!one && !month) return {};
-  const depositType = one && month ? 'both' : one ? 'one_time' : 'monthly';
-  return {
-    depositType,
-    expectedAmount: one || '0',
-    ...(one ? { oneTimeAmount: one } : {}),
-    ...(month ? { monthlyDeposit: month } : {}),
-  };
-}
-
-function assetOptionLabel(asset: ClientAsset): string {
-  return `${asset.institutionName} · ${asset.productName} · ${asset.policyNumber || labels.deposits.noPolicy}`;
 }
 
 function kindFromDeal(deal: Deal): DepositChoice {
@@ -100,104 +84,95 @@ function DealsBody({ today }: { today: string }) {
   const tracks = (useInvestmentTracks().data?.tracks ?? []).filter((track) => track.active);
   const create = useAppMutation(
     'saveDeal',
-    (body: object & { clientId: string }) => api('/api/deals', { method: 'POST', body: JSON.stringify(body) }),
+    (body: { clientId: string; batch: boolean; payload: object }) =>
+      api(body.batch ? '/api/deals/batch' : '/api/deals', { method: 'POST', body: JSON.stringify(body.payload) }),
     (body) => ({ clientId: body.clientId }),
   );
   const presetClient = search.get('client') ?? '';
   const presetAmount = search.get('amount') ?? '';
   const followUpId = search.get('followUp') ?? '';
   const [clientId, setClientId] = useState(presetClient);
-  const [target, setTarget] = useState<'new' | 'existing'>('new');
-  const [existingAssetId, setExistingAssetId] = useState('');
   const holdings = useHoldings(clientId);
   const existingAssets = (holdings.data?.assets ?? []).filter((asset) => asset.status === 'active' && asset.outsideSystem !== true);
-  const [manufacturerId, setManufacturerId] = useState('');
-  const [productId, setProductId] = useState('');
-  const [variantId, setVariantId] = useState('');
-  const [investmentTrackId, setInvestmentTrackId] = useState('');
-  const [dealKindId, setDealKindId] = useState('');
   const [dealDate, setDealDate] = useState(today);
-  const [depositKind, setDepositKind] = useState<DepositChoice>(presetAmount ? 'one_time' : 'both');
-  const [expectedAmount, setExpectedAmount] = useState(presetAmount);
-  const [monthlyDeposit, setMonthlyDeposit] = useState('');
-  const [calculationBaseAmount, setCalculationBaseAmount] = useState('');
-  const [manualAmount, setManualAmount] = useState('');
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [blocks, setBlocks] = useState<ProductDraft[]>(() => [blankProduct({ amount: presetAmount })]);
+  const [nextKey, setNextKey] = useState(2);
+  const [previews, setPreviews] = useState<Record<string, Preview | null>>({});
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Deal | null>(null);
-  const productVariants = variants.filter((variant) => variant.productId === productId);
 
   useEffect(() => {
     setDealPage(1);
   }, [month, year, dealStatus]);
 
   useEffect(() => {
-    setTarget('new');
-    setExistingAssetId('');
+    setBlocks((current) => current.map((block) => ({ ...block, target: 'new', existingAssetId: '' })));
   }, [clientId]);
 
   useEffect(() => {
-    if (dealKindId || kinds.length === 0) return;
-    setDealKindId(kinds.find((kind) => kind.nameHe === 'כסף חדש')?.id || kinds[0]?.id || '');
-  }, [dealKindId, kinds]);
+    const fresh = kinds.find((kind) => kind.nameHe === 'כסף חדש')?.id || kinds[0]?.id || '';
+    if (!fresh) return;
+    setBlocks((current) => {
+      if (current.every((block) => block.dealKindId)) return current;
+      return current.map((block) => (block.dealKindId ? block : { ...block, dealKindId: fresh }));
+    });
+  }, [kinds]);
 
   useEffect(() => {
     if (!focus) return;
     document.getElementById(`deal-${focus}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [focus, deals]);
 
-  useEffect(() => {
-    const quoted = depositBody(depositKind, expectedAmount, monthlyDeposit);
-    if (!manufacturerId || !productId || Object.keys(quoted).length === 0 || !dealKindId) {
-      setPreview(null);
-      return;
-    }
-    const handle = window.setTimeout(() => {
-      const body: Record<string, unknown> = {
-        manufacturerId,
-        productId,
-        variantId: variantId || null,
-        investmentTrackId: investmentTrackId || null,
-        dealKindId,
-        dealDate,
-        clientId: clientId || undefined,
-        ...quoted,
-      };
-      if (calculationBaseAmount !== '') body.calculationBaseAmount = calculationBaseAmount;
-      if (manualAmount !== '') body.manualAmount = manualAmount;
-      api<Preview>('/api/commission/preview', { method: 'POST', body: JSON.stringify(body) })
-        .then(setPreview)
-        .catch((caught: Error) => {
-          setPreview(null);
-          setError(caught.message);
-        });
-    }, 250);
-    return () => window.clearTimeout(handle);
-  }, [manufacturerId, productId, variantId, investmentTrackId, dealKindId, dealDate, depositKind, expectedAmount, monthlyDeposit, calculationBaseAmount, manualAmount, clientId]);
+  function patchBlock(key: string, patch: Partial<ProductDraft>) {
+    setBlocks((current) => current.map((block) => (block.key === key ? { ...block, ...patch } : block)));
+  }
+
+  function addProduct() {
+    const kindId = kinds.find((kind) => kind.nameHe === 'כסף חדש')?.id || kinds[0]?.id || '';
+    setBlocks((current) => [...current, { ...blankProduct({ dealKindId: kindId }), key: String(nextKey) }]);
+    setNextKey((value) => value + 1);
+  }
+
+  const many = blocks.length > 1;
+  const ready = blocks.every((block) => previews[block.key]?.ready);
+  const gathering = blocks.reduce((sum, block) => {
+    if (block.depositKind === 'monthly') return sum;
+    const amount = Number(block.expectedAmount);
+    return Number.isFinite(amount) ? sum + amount : sum;
+  }, 0);
+  const scopeTotal = blocks.reduce((sum, block) => sum + (previews[block.key]?.netScope ?? 0), 0);
+  const trailingTotal = blocks.reduce((sum, block) => sum + (previews[block.key]?.netMonthlyOngoing ?? 0), 0);
 
   async function createDeal(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    const items = blocks.map((block) => dealPayload(block, dealDate));
     try {
-      await create.mutateAsync({
+      if (items.length === 1) {
+        await create.mutateAsync({
           clientId,
-          manufacturerId,
-          productId,
-          variantId: variantId || null,
-          investmentTrackId: investmentTrackId || null,
-          dealKindId,
-          dealDate,
-          ...depositBody(depositKind, expectedAmount, monthlyDeposit),
-          ...(calculationBaseAmount !== '' ? { calculationBaseAmount } : {}),
-          ...(manualAmount !== '' ? { manualAmount } : {}),
-          ...(followUpId ? { followUpId } : {}),
-          ...(target === 'existing' && existingAssetId ? { assetId: existingAssetId, topUp: true } : {}),
-      } as object & { clientId: string });
-      setExpectedAmount('');
-      setMonthlyDeposit('');
-      setCalculationBaseAmount('');
-      setManualAmount('');
-      setPreview(null);
+          batch: false,
+          payload: {
+            clientId,
+            ...items[0],
+            ...(followUpId ? { followUpId } : {}),
+          },
+        });
+      } else {
+        await create.mutateAsync({
+          clientId,
+          batch: true,
+          payload: {
+            clientId,
+            ...(followUpId ? { followUpId } : {}),
+            deals: items,
+          },
+        });
+      }
+      const kindId = kinds.find((kind) => kind.nameHe === 'כסף חדש')?.id || kinds[0]?.id || '';
+      setBlocks([blankProduct({ dealKindId: kindId })]);
+      setPreviews({});
+      setNextKey(2);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'שמירת העסקה נכשלה');
     }
@@ -223,16 +198,6 @@ function DealsBody({ today }: { today: string }) {
               <input id="dealDate" type="date" value={dealDate} onChange={(event) => setDealDate(event.target.value)} required />
             </div>
             <div>
-              <label htmlFor="dealKind">{labels.dealKind}</label>
-              <select id="dealKind" value={dealKindId} onChange={(event) => setDealKindId(event.target.value)} required>
-                {kinds.map((kind) => (
-                  <option key={kind.id} value={kind.id}>
-                    {kind.nameHe}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
               <label htmlFor="clientId">לקוח</label>
               <select id="clientId" value={clientId} onChange={(event) => setClientId(event.target.value)} required>
                 <option value="">בחירה</option>
@@ -243,131 +208,54 @@ function DealsBody({ today }: { today: string }) {
                 ))}
               </select>
             </div>
-            {existingAssets.length > 0 ? (
-              <div className="deposit-kind">
-                <div className="deposit-kind-head">
-                  <span id="deal-target-label">{labels.deposits.existingProduct}</span>
-                  <HelpTip text={labels.deposits.existingHelp} />
-                </div>
-                <div className="segmented" role="group" aria-labelledby="deal-target-label" data-testid="deal-target">
-                  <button type="button" className={target === 'new' ? 'active' : undefined} aria-pressed={target === 'new'} onClick={() => { setTarget('new'); setExistingAssetId(''); }}>
-                    {labels.deposits.newProduct}
-                  </button>
-                  <button type="button" className={target === 'existing' ? 'active' : undefined} aria-pressed={target === 'existing'} onClick={() => setTarget('existing')}>
-                    {labels.deposits.existingProduct}
-                  </button>
-                </div>
-                {target === 'existing' ? (
-                  <div>
-                    <label htmlFor="existingAssetId">{labels.deposits.existingPick}</label>
-                    <select
-                      id="existingAssetId"
-                      value={existingAssetId}
-                      required
-                      onChange={(event) => {
-                        const id = event.target.value;
-                        setExistingAssetId(id);
-                        const asset = existingAssets.find((item) => item.id === id);
-                        if (!asset) return;
-                        setManufacturerId(asset.institutionId);
-                        setProductId(asset.productId);
-                        setVariantId(asset.variantId ?? '');
-                        setInvestmentTrackId(asset.investmentTrackId ?? '');
-                      }}
-                    >
-                      <option value="">בחירה</option>
-                      {existingAssets.map((asset) => (
-                        <option key={asset.id} value={asset.id}>
-                          {assetOptionLabel(asset)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-            <div>
-              <label htmlFor="manufacturerId">{labels.institution}</label>
-              <select id="manufacturerId" value={manufacturerId} onChange={(event) => setManufacturerId(event.target.value)} required disabled={target === 'existing'}>
-                <option value="">בחירה</option>
-                {manufacturers.map((manufacturer) => (
-                  <option key={manufacturer.id} value={manufacturer.id}>
-                    {manufacturer.nameHe}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="productId">{labels.products}</label>
-              <select
-                id="productId"
-                value={productId}
-                onChange={(event) => {
-                  setProductId(event.target.value);
-                  setVariantId('');
-                }}
-                required
-                disabled={target === 'existing'}
-              >
-                <option value="">בחירה</option>
-                {products.map((product) => (
-                  <option key={product.id} value={product.id}>
-                    {product.nameHe}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {products.find((product) => product.id === productId)?.allowsInvestmentTrack ? (
-              <div>
-                <label htmlFor="investmentTrackId">{labels.investmentTrack}</label>
-                <select id="investmentTrackId" value={investmentTrackId} onChange={(event) => setInvestmentTrackId(event.target.value)}>
-                  <option value="">{labels.noInvestmentTrack}</option>
-                  {tracks.map((track) => (
-                    <option key={track.id} value={track.id}>{track.nameHe}</option>
-                  ))}
-                </select>
-              </div>
-            ) : null}
-            {productVariants.length > 0 ? (
-              <div>
-                <label htmlFor="variantId">{labels.assets.variant}</label>
-                <select id="variantId" value={variantId} onChange={(event) => setVariantId(event.target.value)} disabled={target === 'existing'}>
-                  <option value="">{labels.assets.noVariant}</option>
-                  {productVariants.map((variant) => (
-                    <option key={variant.id} value={variant.id}>
-                      {variant.nameHe}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : null}
-            <DepositKindFields
-              kind={depositKind}
-              onKind={setDepositKind}
-              oneTime={expectedAmount}
-              monthly={monthlyDeposit}
-              onOneTime={setExpectedAmount}
-              onMonthly={setMonthlyDeposit}
-              oneTimeId="expectedAmount"
-              monthlyId="monthlyDeposit"
-            />
           </div>
-          {preview?.showSeparateBase ? (
-            <>
-              <label htmlFor="baseAmount">{preview.calculationBaseLabel ?? labels.separateBase}</label>
-              <input id="baseAmount" inputMode="decimal" value={calculationBaseAmount} onChange={(event) => setCalculationBaseAmount(event.target.value)} />
-            </>
+          <div className={many ? 'deal-products is-many' : 'deal-products'}>
+            {blocks.map((block, index) => (
+              <ProductBlock
+                key={block.key}
+                block={block}
+                index={index}
+                many={many}
+                dealDate={dealDate}
+                clientId={clientId}
+                manufacturers={manufacturers}
+                products={products}
+                variants={variants}
+                kinds={kinds}
+                tracks={tracks}
+                existingAssets={existingAssets}
+                onChange={(patch) => patchBlock(block.key, patch)}
+                onRemove={() => {
+                  setBlocks((current) => current.filter((item) => item.key !== block.key));
+                  setPreviews((current) => {
+                    const next = { ...current };
+                    delete next[block.key];
+                    return next;
+                  });
+                }}
+                onPreview={(preview) => setPreviews((current) => ({ ...current, [block.key]: preview }))}
+                onPreviewError={(message) => setError(message)}
+                renderPreview={(preview) => <PreviewCard preview={preview} />}
+              />
+            ))}
+          </div>
+          <button className="btn btn-ghost deal-add" type="button" onClick={addProduct}>
+            {labels.addProduct}
+          </button>
+          {many ? (
+            <div className="deal-batch-summary" data-testid="deal-batch-summary">
+              <p className="summary-head">
+                סיכום
+                <HelpTip text={labels.batchHelp} />
+              </p>
+              <p><span>{labels.gatheringTotal}</span><strong>{formatIls(gathering)}</strong></p>
+              <p><span>{labels.scopeTotal}</span><strong>{formatIls(scopeTotal)}</strong></p>
+              <p><span>{labels.trailingTotal}</span><strong>{formatIls(trailingTotal)}</strong></p>
+            </div>
           ) : null}
-          {preview?.showManualAmount ? (
-            <>
-              <label htmlFor="manualAmount">{labels.manualRequired}</label>
-              <input id="manualAmount" inputMode="decimal" value={manualAmount} onChange={(event) => setManualAmount(event.target.value)} />
-            </>
-          ) : null}
-          {preview ? <PreviewCard preview={preview} /> : null}
           {error ? <p className="error">{error}</p> : null}
-          <button className="btn btn-primary" type="submit" disabled={!preview?.ready}>
-            שמירת עסקה
+          <button className="btn btn-primary" type="submit" disabled={!ready}>
+            {many ? labels.saveDeals : 'שמירת עסקה'}
           </button>
         </form>
         <div className="card-stack">

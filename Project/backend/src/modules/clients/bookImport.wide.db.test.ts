@@ -826,4 +826,86 @@ describe.skipIf(!databaseUrl)('wide client book import', () => {
     expect(preview.canCommit).toBe(false);
     expect(preview.lines.find((line) => line.status === 'error')?.outsideSystem).toBeFalsy();
   });
+
+  it('blocks a wide file with one bad amount, then accepts an edited row and a skipped row', async () => {
+    const rows = [
+      {
+        name: 'בדוי תקין',
+        signedOn: '01/06/2026',
+        gathering: 'כן',
+        products: { 'קופת גמל': { company: 'הפניקס', amount: 100000 } },
+      },
+      {
+        name: 'בדוי שגוי',
+        signedOn: '01/06/2026',
+        gathering: 'כן',
+        products: { 'קופת גמל': { company: 'הפניקס', amount: 'לא-מספר' } },
+      },
+    ];
+    const file = await wideBook(rows, { withGatheringColumn: true });
+    const preview = await previewWorkbook(tenantId, file);
+    expect(preview.canCommit).toBe(false);
+    const broken = preview.lines.find((line) => line.status === 'error' && line.skipKey.startsWith('product:'));
+    const amount = broken?.cells?.find((cell) => cell.key.endsWith('יתרה צבורה (₪)'));
+    expect(broken?.errors.length).toBeGreaterThan(0);
+    expect(amount?.key).toBeTruthy();
+    await expect(commitWorkbook(tenantId, file)).rejects.toMatchObject({ code: 'IMPORT_INVALID' });
+
+    const fixed = await previewWorkbook(tenantId, file, { cells: new Map([[amount!.key, '50000']]) });
+    expect(fixed.lines.filter((line) => line.status === 'error')).toEqual([]);
+    expect(fixed.canCommit).toBe(true);
+    const summary = await commitWorkbook(tenantId, file, { cells: new Map([[amount!.key, '50000']]) });
+    expect(summary).toMatchObject({ clients: 2, products: 2, deals: 2 });
+    const stored = await withTenantTransaction(tenantId, (db) =>
+      queryRows<{ name: string; status: string; balance: string }>(
+        db,
+        `SELECT c.full_name AS name, d.deal_status AS status, a.balance_hint AS balance
+         FROM clients c
+         JOIN client_assets asset ON asset.client_id = c.id
+         JOIN deals d ON d.client_id = c.id
+         JOIN LATERAL (
+           SELECT (b.balance_agorot / 100)::text AS balance_hint
+           FROM client_asset_balances b WHERE b.asset_id = asset.id ORDER BY b.as_of DESC LIMIT 1
+         ) a ON true
+         WHERE c.tenant_id = $1
+         ORDER BY c.full_name`,
+        [tenantId],
+      ),
+    );
+    expect(stored.map((row) => row.status)).toEqual(['ABSORBED', 'ABSORBED']);
+    expect(stored.map((row) => Number(row.balance)).sort((left, right) => left - right)).toEqual([50000, 100000]);
+  });
+
+  it('skips the bad wide row and commits only the valid one', async () => {
+    const file = await wideBook(
+      [
+        { name: 'בדוי נשאר', signedOn: '01/06/2026', products: { 'קופת גמל': { company: 'הפניקס', amount: 80000 } } },
+        { name: 'בדוי נשאר', signedOn: '02/06/2026', products: { 'קופת גמל': { company: 'הפניקס', amount: 20000 } } },
+      ],
+      { withGatheringColumn: true },
+    );
+    const preview = await previewWorkbook(tenantId, file);
+    expect(preview.canCommit).toBe(false);
+    const clients = preview.lines.filter((line) => line.sheet === 'לקוחות' && line.status === 'error');
+    expect(clients).toHaveLength(2);
+    const skipped = await previewWorkbook(tenantId, file, { skipped: new Set([clients[1]!.skipKey]) });
+    expect(skipped.lines.filter((line) => line.status === 'error')).toEqual([]);
+    expect(skipped.canCommit).toBe(true);
+    expect(skipped.lines.filter((line) => line.status === 'skipped').length).toBeGreaterThan(0);
+    await commitWorkbook(tenantId, file, { skipped: new Set([clients[1]!.skipKey]) });
+    const names = await withTenantTransaction(tenantId, (db) =>
+      queryRows<{ full_name: string; balance: string }>(
+        db,
+        `SELECT c.full_name, (b.balance_agorot / 100)::text AS balance
+         FROM clients c
+         JOIN client_assets a ON a.client_id = c.id
+         JOIN client_asset_balances b ON b.asset_id = a.id
+         WHERE c.tenant_id = $1`,
+        [tenantId],
+      ),
+    );
+    expect(names).toHaveLength(1);
+    expect(names[0]?.full_name).toBe('בדוי נשאר');
+    expect(Number(names[0]?.balance)).toBe(80000);
+  });
 });

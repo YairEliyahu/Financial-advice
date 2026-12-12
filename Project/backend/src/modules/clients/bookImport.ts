@@ -138,7 +138,9 @@ export interface CellError {
 export interface PreviewLine {
   sheet: typeof CLIENT_SHEET | typeof PRODUCT_SHEET;
   row: number;
-  status: 'new' | 'update' | 'error';
+  status: 'new' | 'update' | 'error' | 'skipped';
+  /** Stable id for skipping this row without re-uploading the file. */
+  skipKey: string;
   title: string;
   idMask: string;
   errors: CellError[];
@@ -835,6 +837,8 @@ export function assessWorkbook(input: {
   cells?: ReadonlyMap<string, string>;
   /** Suggestions the advisor chose to ignore. Warnings drop; errors stay, without the suggestion. */
   ignored?: ReadonlySet<string>;
+  /** Rows the advisor chose not to import. They are re-checked only if the skip is removed. */
+  skipped?: ReadonlySet<string>;
 }): WorkbookAssessment {
   const wide = input.format === 'wide';
   const sheetClients = input.clients.map((row) => ({ ...row, values: new Map(row.values) }));
@@ -844,6 +848,9 @@ export function assessWorkbook(input: {
   let whitespaceNames = sheetClients.filter((row) => row.nameWhitespace).length;
   for (const row of sheetClients) whitespaceNames += collapseTemplateNames(row);
   const ignored = input.ignored ?? new Set<string>();
+  const skipped = input.skipped ?? new Set<string>();
+  const skippedClientKeys = new Set<string>();
+  const skippedClientRows = new Set<number>();
   const lines: PreviewLine[] = [];
   const clients: ClientWrite[] = [];
   const clientErrors = new Set<string>();
@@ -853,6 +860,7 @@ export function assessWorkbook(input: {
 
   const unidentifiedNames = new Map<string, number>();
   for (const row of sheetClients) {
+    if (skipped.has(`client:${row.row}`)) continue;
     const idRaw = row.values.get('ת"ז') ?? '';
     if (isExampleId(idRaw) || idRaw.trim()) continue;
     const { fullName } = nameOf(row);
@@ -862,6 +870,23 @@ export function assessWorkbook(input: {
   for (const row of sheetClients) {
     const idRaw = row.values.get('ת"ז') ?? '';
     if (isExampleId(idRaw)) continue;
+    const skipKey = `client:${row.row}`;
+    if (skipped.has(skipKey)) {
+      const digits = canonicalIsraeliId(idRaw);
+      const { fullName } = nameOf(row);
+      if (wide) skippedClientRows.add(row.row);
+      else skippedClientKeys.add(clientKeyOf(digits, fullName));
+      lines.push({
+        sheet: CLIENT_SHEET,
+        row: row.row,
+        status: 'skipped',
+        skipKey,
+        title: fullName || 'ללא שם',
+        idMask: digits ? maskIdNumber(digits) : '—',
+        errors: [],
+      });
+      continue;
+    }
     const errors: CellError[] = [];
     const issues: CellIssue[] = [];
     const idReview = reviewIsraeliId(idRaw);
@@ -945,6 +970,7 @@ export function assessWorkbook(input: {
       sheet: CLIENT_SHEET,
       row: row.row,
       status,
+      skipKey,
       title: fullName || 'ללא שם',
       idMask: digits ? maskIdNumber(digits) : '—',
       errors: relabel(row, errors),
@@ -983,6 +1009,24 @@ export function assessWorkbook(input: {
   for (const row of sheetProducts) {
     const idRaw = row.values.get('ת"ז לקוח') ?? '';
     if (isExampleId(idRaw)) continue;
+    const productKey = `product:${row.lineKey ?? String(row.row)}`;
+    const digitsForSkip = row.clientKey ? canonicalIsraeliId(idRaw) : reviewIsraeliId(idRaw).digits;
+    const ownerKey = row.clientKey ?? digitsForSkip;
+    const skippedWithClient = wide ? skippedClientRows.has(row.row) : ownerKey != null && ownerKey !== '' && skippedClientKeys.has(ownerKey);
+    if (skipped.has(productKey) || skippedWithClient) {
+      const companyRaw = normalizeClientName(row.values.get('חברה') ?? '');
+      const productRaw = (row.values.get('סוג מוצר') ?? '').trim();
+      lines.push({
+        sheet: PRODUCT_SHEET,
+        row: row.row,
+        status: 'skipped',
+        skipKey: productKey,
+        title: [companyRaw, productRaw].filter(Boolean).join(' · ') || 'מוצר',
+        idMask: digitsForSkip ? maskIdNumber(digitsForSkip) : '—',
+        errors: [],
+      });
+      continue;
+    }
     const errors: CellError[] = [];
     const issues: CellIssue[] = [];
     const idReview = reviewIsraeliId(idRaw);
@@ -1174,6 +1218,7 @@ export function assessWorkbook(input: {
       sheet: PRODUCT_SHEET,
       row: row.row,
       status,
+      skipKey: productKey,
       title: [companyRaw || company?.nameHe, productRaw].filter(Boolean).join(' · ') || 'מוצר',
       idMask: digits ? maskIdNumber(digits) : '—',
       errors: relabel(row, errors),

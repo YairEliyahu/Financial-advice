@@ -8,6 +8,19 @@ export class DomainError extends Error {
   }
 }
 
+/** One product in a multi-deal save failed. The transaction is rolled back. */
+export class BatchItemError extends Error {
+  readonly block: number;
+  readonly cause: unknown;
+
+  constructor(block: number, cause: unknown) {
+    super(`מוצר ${block}`);
+    this.name = 'BatchItemError';
+    this.block = block;
+    this.cause = cause;
+  }
+}
+
 export class ProductRowsError extends Error {
   readonly rows: Array<{ index: number; message: string }>;
 

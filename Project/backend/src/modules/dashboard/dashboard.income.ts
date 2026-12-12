@@ -67,6 +67,93 @@ export async function loadScopeNet(
   return { scopeNet: toNumber(row.scope_month), clawback: toNumber(row.clawback_month) };
 }
 
+/**
+ * Monthly net trailing on deals absorbed in the period.
+ * `recognized_net_monthly_ongoing` is the quote's trailing pocket (legacy.netMonthly),
+ * not pension ongoing deposits — those are one-time scope. Expected is the same field
+ * on deals still SUBMITTED. Bank-managed manufacturers stay out of both sums.
+ */
+export async function loadNewDealsTrailing(
+  db: Db,
+  start: string,
+  end: string,
+): Promise<{ trailingNet: number; expectedCount: number; expectedQuoted: number; expectedTrailing: number }> {
+  const rows = await queryRows<{
+    recognized: string;
+    expected_count: string;
+    expected_quoted: string;
+    expected_sum: string;
+  }>(
+    db,
+    `SELECT
+       (
+         SELECT COALESCE(SUM(d.recognized_net_monthly_ongoing), 0)::text
+         FROM deals d
+         JOIN clients c ON c.id = d.client_id AND c.tenant_id = ${TENANT}
+         JOIN manufacturers m ON m.id = d.manufacturer_id AND m.tenant_id = ${TENANT}
+         WHERE d.tenant_id = ${TENANT}
+           AND d.deal_status = 'ABSORBED'
+           AND d.absorbed_on >= $1::date
+           AND d.absorbed_on < $2::date
+           AND c.archive_reason IS DISTINCT FROM 'mistake'
+           AND NOT m.outside_system
+       ) AS recognized,
+       (
+         SELECT count(*)::text
+         FROM deals d
+         JOIN clients c ON c.id = d.client_id AND c.tenant_id = ${TENANT}
+         JOIN manufacturers m ON m.id = d.manufacturer_id AND m.tenant_id = ${TENANT}
+         WHERE d.tenant_id = ${TENANT}
+           AND d.deal_status = 'SUBMITTED'
+           AND d.deal_date >= $1::date
+           AND d.deal_date < $2::date
+           AND c.archived_at IS NULL
+           AND c.merged_into_client_id IS NULL
+           AND c.archive_reason IS DISTINCT FROM 'mistake'
+           AND NOT m.outside_system
+       ) AS expected_count,
+       (
+         SELECT count(*)::text
+         FROM deals d
+         JOIN clients c ON c.id = d.client_id AND c.tenant_id = ${TENANT}
+         JOIN manufacturers m ON m.id = d.manufacturer_id AND m.tenant_id = ${TENANT}
+         WHERE d.tenant_id = ${TENANT}
+           AND d.deal_status = 'SUBMITTED'
+           AND d.deal_date >= $1::date
+           AND d.deal_date < $2::date
+           AND d.expected_net_monthly_ongoing IS NOT NULL
+           AND c.archived_at IS NULL
+           AND c.merged_into_client_id IS NULL
+           AND c.archive_reason IS DISTINCT FROM 'mistake'
+           AND NOT m.outside_system
+       ) AS expected_quoted,
+       (
+         SELECT COALESCE(SUM(d.expected_net_monthly_ongoing), 0)::text
+         FROM deals d
+         JOIN clients c ON c.id = d.client_id AND c.tenant_id = ${TENANT}
+         JOIN manufacturers m ON m.id = d.manufacturer_id AND m.tenant_id = ${TENANT}
+         WHERE d.tenant_id = ${TENANT}
+           AND d.deal_status = 'SUBMITTED'
+           AND d.deal_date >= $1::date
+           AND d.deal_date < $2::date
+           AND d.expected_net_monthly_ongoing IS NOT NULL
+           AND c.archived_at IS NULL
+           AND c.merged_into_client_id IS NULL
+           AND c.archive_reason IS DISTINCT FROM 'mistake'
+           AND NOT m.outside_system
+       ) AS expected_sum`,
+    [start, end],
+  );
+  const row = rows[0];
+  if (!row) return { trailingNet: 0, expectedCount: 0, expectedQuoted: 0, expectedTrailing: 0 };
+  return {
+    trailingNet: toNumber(row.recognized),
+    expectedCount: Number(row.expected_count),
+    expectedQuoted: Number(row.expected_quoted),
+    expectedTrailing: toNumber(row.expected_sum),
+  };
+}
+
 export async function loadRaises(db: Db, start: string, end: string): Promise<number> {
   const rows = await queryRows<{ amount: string }>(
     db,

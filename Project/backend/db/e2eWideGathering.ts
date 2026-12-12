@@ -56,9 +56,10 @@ async function main(): Promise<void> {
   const view = await dashboard(TENANT_ID, 2026, 12, 'month');
   const scope = view.board.kpis.find((kpi) => kpi.id === 'scope')?.value ?? null;
   const trailing = view.board.kpis.find((kpi) => kpi.id === 'trailing')?.value ?? null;
+  const newDealsTrailing = view.board.kpis.find((kpi) => kpi.id === 'newDealsTrailing')?.value ?? null;
   const out = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../frontend/e2e/.auth/gathering.json');
-  writeFileSync(out, JSON.stringify({ scope, trailing }, null, 2));
-  console.log(`gathering dashboard scope=${scope} trailing=${trailing}`);
+  writeFileSync(out, JSON.stringify({ scope, trailing, newDealsTrailing }, null, 2));
+  console.log(`gathering dashboard scope=${scope} trailing=${trailing} newDealsTrailing=${newDealsTrailing}`);
   await closePool();
 }
 

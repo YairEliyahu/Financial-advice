@@ -37,10 +37,26 @@ const previewSchema = previewObject
   })
   .refine((value) => value.expectedAmount != null || value.depositType != null, { message: 'amount' });
 
+const dealExtras = {
+  note: z.string().trim().max(2000).optional(),
+  policyNumber: z.string().trim().max(80).optional(),
+};
+
 const createSchema = previewObject
-  .extend({ clientId: z.string().uuid(), followUpId: z.string().uuid().optional() })
+  .extend({ clientId: z.string().uuid(), followUpId: z.string().uuid().optional(), ...dealExtras })
   .refine((value) => value.productId != null || value.productType != null, { message: 'product' })
   .refine((value) => value.expectedAmount != null || value.depositType != null, { message: 'amount' });
+
+const batchItemSchema = previewObject
+  .extend(dealExtras)
+  .refine((value) => value.productId != null || value.productType != null, { message: 'product' })
+  .refine((value) => value.expectedAmount != null || value.depositType != null, { message: 'amount' });
+
+const batchEnvelope = z.object({
+  clientId: z.string().uuid(),
+  followUpId: z.string().uuid().optional(),
+  deals: z.array(z.unknown()).min(1).max(12),
+});
 
 const absorbSchema = z
   .object({
@@ -178,10 +194,48 @@ dealsRouter.post(
       {
         ...quoteFrom(parsed.data),
         clientId: parsed.data.clientId,
+        ...(parsed.data.note != null ? { note: parsed.data.note } : {}),
+        ...(parsed.data.policyNumber != null ? { policyNumber: parsed.data.policyNumber } : {}),
       },
       parsed.data.followUpId,
     );
     res.status(201).json({ deal });
+  }),
+);
+
+dealsRouter.post(
+  '/batch',
+  asyncHandler(async (req, res) => {
+    const auth = req.auth;
+    if (!auth) {
+      res.status(401).json({ error: 'נדרשת התחברות' });
+      return;
+    }
+    const envelope = batchEnvelope.safeParse(req.body);
+    if (!envelope.success) {
+      res.status(400).json({ error: 'פרטי העסקה לא תקינים' });
+      return;
+    }
+    const deals = [];
+    for (let index = 0; index < envelope.data.deals.length; index += 1) {
+      const parsed = batchItemSchema.safeParse(envelope.data.deals[index]);
+      if (!parsed.success) {
+        res.status(400).json({ error: `מוצר ${index + 1}: פרטי העסקה לא תקינים` });
+        return;
+      }
+      deals.push(parsed.data);
+    }
+    const created = await dealsService.createDealsBatch(auth.tenantId, {
+      clientId: envelope.data.clientId,
+      ...(envelope.data.followUpId ? { followUpId: envelope.data.followUpId } : {}),
+      deals: deals.map((item) => ({
+        ...quoteFrom(item),
+        clientId: envelope.data.clientId,
+        ...(item.note != null ? { note: item.note } : {}),
+        ...(item.policyNumber != null ? { policyNumber: item.policyNumber } : {}),
+      })),
+    });
+    res.status(201).json({ deals: created });
   }),
 );
 

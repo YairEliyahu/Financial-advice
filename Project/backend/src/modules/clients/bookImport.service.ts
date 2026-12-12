@@ -180,6 +180,7 @@ async function assessBuffer(
   overrides: ReadonlyMap<string, RowOverride> = new Map(),
   cells: ReadonlyMap<string, string> = new Map(),
   ignored: ReadonlySet<string> = new Set(),
+  skipped: ReadonlySet<string> = new Set(),
 ): Promise<Assessed> {
   const parsed = await parseWorkbook(buffer);
   const sources = await settingsModel.listSources(db);
@@ -261,6 +262,7 @@ async function assessBuffer(
     overrides,
     cells,
     ignored,
+    skipped,
   });
   return { format: parsed.format, assessment, unknownInstitutions, productMapping };
 }
@@ -505,15 +507,19 @@ async function previewNames(db: Db, buffer: Buffer): Promise<ImportPreview> {
   );
   return {
     format: 'names',
-    lines: plan.clients.map((client) => ({
-      sheet: 'לקוחות' as const,
-      row: client.lines[0]?.lineNumber ?? 0,
-      status: client.existingId ? ('update' as const) : ('new' as const),
-      title: client.displayName,
-      idMask: '—',
-      errors: [],
-      warning: client.reviewReason,
-    })),
+    lines: plan.clients.map((client) => {
+      const row = client.lines[0]?.lineNumber ?? 0;
+      return {
+        sheet: 'לקוחות' as const,
+        row,
+        status: client.existingId ? ('update' as const) : ('new' as const),
+        skipKey: `client:${row}`,
+        title: client.displayName,
+        idMask: '—',
+        errors: [],
+        warning: client.reviewReason,
+      };
+    }),
     unknownInstitutions: [],
     productMapping: [],
     reviews,
@@ -543,6 +549,7 @@ export async function previewWorkbook(
     overrides?: ReadonlyMap<string, RowOverride>;
     cells?: ReadonlyMap<string, string>;
     ignored?: ReadonlySet<string>;
+    skipped?: ReadonlySet<string>;
     onProgress?: (event: ImportProgress) => Promise<void>;
   } = {},
 ): Promise<ImportPreview> {
@@ -556,7 +563,7 @@ export async function previewWorkbook(
       return preview;
     }
     const today = jerusalemToday();
-    const assessed = await assessBuffer(db, buffer, today, options.overrides, options.cells, options.ignored);
+    const assessed = await assessBuffer(db, buffer, today, options.overrides, options.cells, options.ignored, options.skipped);
     const salary = await salaryFor(db, assessed.assessment.products);
     const gathering = await priceGatherings(db, assessed);
     await emitEach(options.onProgress, 'check', assessed.assessment.lines.length, PREVIEW_STAGES);
@@ -819,6 +826,7 @@ export async function commitWorkbook(
     overrides?: ReadonlyMap<string, RowOverride>;
     cells?: ReadonlyMap<string, string>;
     ignored?: ReadonlySet<string>;
+    skipped?: ReadonlySet<string>;
     approvedFixes?: number;
     onProgress?: (event: ImportProgress) => Promise<void>;
     failAfter?: ImportFailAfter;
@@ -868,7 +876,7 @@ export async function commitWorkbook(
       const emit = (stage: ImportStage, done: number, total: number) => emitStage(options.onProgress, stage, done, total, COMMIT_STAGES, failAfter);
       await emit('read', 1, 1);
       const today = jerusalemToday();
-      const assessed = await assessBuffer(db, buffer, today, options.overrides, options.cells, options.ignored);
+      const assessed = await assessBuffer(db, buffer, today, options.overrides, options.cells, options.ignored, options.skipped);
       const gathering = await priceGatherings(db, assessed);
       await emitEach(options.onProgress, 'check', assessed.assessment.lines.length, COMMIT_STAGES);
       const { assessment } = assessed;
