@@ -182,6 +182,7 @@ export interface Deal {
   expectedGrossScope: number | null;
   expectedNetScope: number | null;
   expectedGrossMonthlyOngoing: number | null;
+  expectedNetMonthlyOngoing: number | null;
   recognizedGrossScope: number | null;
   recognizedNetScope: number | null;
   recognizedGrossMonthlyOngoing: number | null;

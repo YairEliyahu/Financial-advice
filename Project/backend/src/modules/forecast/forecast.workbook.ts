@@ -8,38 +8,32 @@ export async function buildForecastWorkbook(forecast: AnnualForecast): Promise<B
   const sheet = workbook.addWorksheet(String(forecast.year), { views: [{ rightToLeft: true }] });
   sheet.addRow([
     labels.forecast.institution,
-    labels.forecast.scopeGross,
     labels.forecast.scopeNet,
-    labels.forecast.trailingGross,
-    labels.forecast.trailingNet,
-    labels.forecast.ongoingGross,
-    labels.forecast.ongoingNet,
-    labels.forecast.totalGross,
+    labels.forecast.scopeInvoice,
+    labels.forecast.trailingAnnualNet,
+    labels.forecast.trailingAnnualInvoice,
     labels.forecast.totalNet,
+    labels.forecast.totalInvoice,
   ]);
   for (const row of forecast.rows) {
     sheet.addRow([
       row.institutionName,
-      formatForecastAmount(row.scopeGrossAgorot),
       formatForecastAmount(row.scopeNetAgorot),
-      formatForecastAmount(row.trailingGrossAgorot),
+      formatForecastAmount(row.scopeInvoiceAgorot),
       formatForecastAmount(row.trailingNetAgorot),
-      formatForecastAmount(row.ongoingGrossAgorot),
-      formatForecastAmount(row.ongoingNetAgorot),
-      formatForecastAmount(row.totalGrossAgorot),
+      formatForecastAmount(row.trailingInvoiceAgorot),
       formatForecastAmount(row.totalNetAgorot),
+      formatForecastAmount(row.totalInvoiceAgorot),
     ]);
   }
   sheet.addRow([
     labels.forecast.total,
-    formatForecastAmount(forecast.totals.scopeGrossAgorot),
     formatForecastAmount(forecast.totals.scopeNetAgorot),
-    formatForecastAmount(forecast.totals.trailingGrossAgorot),
+    formatForecastAmount(forecast.totals.scopeInvoiceAgorot),
     formatForecastAmount(forecast.totals.trailingNetAgorot),
-    formatForecastAmount(forecast.totals.ongoingGrossAgorot),
-    formatForecastAmount(forecast.totals.ongoingNetAgorot),
-    formatForecastAmount(forecast.totals.totalGrossAgorot),
+    formatForecastAmount(forecast.totals.trailingInvoiceAgorot),
     formatForecastAmount(forecast.totals.totalNetAgorot),
+    formatForecastAmount(forecast.totals.totalInvoiceAgorot),
   ]);
   const output = await workbook.xlsx.writeBuffer();
   return Buffer.from(output);

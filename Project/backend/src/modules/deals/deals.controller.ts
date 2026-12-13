@@ -43,7 +43,12 @@ const dealExtras = {
 };
 
 const createSchema = previewObject
-  .extend({ clientId: z.string().uuid(), followUpId: z.string().uuid().optional(), ...dealExtras })
+  .extend({
+    clientId: z.string().uuid(),
+    followUpId: z.string().uuid().optional(),
+    absorbImmediately: z.boolean().optional(),
+    ...dealExtras,
+  })
   .refine((value) => value.productId != null || value.productType != null, { message: 'product' })
   .refine((value) => value.expectedAmount != null || value.depositType != null, { message: 'amount' });
 
@@ -55,19 +60,19 @@ const batchItemSchema = previewObject
 const batchEnvelope = z.object({
   clientId: z.string().uuid(),
   followUpId: z.string().uuid().optional(),
+  absorbImmediately: z.boolean().optional(),
   deals: z.array(z.unknown()).min(1).max(12),
 });
 
-const absorbSchema = z
-  .object({
-    actualAmount: money.optional(),
-    calculationBaseAmount: money.optional(),
-    manualAmount: money.optional(),
-    depositType: depositType.optional(),
-    oneTimeAmount: money.optional(),
-    monthlyDeposit: money.optional(),
-  })
-  .refine((value) => value.actualAmount != null || value.depositType != null, { message: 'amount' });
+const absorbSchema = z.object({
+  actualAmount: money.optional(),
+  calculationBaseAmount: money.optional(),
+  manualAmount: money.optional(),
+  depositType: depositType.optional(),
+  oneTimeAmount: money.optional(),
+  monthlyDeposit: money.optional(),
+  absorbedOn: dateSchema.optional(),
+});
 
 const reconcileSchema = z.object({
   status: z.enum(['MATCHED', 'DISCREPANCY']),
@@ -198,6 +203,7 @@ dealsRouter.post(
         ...(parsed.data.policyNumber != null ? { policyNumber: parsed.data.policyNumber } : {}),
       },
       parsed.data.followUpId,
+      { absorbImmediately: parsed.data.absorbImmediately === true },
     );
     res.status(201).json({ deal });
   }),
@@ -228,6 +234,7 @@ dealsRouter.post(
     const created = await dealsService.createDealsBatch(auth.tenantId, {
       clientId: envelope.data.clientId,
       ...(envelope.data.followUpId ? { followUpId: envelope.data.followUpId } : {}),
+      absorbImmediately: envelope.data.absorbImmediately === true,
       deals: deals.map((item) => ({
         ...quoteFrom(item),
         clientId: envelope.data.clientId,
@@ -287,21 +294,26 @@ dealsRouter.post(
       return;
     }
     const id = z.string().uuid().safeParse(req.params.id);
-    const parsed = absorbSchema.safeParse(req.body);
+    const parsed = absorbSchema.safeParse(req.body ?? {});
     if (!id.success || !parsed.success) {
       res.status(400).json({ error: 'סכום הקליטה לא תקין' });
       return;
     }
-    const deal = await dealsService.absorbDeal(auth.tenantId, id.data, {
-      ...(parsed.data.actualAmount != null ? { actualAmount: parsed.data.actualAmount } : {}),
-      ...(parsed.data.calculationBaseAmount != null
-        ? { calculationBaseAmount: parsed.data.calculationBaseAmount }
-        : {}),
-      ...(parsed.data.manualAmount != null ? { manualAmount: parsed.data.manualAmount } : {}),
-      ...(parsed.data.depositType != null ? { depositType: parsed.data.depositType } : {}),
-      ...(parsed.data.oneTimeAmount != null ? { oneTimeAmount: parsed.data.oneTimeAmount } : {}),
-      ...(parsed.data.monthlyDeposit != null ? { monthlyDeposit: parsed.data.monthlyDeposit } : {}),
-    });
+    const deal = await dealsService.absorbDeal(
+      auth.tenantId,
+      id.data,
+      {
+        ...(parsed.data.actualAmount != null ? { actualAmount: parsed.data.actualAmount } : {}),
+        ...(parsed.data.calculationBaseAmount != null
+          ? { calculationBaseAmount: parsed.data.calculationBaseAmount }
+          : {}),
+        ...(parsed.data.manualAmount != null ? { manualAmount: parsed.data.manualAmount } : {}),
+        ...(parsed.data.depositType != null ? { depositType: parsed.data.depositType } : {}),
+        ...(parsed.data.oneTimeAmount != null ? { oneTimeAmount: parsed.data.oneTimeAmount } : {}),
+        ...(parsed.data.monthlyDeposit != null ? { monthlyDeposit: parsed.data.monthlyDeposit } : {}),
+      },
+      parsed.data.absorbedOn ? { absorbedOn: parsed.data.absorbedOn } : {},
+    );
     res.json({ deal });
   }),
 );

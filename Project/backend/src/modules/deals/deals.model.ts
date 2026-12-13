@@ -203,7 +203,24 @@ export interface DealListFilter {
   offset: number;
 }
 
-export async function listDealsPage(db: Db, filter: DealListFilter): Promise<{ deals: DealRecord[]; total: number }> {
+export interface DealIntakeSummary {
+  all: number;
+  submitted: number;
+  absorbed: number;
+  pendingAmount: number;
+  pendingNetScope: number;
+  pendingNetMonthly: number;
+}
+
+function dealFilterSql(
+  filter: {
+    range?: { start: string; end: string };
+    q?: string;
+    manufacturerId?: string;
+    dealStatus?: DealStatus;
+  },
+  options: { status: boolean },
+): { whereSql: string; params: unknown[] } {
   const params: unknown[] = [];
   const where = [`d.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`];
   if (filter.range) {
@@ -224,11 +241,15 @@ export async function listDealsPage(db: Db, filter: DealListFilter): Promise<{ d
     params.push(filter.manufacturerId);
     where.push(`d.manufacturer_id = $${params.length}`);
   }
-  if (filter.dealStatus) {
+  if (options.status && filter.dealStatus) {
     params.push(filter.dealStatus);
     where.push(`d.deal_status = $${params.length}`);
   }
-  const whereSql = where.join(' AND ');
+  return { whereSql: where.join(' AND '), params };
+}
+
+export async function listDealsPage(db: Db, filter: DealListFilter): Promise<{ deals: DealRecord[]; total: number }> {
+  const { whereSql, params } = dealFilterSql(filter, { status: true });
   const totals = await queryRows<{ count: number }>(
     db,
     `SELECT count(*)::int AS count FROM (${DEAL_SELECT} WHERE ${whereSql}) listed`,
@@ -247,6 +268,44 @@ export async function listDealsPage(db: Db, filter: DealListFilter): Promise<{ d
     listParams,
   );
   return { deals: rows.map(mapDeal), total: totals[0]?.count ?? 0 };
+}
+
+/** Counts ignore the status tab so the tabs and the pending strip describe the whole filtered book, not one page. */
+export async function summarizeDeals(
+  db: Db,
+  filter: { range?: { start: string; end: string }; q?: string; manufacturerId?: string },
+): Promise<DealIntakeSummary> {
+  const { whereSql, params } = dealFilterSql(filter, { status: false });
+  const rows = await queryRows<{
+    all_count: number;
+    submitted_count: number;
+    absorbed_count: number;
+    pending_amount: string;
+    pending_net_scope: string;
+    pending_net_monthly: string;
+  }>(
+    db,
+    `SELECT count(*)::int AS all_count,
+            count(*) FILTER (WHERE d.deal_status = 'SUBMITTED')::int AS submitted_count,
+            count(*) FILTER (WHERE d.deal_status = 'ABSORBED')::int AS absorbed_count,
+            COALESCE(SUM(d.expected_amount) FILTER (WHERE d.deal_status = 'SUBMITTED'), 0)::text AS pending_amount,
+            COALESCE(SUM(d.expected_net_scope) FILTER (WHERE d.deal_status = 'SUBMITTED'), 0)::text AS pending_net_scope,
+            COALESCE(SUM(d.expected_net_monthly_ongoing) FILTER (WHERE d.deal_status = 'SUBMITTED'), 0)::text AS pending_net_monthly
+     FROM deals d
+     JOIN clients c ON c.id = d.client_id
+     JOIN manufacturers m ON m.id = d.manufacturer_id
+     WHERE ${whereSql}`,
+    params,
+  );
+  const row = rows[0];
+  return {
+    all: Number(row?.all_count ?? 0),
+    submitted: Number(row?.submitted_count ?? 0),
+    absorbed: Number(row?.absorbed_count ?? 0),
+    pendingAmount: toNumber(row?.pending_amount ?? '0'),
+    pendingNetScope: toNumber(row?.pending_net_scope ?? '0'),
+    pendingNetMonthly: toNumber(row?.pending_net_monthly ?? '0'),
+  };
 }
 
 export async function listDeals(db: Db, range?: { start: string; end: string }): Promise<DealRecord[]> {

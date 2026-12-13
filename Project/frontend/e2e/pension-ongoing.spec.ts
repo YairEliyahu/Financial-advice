@@ -38,7 +38,7 @@ test('pension contribution help shows the annualized formula', async ({ page }, 
   await expect(form.getByText('67,740.00').first()).toBeVisible();
   await expect(form.getByText('4,741.80').first()).toBeVisible();
   await expect(form.getByText('2,370.90').first()).toBeVisible();
-  await expect(form).not.toContainText('ממתין');
+  await expect(form).not.toContainText('ממתין להחלטת היועץ');
   const dealRow = form.locator('p', { hasText: 'הפרשה שוטפת לפנסיה' });
   await openTip(page, dealRow, `pension-helptip-deal-${width}.png`);
 

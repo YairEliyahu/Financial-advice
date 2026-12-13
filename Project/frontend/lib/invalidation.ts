@@ -86,6 +86,7 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
         queryRoots.targets,
         queryRoots.portfolio,
         queryRoots.followUps,
+        queryRoots.forecast,
         ['clientActivity', scope.clientId ?? ''],
       ];
     case 'saveBalances':
@@ -114,6 +115,7 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
         queryRoots.dashboardTrailing,
         queryRoots.targets,
         queryRoots.portfolio,
+        queryRoots.forecast,
         ['clientActivity', scope.clientId ?? ''],
       ];
     case 'completeTask':

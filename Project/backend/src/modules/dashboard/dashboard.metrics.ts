@@ -1,3 +1,4 @@
+import { labels } from '../../../../shared/labels.js';
 import { roundMoney } from '../commission/commission.rules.js';
 
 export interface MoneyFigure {
@@ -27,8 +28,8 @@ export const PIPELINE_STATUS = [
   { source: 'expected_deals', status: 'in_progress', label: 'בטיפול', open: true },
   { source: 'expected_deals', status: 'executed', label: 'בוצע ונקלט', open: false },
   { source: 'expected_deals', status: 'cancelled', label: 'בוטלה', open: false },
-  { source: 'deals', status: 'SUBMITTED', label: 'נרשמה', open: true },
-  { source: 'deals', status: 'ABSORBED', label: 'נקלטה', open: false },
+  { source: 'deals', status: 'SUBMITTED', label: labels.dealStatus.SUBMITTED, open: true },
+  { source: 'deals', status: 'ABSORBED', label: labels.dealStatus.ABSORBED, open: false },
   { source: 'deals', status: 'CHURNED', label: 'נטישה', open: false },
   { source: 'deals.reconciliation_status', status: 'PENDING_REVIEW', label: 'ממתינים להחלטה', open: true },
 ] as const;

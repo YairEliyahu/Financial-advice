@@ -1,3 +1,4 @@
+import { labels } from '../../../../shared/labels.js';
 import { agorotToNumeric, formatAgorotWords, jsonMoneyToAgorot } from '../commission/money.js';
 import { queryRows, type Db } from '../../db/transaction.js';
 import { toNumber } from '../../db/numbers.js';
@@ -774,7 +775,7 @@ export async function loadBoard(
           value: current.expectedNewDealsTrailing.value,
           explanation: current.expectedNewDealsTrailing.unquoted > 0 && current.expectedNewDealsTrailing.missing
             ? `${current.expectedNewDealsTrailing.unquoted} עסקאות ללא הצעת מחיר`
-            : `צפוי: עסקאות שנרשמו ועדיין לא נקלטו בתקופה, עמלת נפרעים נטו ${words(current.expectedNewDealsTrailing.value)}. לא סוכם עם בפועל.`,
+            : `צפוי: עסקאות שממתינות לביצוע בתקופה, עמלת נפרעים נטו ${words(current.expectedNewDealsTrailing.value)}. לא סוכם עם בפועל.`,
         },
       }),
       kpi({
@@ -840,7 +841,7 @@ export async function loadBoard(
         tier: 'secondary',
         unit: 'money',
         href: `/forecast?year=${input.year}`,
-        explanation: `תחזית ההכנסות של ${input.year} מאותו חישוב של מסך התחזית: ${words(forecastNet)}.`,
+        explanation: forecast.explanation,
         figure: flowFigure(forecastNet),
         previous: priorForecastNet,
       }),
@@ -902,11 +903,11 @@ export async function loadBoard(
       href: '/expected',
       openCount: openExpected.reduce((sum, row) => sum + Number(row.count), 0) + Number(submitted[0]?.count ?? 0),
       potential,
-      explanation: 'עסקאות צפויות ובטיפול, ועסקאות שנרשמו ועדיין לא נקלטו. כל עסקה נספרת פעם אחת. הסכום הוא פוטנציאל הגיוס, לא עמלה.',
+      explanation: 'עסקאות צפויות ובטיפול, ועסקאות שממתינות לביצוע. כל עסקה נספרת פעם אחת. הסכום הוא פוטנציאל הגיוס, לא עמלה.',
       statuses: [
         { key: 'expected', label: 'צפויה', count: statusCount.get('expected') ?? 0, href: '/expected?status=expected' },
         { key: 'in_progress', label: 'בטיפול', count: statusCount.get('in_progress') ?? 0, href: '/expected?status=in_progress' },
-        { key: 'SUBMITTED', label: 'נרשמה', count: Number(submitted[0]?.count ?? 0), href: '/deals?dealStatus=SUBMITTED' },
+        { key: 'SUBMITTED', label: labels.dealStatus.SUBMITTED, count: Number(submitted[0]?.count ?? 0), href: '/deals?dealStatus=SUBMITTED' },
       ],
       waiting: {
         count: Number(waiting[0]?.count ?? 0),

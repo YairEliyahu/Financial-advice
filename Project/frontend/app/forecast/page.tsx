@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { labels, productName } from '../../../shared/labels';
 import { HelpTip } from '../../components/HelpTip';
@@ -14,14 +14,12 @@ import { ApiError, downloadFile } from '../../lib/api';
 const text = labels.forecast;
 
 interface Money {
-  scopeGrossAgorot: string;
   scopeNetAgorot: string;
-  trailingGrossAgorot: string;
+  scopeInvoiceAgorot: string;
   trailingNetAgorot: string;
-  ongoingGrossAgorot: string;
-  ongoingNetAgorot: string;
-  totalGrossAgorot: string;
+  trailingInvoiceAgorot: string;
   totalNetAgorot: string;
+  totalInvoiceAgorot: string;
 }
 
 interface ForecastRow extends Money {
@@ -36,13 +34,13 @@ interface Forecast {
   totals: Money;
 }
 
-function shekels(agorot: string): string {
+function shekels(agorot: string) {
   const value = BigInt(agorot);
   const negative = value < BigInt(0);
   const abs = negative ? -value : value;
   const whole = (abs / BigInt(100)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const fraction = (abs % BigInt(100)).toString().padStart(2, '0');
-  return `${negative ? '-' : ''}${whole}.${fraction} ₪`;
+  return <span className="ils">{`${negative ? '-' : ''}${whole}.${fraction} ₪`}</span>;
 }
 
 export default function ForecastPage() {
@@ -70,15 +68,13 @@ function ForecastBody() {
     }
   }
 
-  const columns: Array<{ label: string; value: (row: Money) => string }> = [
-    { label: text.scopeGross, value: (row) => shekels(row.scopeGrossAgorot) },
+  const columns: Array<{ label: string; value: (row: Money) => ReactNode }> = [
     { label: text.scopeNet, value: (row) => shekels(row.scopeNetAgorot) },
-    { label: text.trailingGross, value: (row) => shekels(row.trailingGrossAgorot) },
-    { label: text.trailingNet, value: (row) => shekels(row.trailingNetAgorot) },
-    { label: text.ongoingGross, value: (row) => shekels(row.ongoingGrossAgorot) },
-    { label: text.ongoingNet, value: (row) => shekels(row.ongoingNetAgorot) },
-    { label: text.totalGross, value: (row) => shekels(row.totalGrossAgorot) },
+    { label: text.scopeInvoice, value: (row) => shekels(row.scopeInvoiceAgorot) },
+    { label: text.trailingAnnualNet, value: (row) => shekels(row.trailingNetAgorot) },
+    { label: text.trailingAnnualInvoice, value: (row) => shekels(row.trailingInvoiceAgorot) },
     { label: text.totalNet, value: (row) => shekels(row.totalNetAgorot) },
+    { label: text.totalInvoice, value: (row) => shekels(row.totalInvoiceAgorot) },
   ];
 
   return (
@@ -90,7 +86,7 @@ function ForecastBody() {
             {text.title}
             <RefetchMark active={forecastQuery.isFetching && !forecastQuery.isPending} />
           </h1>
-          <HelpTip text={text.explanation} />
+          <HelpTip text={forecast?.explanation || text.explanation} />
         </div>
         <div className="head-actions">
           <label htmlFor="forecast-year">{text.year}</label>
@@ -110,7 +106,7 @@ function ForecastBody() {
       {forecast && forecast.rows.length === 0 ? <p className="empty">{text.empty}</p> : null}
       {forecast && forecast.rows.length > 0 ? (
         <div className="table-scroll card">
-          <table className="data-table">
+          <table className="data-table forecast-table">
             <thead>
               <tr>
                 <th>{text.institution}</th>
@@ -124,16 +120,16 @@ function ForecastBody() {
                 <tr key={row.institutionId}>
                   <td data-label={text.institution}>{row.institutionName}</td>
                   {columns.map((column) => (
-                    <td key={column.label} data-label={column.label}>
+                    <td key={column.label} className="num" data-label={column.label}>
                       {column.value(row)}
                     </td>
                   ))}
                 </tr>
               ))}
-              <tr>
+              <tr className="total-row">
                 <td data-label={text.institution}>{text.total}</td>
                 {columns.map((column) => (
-                  <td key={column.label} data-label={column.label}>
+                  <td key={column.label} className="num" data-label={column.label}>
                     {column.value(forecast.totals)}
                   </td>
                 ))}

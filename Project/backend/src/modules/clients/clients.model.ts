@@ -602,7 +602,7 @@ export async function listClientActivity(
     `SELECT happened_at, label_he
      FROM (
        SELECT COALESCE(d.absorbed_on, d.deal_date)::timestamptz AS happened_at,
-              CASE WHEN d.deal_status = 'ABSORBED' THEN 'עסקה נקלטה' ELSE 'עסקה נרשמה' END AS label_he
+              CASE WHEN d.deal_status = 'ABSORBED' THEN 'עסקה נקלט' ELSE 'עסקה ממתינה לביצוע' END AS label_he
        FROM deals d
        WHERE d.client_id = $1
        UNION ALL

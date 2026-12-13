@@ -1,6 +1,5 @@
 import { labels } from '../../../../shared/labels.js';
 import {
-  annualForecastExplanation,
   clientCountExplanation,
   managedAssetsExplanation,
   netRaiseExplanation,
@@ -246,7 +245,7 @@ export async function loadCards(
       value: forecastNet,
       unit: 'money',
       href: `/forecast?year=${input.year}`,
-      explanation: annualForecastExplanation(money(forecastNet), yearLabel),
+      explanation: forecast.explanation,
       note: null,
     },
     {

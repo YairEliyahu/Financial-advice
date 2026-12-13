@@ -11,7 +11,7 @@ const messages: Record<string, { status: number; error: string }> = {
   CLIENT_NOT_FOUND: { status: 404, error: 'הלקוח לא נמצא' },
   MANUFACTURER_NOT_FOUND: { status: 404, error: 'היצרן לא נמצא' },
   NO_AGREEMENT: { status: 422, error: 'אין גרסת הסכם בתוקף לתאריך שנבחר' },
-  ALREADY_ABSORBED: { status: 409, error: 'העסקה כבר נקלטה' },
+  ALREADY_ABSORBED: { status: 409, error: 'העסקה כבר נקלט' },
   LOCKED: { status: 409, error: 'עסקה שסומנה כתואמת נעולה' },
   NOT_READY: { status: 409, error: 'צריך לקלוט את העסקה לפני סימון הלימה' },
   NOT_ABSORBED: { status: 409, error: 'סטטוס הלימה וסכום קליטה זמינים רק אחרי קליטה' },

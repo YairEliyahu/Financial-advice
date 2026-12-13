@@ -64,6 +64,10 @@ async function seedDashboardHoldings(): Promise<void> {
   await runDatabaseScript('db/e2eDashboardHoldings.ts');
 }
 
+async function seedForecastBook(): Promise<void> {
+  await runDatabaseScript('db/e2eForecastBook.ts');
+}
+
 test.describe('responsive screens', () => {
   for (const width of widths) {
     test(`dashboard ${width}`, async ({ page }, info) => {
@@ -71,6 +75,33 @@ test.describe('responsive screens', () => {
       await openScreen(page, '/dashboard', width);
       await expect(page.getByRole('link', { name: 'גיוסים החודש' })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'נכסים לפי מוסד' })).toBeVisible();
+      if (width === 1440 || width === 390) {
+        const tile = page.locator('article.metric-tile', { has: page.getByRole('heading', { name: 'תחזית שנתית' }) });
+        const help = tile.getByRole('button', { name: 'איך זה מחושב' });
+        if (info.project.name === 'iphone') {
+          await help.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+          await help.dispatchEvent('click');
+        } else {
+          await help.click();
+        }
+        await expect(page.getByRole('dialog')).toContainText('התיק המנוהל');
+        await expect(page.getByRole('dialog')).toContainText('עמלת היקף');
+        const value = tile.locator('.metric-value');
+        await expect(value).toBeVisible();
+        const wrapped = await value.evaluate((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const tops = [...range.getClientRects()].map((rect) => Math.round(rect.top));
+          return new Set(tops).size > 1;
+        });
+        expect(wrapped).toBe(false);
+        if (info.project.name === 'iphone') {
+          await page.locator('.mobile-top').dispatchEvent('pointerdown');
+        } else {
+          await page.keyboard.press('Escape');
+        }
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+      }
       await audit(page, info.project.name === 'iphone');
       if (info.project.name === 'desktop' && width === 1440) {
         const fold = await page.locator('.targets-card').evaluate((el) => el.getBoundingClientRect().bottom + window.scrollY);
@@ -79,6 +110,7 @@ test.describe('responsive screens', () => {
         expect(pageHeight, 'dashboard stays within about two and a half screens').toBeLessThanOrEqual(2300);
       }
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
+        await page.screenshot({ path: `e2e/screenshots/dashboard-${info.project.name}-${width}.png`, fullPage: true, animations: 'disabled' });
         await expect(page).toHaveScreenshot('dashboard.png', {
           fullPage: true,
           mask: [...masks(page), page.locator('.page-head .summary')],
@@ -177,8 +209,29 @@ test.describe('responsive screens', () => {
     });
 
     test(`forecast ${width}`, async ({ page }, info) => {
+      await seedForecastBook();
       await openScreen(page, '/forecast', width);
       await expect(page.getByRole('heading', { name: 'תחזית שנתית לחשבונית' })).toBeVisible();
+      const table = page.locator('table.forecast-table');
+      await expect(table).toBeVisible();
+      for (const name of ['הפניקס', 'כלל', 'אלטשולר שחם']) {
+        await expect(table.getByText(name, { exact: true })).toBeVisible();
+      }
+      await expect(table.getByText('סה״כ', { exact: true })).toBeVisible();
+      await expect(page.getByText('הפקדות')).toHaveCount(0);
+      if (width >= 1024) {
+        await expect(table.getByRole('columnheader', { name: 'היקף נטו (לפני מע״מ)' })).toBeVisible();
+        await expect(table.getByRole('columnheader', { name: 'סה״כ לחשבונית (כולל מע״מ)' })).toBeVisible();
+      }
+      const wrapped = await table.locator('.ils').evaluateAll((nodes) =>
+        nodes.some((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const tops = [...range.getClientRects()].map((rect) => Math.round(rect.top));
+          return new Set(tops).size > 1;
+        }),
+      );
+      expect(wrapped).toBe(false);
       const help = page.getByRole('button', { name: 'איך זה מחושב' });
       if (info.project.name === 'iphone') {
         await help.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
@@ -186,7 +239,8 @@ test.describe('responsive screens', () => {
       } else {
         await help.click();
       }
-      await expect(page.getByRole('dialog')).toContainText('פעם בשנה');
+      await expect(page.getByRole('dialog')).toContainText('התיק המנוהל');
+      await expect(page.getByRole('dialog')).toContainText('1.18');
       if (info.project.name === 'iphone') {
         await page.locator('.mobile-top').dispatchEvent('pointerdown');
       } else {
@@ -194,6 +248,7 @@ test.describe('responsive screens', () => {
       }
       await audit(page, info.project.name === 'iphone');
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
+        await page.screenshot({ path: `e2e/screenshots/forecast-${info.project.name}-${width}.png`, fullPage: true, animations: 'disabled' });
         await expect(page).toHaveScreenshot('forecast.png', {
           fullPage: true,
           mask: masks(page),

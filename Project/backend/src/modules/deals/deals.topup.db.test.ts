@@ -8,7 +8,6 @@ import { agorotToNumeric, parseDecimal, perMillionGrossAgorot, percentGrossAgoro
 import { dashboard } from '../dashboard/dashboard.service.js';
 import { jerusalemToday, jerusalemYearMonth } from '../dashboard/dates.js';
 import { quoteTrailingNetAgorot } from '../dashboard/trailingBook.js';
-import { DomainError } from '../../domain/errors.js';
 import { absorbDeal, createDeal } from './deals.service.js';
 import { applyAdvisorRates } from '../settings/advisorRates.js';
 
@@ -100,12 +99,7 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('top-up into an 
       topUp: true,
     });
     const closed = await absorbDeal(tenantId, created.id, { depositType: 'one_time', oneTimeAmount: '50000' });
-    let second: string | null = null;
-    try {
-      await absorbDeal(tenantId, created.id, { depositType: 'one_time', oneTimeAmount: '50000' });
-    } catch (error) {
-      second = error instanceof DomainError ? error.code : 'OTHER';
-    }
+    const again = await absorbDeal(tenantId, created.id, { depositType: 'one_time', oneTimeAmount: '50000' });
 
     const holdings = await withTenantTransaction(tenantId, async (db) =>
       queryRows<{ asset_id: string; as_of: string; balance: string }>(
@@ -142,7 +136,7 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('top-up into an 
       scopeNet: closed.recognizedNetScopeText,
       onDeposit,
       onWhole,
-      secondClose: second,
+      secondClose: again.dealStatus,
       assetCount: assets[0]?.count,
       snapshots: holdings,
       linkedAsset: closed.assetId,
@@ -154,7 +148,7 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('top-up into an 
       scopeNet: onDeposit,
       onDeposit,
       onWhole,
-      secondClose: 'ALREADY_ABSORBED',
+      secondClose: 'ABSORBED',
       assetCount: 1,
       snapshots: [
         { asset_id: assetId, as_of: '2024-06-01', balance: shekelsToAgorot('200000').toString() },

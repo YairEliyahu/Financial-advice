@@ -86,7 +86,7 @@ function place(values: number[], max: number) {
 export function TrendChart({ points }: { points: Dashboard['trend'] }) {
   const [active, setActive] = useState<number | null>(null);
   const recruitmentKey = points.some((point) => point.absorbed > 0) ? 'absorbed' : 'registered';
-  const recruitmentLabel = recruitmentKey === 'absorbed' ? 'גיוס שנקלט' : 'גיוס שנרשם';
+  const recruitmentLabel = recruitmentKey === 'absorbed' ? 'גיוס שנקלט' : 'גיוס ממתין לביצוע';
   const hasSignal = points.some((point) => point.registered > 0 || point.absorbed > 0 || point.scopeNet > 0);
   const recruitmentMax = Math.max(1, ...points.map((point) => point[recruitmentKey]));
   const commissionMax = Math.max(1, ...points.map((point) => point.scopeNet));
@@ -314,8 +314,8 @@ export function Donut({
 }
 
 const FUNNEL_STEPS = [
-  { key: 'submitted', label: 'נרשמו' },
-  { key: 'absorbed', label: 'נקלטו' },
+  { key: 'submitted', label: 'ממתין לביצוע' },
+  { key: 'absorbed', label: 'נקלט' },
   { key: 'matched', label: 'אומתו' },
   { key: 'discrepancy', label: 'פערים' },
 ] as const;

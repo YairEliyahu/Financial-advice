@@ -156,8 +156,8 @@ export function scopeIncomeExplanation(amount: string, period: string): string {
   return `עמלת ההיקף שנשארה אצלך על עסקאות שנקלטו ב${period} היא ${amount}. עסקה ישנה בלי פירוט חדש נספרת לפי הסכום שנשמר עליה.`;
 }
 
-export function annualForecastExplanation(amount: string, year: string): string {
-  return `התחזית לחשבונית של ${year} היא ${amount} נטו. היא מסכמת עמלת היקף, נפרעים שנתיים והפקדות שוטפות של עסקאות מאותה שנה, בלי לחלק לחודשים.`;
+export function annualForecastExplanation(amount: string, year: string, vatLabel = '1.18'): string {
+  return `התחזית לחשבונית של ${year} היא ${amount} נטו. הנפרעים השנתי הוא קצב שנתי (×12) לפי כל התיק המנוהל הנוכחי בכל יצרן. עמלת היקף כוללת עסקאות שנקלטו בשנת ${year}. נטו הוא החלק שלך אחרי מטה, ואחרי שותף כשהכלל חל, לפני מע״מ. לחשבונית (כולל מע״מ) הוא הנטו כפול ${vatLabel}.`;
 }
 
 export function monthlyTrailingExplanation(amount: string, period: string): string {

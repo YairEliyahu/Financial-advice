@@ -42,9 +42,19 @@ export interface DealListFilter {
   pageSize?: number;
 }
 
+export interface DealIntake {
+  all: number;
+  submitted: number;
+  absorbed: number;
+  pendingAmount: number;
+  pendingNetScope: number;
+  pendingNetMonthly: number;
+}
+
 export interface DealListPage extends PageMeta {
   deals: Deal[];
   clawbackEnabled: boolean;
+  intake: DealIntake;
 }
 
 function params(entries: Record<string, string | number | boolean | undefined>): string {

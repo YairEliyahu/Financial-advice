@@ -8,7 +8,7 @@ import { installTestDatabaseEnv } from '../../db/testDatabase.js';
 import { queryRows, withTenantTransaction , withOwnerTenantTransaction } from '../../db/transaction.js';
 import { idNumberBlindIndex } from '../clients/idNumber.js';
 import { findManufacturerByName } from '../manufacturers/manufacturers.model.js';
-import { loadAnnualForecast } from '../forecast/forecast.js';
+import { invoiceFromNetAgorot, loadAnnualForecast } from '../forecast/forecast.js';
 import * as clientsService from '../clients/clients.service.js';
 import { applyLiorAnswers } from './liorAnswers.js';
 
@@ -162,19 +162,16 @@ describe.skipIf(!databaseUrl)('Lior answers on a tenant database', () => {
          VALUES ($1, $2, 'scope', 800000, 305085), ($1, $2, 'trailing', 400000, 338983)`,
         [tenantId, dealId],
       );
-      await db.query(`UPDATE deals SET deal_date = '2026-06-01', calculation_snapshot = $2::jsonb WHERE id = $1`, [
-        dealId,
-        JSON.stringify({ ...snapshot, amounts: { ...snapshot.amounts, ongoingAnnualGrossAgorot: '200000' } }),
-      ]);
+      await db.query(
+        `UPDATE deals SET deal_date = '2026-06-01', absorbed_on = '2026-06-01', calculation_snapshot = $2::jsonb WHERE id = $1`,
+        [dealId, JSON.stringify({ ...snapshot, amounts: { ...snapshot.amounts, ongoingAnnualGrossAgorot: '200000' } })],
+      );
       const forecast = await loadAnnualForecast(db, 2026);
       expect(forecast.rows).toHaveLength(1);
       expect(forecast.rows[0]?.scopeNetAgorot).toBe('305085');
-      expect(forecast.rows[0]?.trailingNetAgorot).toBe('338983');
-      expect(BigInt(forecast.rows[0]?.ongoingGrossAgorot ?? '0')).toBe(200000n);
-      expect(BigInt(forecast.totals.totalNetAgorot)).toBe(
-        305085n + 338983n + BigInt(forecast.rows[0]?.ongoingNetAgorot ?? '0'),
-      );
-      expect(BigInt(forecast.rows[0]?.ongoingNetAgorot ?? '0')).toBeGreaterThan(0n);
+      expect(forecast.rows[0]?.trailingNetAgorot).toBe('0');
+      expect(forecast.rows[0]?.scopeInvoiceAgorot).toBe(invoiceFromNetAgorot(305085n, '0.18').toString());
+      expect(forecast.totals.totalNetAgorot).toBe('305085');
     });
 
     const named = await clientsService.createClient(tenantId, { fullName: 'רותי חיפוש', idNumber: '123456782' });

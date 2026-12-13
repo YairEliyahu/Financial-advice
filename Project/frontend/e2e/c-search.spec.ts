@@ -44,7 +44,7 @@ test('client search, manufacturer chips, and the annual forecast', async ({ page
     el.scrollIntoView({ block: 'center', inline: 'nearest' });
     if (el instanceof HTMLElement) el.click();
   });
-  await expect(page.getByRole('dialog')).toContainText('בלי פירוק לחודש תשלום');
+  await expect(page.getByRole('dialog')).toContainText('התיק המנוהל');
   if (info.project.name === 'iphone') {
     await page.locator('.mobile-top').dispatchEvent('pointerdown');
   } else {

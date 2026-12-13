@@ -72,11 +72,7 @@ export interface PreviewResult {
   explanations: DealExplanations;
 }
 
-const STATUS_LABELS: Record<dealsModel.DealStatus, string> = {
-  SUBMITTED: 'נרשמה',
-  ABSORBED: 'נקלטה',
-  CHURNED: 'נטישה',
-};
+const STATUS_LABELS: Record<dealsModel.DealStatus, string> = labels.dealStatus;
 
 const RECONCILIATION_LABELS: Record<dealsModel.ReconciliationStatus, string> = {
   PENDING_INTAKE: 'ממתין לקליטה',
@@ -351,11 +347,17 @@ export async function listDeals(
       offset: window.offset,
     });
     const lines = await dealsModel.listCommissionLines(db);
+    const intake = await dealsModel.summarizeDeals(db, {
+      ...(filter.range ? { range: filter.range } : {}),
+      ...(filter.q ? { q: filter.q } : {}),
+      ...(filter.manufacturerId ? { manufacturerId: filter.manufacturerId } : {}),
+    });
     return {
       deals: page.deals.map((deal) => presentDeal(deal, lines.filter((line) => line.dealId === deal.id))),
       total: page.total,
       limit: window.limit,
       offset: window.offset,
+      intake,
     };
   });
 }
@@ -434,21 +436,23 @@ export async function createDeal(
   tenantId: string,
   input: NewDealInput,
   followUpId?: string,
+  options: { absorbImmediately?: boolean } = {},
 ) {
   return withTenantTransaction(tenantId, async (db) => {
-    const deal = await createDealOn(db, tenantId, input);
+    const created = await createDealOn(db, tenantId, input);
     if (followUpId) {
       const { linkFollowUp } = await import('../followups/followups.service.js');
-      await linkFollowUp(db, followUpId, deal.id, input.clientId);
+      await linkFollowUp(db, followUpId, created.id, input.clientId);
     }
-    return deal;
+    if (!options.absorbImmediately) return created;
+    return absorbDealOn(db, tenantId, created.id, {}, { absorbedOn: input.dealDate });
   });
 }
 
 /** Several products for one client. Any failure rolls the whole batch back. */
 export async function createDealsBatch(
   tenantId: string,
-  input: { clientId: string; followUpId?: string; deals: NewDealInput[] },
+  input: { clientId: string; followUpId?: string; absorbImmediately?: boolean; deals: NewDealInput[] },
 ) {
   if (input.deals.length < 1 || input.deals.length > 12) {
     throw new DomainError('BATCH_SIZE', 'אפשר לשמור בין מוצר אחד ל-12 מוצרים בבת אחת');
@@ -459,7 +463,12 @@ export async function createDealsBatch(
       const item = input.deals[index];
       if (!item) continue;
       try {
-        created.push(await createDealOn(db, tenantId, { ...item, clientId: input.clientId }));
+        const createdDeal = await createDealOn(db, tenantId, { ...item, clientId: input.clientId });
+        created.push(
+          input.absorbImmediately
+            ? await absorbDealOn(db, tenantId, createdDeal.id, {}, { absorbedOn: item.dealDate })
+            : createdDeal,
+        );
       } catch (error) {
         throw new BatchItemError(index + 1, error);
       }
@@ -533,6 +542,10 @@ export async function absorbDealOn(
     const existing = await dealsModel.findDealForUpdate(db, dealId);
     if (!existing) {
       throw new DomainError('DEAL_NOT_FOUND');
+    }
+    // A second click returns the absorbed deal. Holdings and commission lines stay as they are.
+    if (existing.dealStatus === 'ABSORBED') {
+      return shown(db, existing);
     }
     if (existing.dealStatus !== 'SUBMITTED') {
       throw new DomainError('ALREADY_ABSORBED');
@@ -622,8 +635,9 @@ export async function absorbDeal(
     oneTimeAmount?: string | number;
     monthlyDeposit?: string | number;
   },
+  options: { absorbedOn?: string } = {},
 ) {
-  return withTenantTransaction(tenantId, (db) => absorbDealOn(db, tenantId, dealId, input));
+  return withTenantTransaction(tenantId, (db) => absorbDealOn(db, tenantId, dealId, input, options));
 }
 
 export interface DealPatch {

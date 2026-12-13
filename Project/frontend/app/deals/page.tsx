@@ -9,7 +9,7 @@ import { RouteLoading } from '../../components/RouteLoading';
 import { useClientOptions, useDealKinds, useDealsList, useHoldings, useInstitutions, useInvestmentTracks, useProducts } from '../../hooks/useAppData';
 import { useAppMutation } from '../../hooks/useAppMutation';
 import { PAGE_SIZE } from '../../lib/endpoints';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { legacyExplanation } from '../../../shared/explanations';
 import { labels, productName } from '../../../shared/labels';
 import { DepositKindFields, type DepositChoice } from '../../components/DepositKindFields';
@@ -59,13 +59,14 @@ export default function DealsPage() {
 }
 
 function DealsBody({ today }: { today: string }) {
+  const router = useRouter();
   const search = useSearchParams();
   const focus = search.get('deal');
   const month = search.get('month');
   const year = search.get('year');
   const statusParam = search.get('dealStatus');
   const dealStatus = statusParam === 'SUBMITTED' || statusParam === 'ABSORBED' || statusParam === 'CHURNED' ? statusParam : undefined;
-  const filterLabel = month && /^\d{4}-\d{2}$/.test(month) ? `מסונן לחודש ${month}` : year && /^\d{4}$/.test(year) ? `מסונן לשנת ${year}` : dealStatus ? 'מסונן לפי סטטוס' : null;
+  const filterLabel = month && /^\d{4}-\d{2}$/.test(month) ? `מסונן לחודש ${month}` : year && /^\d{4}$/.test(year) ? `מסונן לשנת ${year}` : null;
   const [dealPage, setDealPage] = useState(1);
   const dealsQuery = useDealsList({
     ...(month && /^\d{4}-\d{2}$/.test(month) ? { month } : {}),
@@ -92,6 +93,7 @@ function DealsBody({ today }: { today: string }) {
   const presetAmount = search.get('amount') ?? '';
   const followUpId = search.get('followUp') ?? '';
   const [clientId, setClientId] = useState(presetClient);
+  const [intake, setIntake] = useState<'pending' | 'absorbed'>('pending');
   const holdings = useHoldings(clientId);
   const existingAssets = (holdings.data?.assets ?? []).filter((asset) => asset.status === 'active' && asset.outsideSystem !== true);
   const [dealDate, setDealDate] = useState(today);
@@ -143,10 +145,19 @@ function DealsBody({ today }: { today: string }) {
   const scopeTotal = blocks.reduce((sum, block) => sum + (previews[block.key]?.netScope ?? 0), 0);
   const trailingTotal = blocks.reduce((sum, block) => sum + (previews[block.key]?.netMonthlyOngoing ?? 0), 0);
 
+  function selectStatus(next: 'SUBMITTED' | 'ABSORBED' | null) {
+    const params = new URLSearchParams(search.toString());
+    if (next) params.set('dealStatus', next);
+    else params.delete('dealStatus');
+    const query = params.toString();
+    router.replace(query ? `/deals?${query}` : '/deals');
+  }
+
   async function createDeal(event: FormEvent) {
     event.preventDefault();
     setError(null);
     const items = blocks.map((block) => dealPayload(block, dealDate));
+    const absorbImmediately = intake === 'absorbed';
     try {
       if (items.length === 1) {
         await create.mutateAsync({
@@ -155,6 +166,7 @@ function DealsBody({ today }: { today: string }) {
           payload: {
             clientId,
             ...items[0],
+            absorbImmediately,
             ...(followUpId ? { followUpId } : {}),
           },
         });
@@ -164,11 +176,13 @@ function DealsBody({ today }: { today: string }) {
           batch: true,
           payload: {
             clientId,
+            absorbImmediately,
             ...(followUpId ? { followUpId } : {}),
             deals: items,
           },
         });
       }
+      setIntake('pending');
       const kindId = kinds.find((kind) => kind.nameHe === 'כסף חדש')?.id || kinds[0]?.id || '';
       setBlocks([blankProduct({ dealKindId: kindId })]);
       setPreviews({});
@@ -192,7 +206,7 @@ function DealsBody({ today }: { today: string }) {
       <div className="split-page">
         <form className="card rise" onSubmit={createDeal}>
           <h2>עסקה חדשה</h2>
-          <div className="form-grid">
+          <div className="deal-head">
             <div>
               <label htmlFor="dealDate">תאריך</label>
               <input id="dealDate" type="date" value={dealDate} onChange={(event) => setDealDate(event.target.value)} required />
@@ -207,6 +221,27 @@ function DealsBody({ today }: { today: string }) {
                   </option>
                 ))}
               </select>
+            </div>
+            <div className="intake-toggle">
+              <span id="intake-label">{labels.intake.choice}</span>
+              <div className="segmented" role="group" aria-labelledby="intake-label" data-testid="intake-toggle">
+                <button
+                  type="button"
+                  className={intake === 'pending' ? 'active' : undefined}
+                  aria-pressed={intake === 'pending'}
+                  onClick={() => setIntake('pending')}
+                >
+                  {labels.dealStatus.SUBMITTED}
+                </button>
+                <button
+                  type="button"
+                  className={intake === 'absorbed' ? 'active' : undefined}
+                  aria-pressed={intake === 'absorbed'}
+                  onClick={() => setIntake('absorbed')}
+                >
+                  {labels.intake.already}
+                </button>
+              </div>
             </div>
           </div>
           <div className={many ? 'deal-products is-many' : 'deal-products'}>
@@ -255,10 +290,43 @@ function DealsBody({ today }: { today: string }) {
           ) : null}
           {error ? <p className="error">{error}</p> : null}
           <button className="btn btn-primary" type="submit" disabled={!ready}>
-            {many ? labels.saveDeals : 'שמירת עסקה'}
+            {intake === 'absorbed' ? (many ? labels.intake.saveBatchAbsorbed : labels.intake.saveAbsorbed) : many ? labels.saveDeals : 'שמירת עסקה'}
           </button>
         </form>
         <div className="card-stack">
+          <div className="deal-status-tabs">
+            <div className="segmented" role="tablist" aria-label={labels.intake.filter}>
+              <button type="button" role="tab" aria-selected={dealStatus == null} className={dealStatus == null ? 'active' : undefined} onClick={() => selectStatus(null)}>
+                {labels.intake.all} ({dealsQuery.data?.intake.all ?? 0})
+              </button>
+              <button type="button" role="tab" aria-selected={dealStatus === 'SUBMITTED'} className={dealStatus === 'SUBMITTED' ? 'active' : undefined} onClick={() => selectStatus('SUBMITTED')}>
+                {labels.dealStatus.SUBMITTED} ({dealsQuery.data?.intake.submitted ?? 0})
+              </button>
+              <button type="button" role="tab" aria-selected={dealStatus === 'ABSORBED'} className={dealStatus === 'ABSORBED' ? 'active' : undefined} onClick={() => selectStatus('ABSORBED')}>
+                {labels.dealStatus.ABSORBED} ({dealsQuery.data?.intake.absorbed ?? 0})
+              </button>
+            </div>
+          </div>
+          {dealsQuery.data ? (
+            <section
+              className="pending-strip"
+              data-testid="pending-summary"
+              data-count={dealsQuery.data.intake.submitted}
+              data-scope={dealsQuery.data.intake.pendingNetScope}
+              data-trailing={dealsQuery.data.intake.pendingNetMonthly}
+            >
+              <p className="summary-head">
+                <strong>{labels.dealStatus.SUBMITTED}</strong>
+                <HelpTip text={labels.intake.help} />
+              </p>
+              <div className="pending-stats">
+                <p><span>{labels.intake.count}</span><strong>{dealsQuery.data.intake.submitted}</strong></p>
+                <p><span>{labels.intake.pendingAmount}</span><strong>{formatIls(dealsQuery.data.intake.pendingAmount)}</strong></p>
+                <p><span>{labels.intake.expectedScope}</span><strong>{formatIls(dealsQuery.data.intake.pendingNetScope)}</strong></p>
+                <p><span>{labels.intake.expectedTrailing}</span><strong>{formatIls(dealsQuery.data.intake.pendingNetMonthly)}</strong></p>
+              </div>
+            </section>
+          ) : null}
           {filterLabel ? <p className="meta">{filterLabel}</p> : null}
           {dealsQuery.isPending ? (
             <>
@@ -383,17 +451,11 @@ function DealCard({
   onChange: () => Promise<void>;
   onEdit: () => void;
 }) {
-  const [depositKind, setDepositKind] = useState<DepositChoice>(kindFromDeal(deal));
-  const [actualAmount, setActualAmount] = useState(deal.expectedAmount ? String(deal.expectedAmount) : '');
-  const [oneTimeAmount, setOneTimeAmount] = useState(deal.oneTimeAmount != null ? String(deal.oneTimeAmount) : '');
-  const [monthlyDeposit, setMonthlyDeposit] = useState(deal.monthlyDeposit != null ? String(deal.monthlyDeposit) : '');
-  const [calculationBaseAmount, setCalculationBaseAmount] = useState(deal.calculationBaseAmount != null ? String(deal.calculationBaseAmount) : '');
-  const [manualAmount, setManualAmount] = useState(deal.manualAmount != null ? String(deal.manualAmount) : '');
+  const [absorbedOn, setAbsorbedOn] = useState(today);
   const [note, setNote] = useState(deal.note ?? '');
   const [received, setReceived] = useState('');
   const [leftOn, setLeftOn] = useState(today);
   const [notice, setNotice] = useState<string | null>(null);
-  const [preview, setPreview] = useState<Preview | null>(null);
   const saveDeal = useAppMutation(
     'saveDeal',
     (input: { path: string; init: RequestInit }) => api<unknown>(input.path, input.init),
@@ -402,39 +464,15 @@ function DealCard({
   const [error, setError] = useState<string | null>(null);
   const clawback = deal.lines.find((line) => line.kind === 'clawback');
 
-  useEffect(() => {
-    const quotedAmount = deal.depositType || depositKind !== 'one_time' ? oneTimeAmount || monthlyDeposit : actualAmount;
-    if (deal.dealStatus !== 'SUBMITTED' || quotedAmount === '' || !deal.productId) return;
-    const handle = window.setTimeout(() => {
-      const body: Record<string, unknown> = {
-        manufacturerId: deal.manufacturerId,
-        productId: deal.productId,
-        variantId: deal.variantId,
-        ...(deal.dealKindId ? { dealKindId: deal.dealKindId } : {}),
-        dealDate: deal.dealDate,
-        ...(deal.depositType || depositKind !== 'one_time' ? depositBody(depositKind, oneTimeAmount, monthlyDeposit) : { expectedAmount: actualAmount }),
-      };
-      if (calculationBaseAmount !== '') body.calculationBaseAmount = calculationBaseAmount;
-      if (manualAmount !== '') body.manualAmount = manualAmount;
-      api<Preview>('/api/commission/preview', { method: 'POST', body: JSON.stringify(body) })
-        .then(setPreview)
-        .catch(() => setPreview(null));
-    }, 250);
-    return () => window.clearTimeout(handle);
-  }, [actualAmount, calculationBaseAmount, deal, depositKind, manualAmount, monthlyDeposit, oneTimeAmount]);
-
   async function absorb() {
+    if (saveDeal.isPending) return;
     setError(null);
     try {
       await saveDeal.mutateAsync({
         path: `/api/deals/${deal.id}/absorb`,
         init: {
           method: 'POST',
-          body: JSON.stringify({
-            ...(deal.depositType || depositKind !== 'one_time' ? depositBody(depositKind, oneTimeAmount, monthlyDeposit) : { actualAmount }),
-            ...(calculationBaseAmount !== '' ? { calculationBaseAmount } : {}),
-            ...(manualAmount !== '' ? { manualAmount } : {}),
-          }),
+          body: JSON.stringify(absorbedOn ? { absorbedOn } : {}),
         },
       });
       await onChange();
@@ -511,7 +549,7 @@ function DealCard({
         )}
       </p>
       <div className="chips">
-        <span className="chip">{deal.dealStatusLabel}</span>
+        <span className={deal.dealStatus === 'SUBMITTED' ? 'chip review' : deal.dealStatus === 'ABSORBED' ? 'chip ok' : 'chip'}>{deal.dealStatusLabel}</span>
         <span className={chipClass}>{deal.reconciliationStatusLabel}</span>
         {deal.raiseLabel ? <span className="chip">{deal.raiseLabel}</span> : null}
       </div>
@@ -552,32 +590,25 @@ function DealCard({
       ) : null}
       {deal.dealStatus === 'SUBMITTED' ? (
         <>
-          <DepositKindFields
-            kind={depositKind}
-            onKind={setDepositKind}
-            oneTime={deal.depositType ? oneTimeAmount : actualAmount}
-            monthly={monthlyDeposit}
-            onOneTime={deal.depositType ? setOneTimeAmount : setActualAmount}
-            onMonthly={setMonthlyDeposit}
-            oneTimeId={deal.depositType ? `one-time-${deal.id}` : `actual-${deal.id}`}
-            monthlyId={`monthly-${deal.id}`}
-          />
-          {deal.showSeparateBase || preview?.showSeparateBase ? (
-            <>
-              <label htmlFor={`base-${deal.id}`}>{preview?.calculationBaseLabel ?? deal.calculationBaseLabel ?? labels.separateBase}</label>
-              <input id={`base-${deal.id}`} inputMode="decimal" value={calculationBaseAmount} onChange={(event) => setCalculationBaseAmount(event.target.value)} />
-            </>
-          ) : null}
-          {deal.requiresManualAmount || preview?.showManualAmount ? (
-            <>
-              <label htmlFor={`manual-${deal.id}`}>{labels.manualRequired}</label>
-              <input id={`manual-${deal.id}`} inputMode="decimal" value={manualAmount} onChange={(event) => setManualAmount(event.target.value)} />
-            </>
-          ) : null}
-          {preview ? <PreviewCard preview={preview} /> : null}
-          <button className="btn btn-primary" type="button" onClick={() => void absorb()} disabled={preview ? !preview.ready : false}>
-            אשר וקלוט בתיק · {formatIls(Number((deal.depositType || depositKind !== 'one_time' ? oneTimeAmount || monthlyDeposit : actualAmount) || 0))}
-          </button>
+          <div className="pending-figures">
+            <p>
+              <span>{labels.intake.rowScope}</span>
+              <strong>{formatIls(deal.expectedNetScope)}</strong>
+            </p>
+            <p>
+              <span>{labels.intake.rowTrailing}</span>
+              <strong>{formatIls(deal.expectedNetMonthlyOngoing)}</strong>
+            </p>
+          </div>
+          <div className="pending-actions">
+            <div>
+              <label htmlFor={`absorbed-on-${deal.id}`}>{labels.intake.absorbedOn}</label>
+              <input id={`absorbed-on-${deal.id}`} type="date" value={absorbedOn} onChange={(event) => setAbsorbedOn(event.target.value)} />
+            </div>
+            <button className="btn btn-primary" type="button" onClick={() => void absorb()} disabled={saveDeal.isPending}>
+              {labels.dealStatus.ABSORBED}
+            </button>
+          </div>
         </>
       ) : null}
       {deal.reconciliationStatus === 'PENDING_REVIEW' || deal.reconciliationStatus === 'DISCREPANCY' ? (
@@ -742,7 +773,7 @@ function EditDeal({
   }
 
   return (
-    <Drawer title={submitted ? 'עריכת עסקה שנרשמה' : 'עדכון עסקה שנקלטה'} onClose={onClose}>
+    <Drawer title={submitted ? labels.intake.editPending : labels.intake.editAbsorbed} onClose={onClose}>
       <form onSubmit={save}>
         {submitted ? (
           <>
