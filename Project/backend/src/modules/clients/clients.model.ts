@@ -724,6 +724,30 @@ export async function listImportNames(
   }));
 }
 
+export async function insertContactActivity(db: Db, clientId: string, labelHe: string, happenedOn: string): Promise<boolean> {
+  const inserted = await queryRows<{ id: string }>(
+    db,
+    `INSERT INTO client_activity (tenant_id, client_id, kind, label_he, happened_at)
+     SELECT tenant_id, id, 'contact', $2,
+            (($3::date + time '12:00:00') AT TIME ZONE 'Asia/Jerusalem')
+     FROM clients
+     WHERE id = $1 AND merged_into_client_id IS NULL
+     RETURNING id`,
+    [clientId, labelHe, happenedOn],
+  );
+  if (!inserted[0]) return false;
+  await db.query(
+    `UPDATE clients
+     SET last_contact_on = CASE
+       WHEN last_contact_on IS NULL OR last_contact_on < $2::date THEN $2::date
+       ELSE last_contact_on
+     END
+     WHERE id = $1`,
+    [clientId, happenedOn],
+  );
+  return true;
+}
+
 export async function insertImportedActivity(db: Db, clientId: string): Promise<void> {
   await db.query(
     `INSERT INTO client_activity (tenant_id, client_id, kind, label_he)

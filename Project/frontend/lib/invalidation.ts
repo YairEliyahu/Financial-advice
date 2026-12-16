@@ -22,6 +22,7 @@ export const mutationNames = [
   'saveAgreement',
   'saveCompany',
   'saveFollowUp',
+  'recordContact',
 ] as const;
 
 export type MutationName = (typeof mutationNames)[number];
@@ -104,7 +105,9 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
       ];
     case 'saveExpected':
     case 'cancelExpected':
-      return [queryRoots.expectedDeals, queryRoots.dashboard, queryRoots.targets];
+      return [queryRoots.expectedDeals, queryRoots.dashboard, queryRoots.dashboardTrailing, queryRoots.deals, queryRoots.targets];
+    case 'recordContact':
+      return [...clientChange(scope), ['clientActivity', scope.clientId ?? ''], scoped(queryRoots.clientTasks, scope.clientId)];
     case 'executeExpected':
       return [
         queryRoots.expectedDeals,

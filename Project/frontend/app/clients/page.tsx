@@ -653,6 +653,58 @@ function NewClient({
   );
 }
 
+function RecordContact({ clientId }: { clientId: string }) {
+  const [open, setOpen] = useState(false);
+  const [happenedOn, setHappenedOn] = useState(jerusalemToday());
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const record = useAppMutation(
+    'recordContact',
+    (body: { happenedOn: string; note: string | null }) =>
+      api(`/api/clients/${clientId}/contact`, { method: 'POST', body: JSON.stringify(body) }),
+    { clientId },
+  );
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    try {
+      await record.mutateAsync({ happenedOn, note: note.trim() || null });
+      setNote('');
+      setHappenedOn(jerusalemToday());
+      setOpen(false);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'שמירת הקשר נכשלה');
+    }
+  }
+
+  if (!open) {
+    return (
+      <button className="btn btn-secondary" type="button" onClick={() => setOpen(true)}>
+        {text.recordContact}
+      </button>
+    );
+  }
+
+  return (
+    <form className="task-form" onSubmit={(event) => void submit(event)}>
+      <label htmlFor="contact-date">{text.recordContactDate}</label>
+      <DateField id="contact-date" value={happenedOn} max={jerusalemToday()} required ariaLabel={text.recordContactDate} onChange={setHappenedOn} />
+      <label htmlFor="contact-note">{text.recordContactNote}</label>
+      <input id="contact-note" value={note} maxLength={120} onChange={(event) => setNote(event.target.value)} />
+      {error ? <p className="error">{error}</p> : null}
+      <div className="actions">
+        <button className="btn btn-ghost" type="button" onClick={() => setOpen(false)}>
+          {text.cancel}
+        </button>
+        <PendingButton className="btn btn-primary" type="submit" pending={record.isPending} pendingLabel={text.saving}>
+          {text.recordContactSave}
+        </PendingButton>
+      </div>
+    </form>
+  );
+}
+
 function EditClient({
   client,
   sources,
@@ -676,8 +728,6 @@ function EditClient({
   const [sourceId, setSourceId] = useState(client.sourceId ?? '');
   const [statusId, setStatusId] = useState(client.statusId ?? '');
   const [notes, setNotes] = useState(client.notes ?? '');
-  const [lastContactOn, setLastContactOn] = useState(client.lastContactOn ?? '');
-  const [nextContactOn, setNextContactOn] = useState(client.nextContactOn ?? '');
   const [nextActionText, setNextActionText] = useState(client.nextActionText ?? '');
   const [nextActionDate, setNextActionDate] = useState(client.nextActionDate ?? '');
   const [isBasePortfolio, setIsBasePortfolio] = useState(client.isBasePortfolio);
@@ -712,8 +762,6 @@ function EditClient({
           sourceId: sourceId || null,
           statusId: statusId || null,
           notes: notes || null,
-          lastContactOn: lastContactOn || null,
-          nextContactOn: nextContactOn || null,
           nextActionText: nextActionText.trim() || null,
           nextActionDate: nextActionDate || null,
           isBasePortfolio,
@@ -741,13 +789,14 @@ function EditClient({
     <Drawer title="כרטיס לקוח" wide onClose={onClose}>
       <ClientAssets clientId={client.id} />
       <ClientTimeline clientId={client.id} />
-      <ClientTasks
-        clientId={client.id}
-        onContacts={(lastContactOn, nextContactOn) => {
-          setLastContactOn(lastContactOn ?? '');
-          setNextContactOn(nextContactOn ?? '');
-        }}
-      />
+      <ClientTasks clientId={client.id} />
+      <section className="contact-log" aria-label={text.lastContact}>
+        <p data-testid="timeline-last-contact">
+          {text.lastContact} בציר: {formatDate(client.latestActivityOn)}
+          <HelpTip text={text.lastContactHelp} label="הסבר על קשר אחרון" />
+        </p>
+        <RecordContact clientId={client.id} />
+      </section>
       <form onSubmit={save}>
         <label htmlFor="edit-name">שם</label>
         <input id="edit-name" value={fullName} onChange={(event) => setFullName(event.target.value)} required />
@@ -787,18 +836,10 @@ function EditClient({
             </option>
           ))}
         </select>
-        <label htmlFor="edit-last">{text.lastContact}</label>
-        <DateField id="edit-last" value={lastContactOn} onChange={setLastContactOn} />
-        <p className="meta">
-          {text.lastContact} בציר: {formatDate(client.latestActivityOn)}
-          <HelpTip text={text.lastContactHelp} label="הסבר על קשר אחרון" />
-        </p>
-        <label htmlFor="edit-next">{text.nextContact}</label>
-        <DateField id="edit-next" value={nextContactOn} onChange={setNextContactOn} />
-        <label htmlFor="edit-next-action">{text.nextAction}</label>
-        <input id="edit-next-action" value={nextActionText} maxLength={120} onChange={(event) => setNextActionText(event.target.value)} />
-        <label htmlFor="edit-next-action-date">{text.nextActionDate}</label>
-        <DateField id="edit-next-action-date" value={nextActionDate} onChange={setNextActionDate} />
+        <label htmlFor="edit-next-action">{text.nextContact}</label>
+        <input id="edit-next-action" aria-label={text.nextContact} value={nextActionText} maxLength={120} onChange={(event) => setNextActionText(event.target.value)} />
+        <label htmlFor="edit-next-action-date">{text.nextContactDate}</label>
+        <DateField id="edit-next-action-date" ariaLabel={text.nextContactDate} value={nextActionDate} onChange={setNextActionDate} />
         <label htmlFor="edit-notes">{text.notes}</label>
         <textarea id="edit-notes" value={notes} onChange={(event) => setNotes(event.target.value)} />
         <label className="check">

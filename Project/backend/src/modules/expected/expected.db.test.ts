@@ -197,6 +197,59 @@ describe.skipIf(!databaseUrl)('expected deals and monthly targets', () => {
     await cancelExpectedDeal(tenantId, created.id).catch(() => undefined);
   }, 60_000);
 
+  it('cancels an open expected deal once and keeps another tenant from updating it', async () => {
+    const quoteDate = jerusalemToday();
+    const catalog = await withTenantTransaction(tenantId, async (db) => {
+      const makers = await queryRows<{ id: string; name_he: string }>(
+        db,
+        `SELECT id, name_he FROM manufacturers WHERE tenant_id = $1`,
+        [tenantId],
+      );
+      const products = await queryRows<{ id: string; name_he: string }>(
+        db,
+        `SELECT id, name_he FROM products WHERE tenant_id = $1`,
+        [tenantId],
+      );
+      return {
+        hachshara: makers.find((item) => item.name_he === 'הכשרה')?.id ?? '',
+        savings: products.find((item) => item.name_he === 'חיסכון')?.id ?? '',
+      };
+    });
+    const open = await createExpectedDeal(tenantId, {
+      clientId,
+      companyId: catalog.hachshara,
+      productId: catalog.savings,
+      depositKind: 'one_time',
+      amountShekels: '1000000',
+      expectedDate: quoteDate,
+    });
+    await ensureRlsTester();
+    const blocked = await withTenantTransaction(otherTenant, async (db) => {
+      await db.query(`SET LOCAL ROLE shadow_rls_tester`);
+      const result = await db.query(`UPDATE expected_deals SET status = 'cancelled' WHERE id = $1`, [open.id]);
+      return result.rowCount ?? 0;
+    });
+    expect(blocked).toBe(0);
+    const cancelled = await cancelExpectedDeal(tenantId, open.id);
+    const again = await cancelExpectedDeal(tenantId, open.id);
+    expect(cancelled.status).toBe('cancelled');
+    expect(again.status).toBe('cancelled');
+    const before = await withTenantTransaction(tenantId, (db) =>
+      queryRows<{ updated_at: string }>(db, `SELECT updated_at::text FROM expected_deals WHERE id = $1`, [open.id]),
+    );
+    await cancelExpectedDeal(tenantId, open.id);
+    const after = await withTenantTransaction(tenantId, (db) =>
+      queryRows<{ updated_at: string }>(db, `SELECT updated_at::text FROM expected_deals WHERE id = $1`, [open.id]),
+    );
+    expect(after[0]?.updated_at).toBe(before[0]?.updated_at);
+    const pending = await listExpectedDeals(tenantId, { status: 'expected' });
+    expect(pending.deals.some((deal) => deal.id === open.id)).toBe(false);
+    const still = await withTenantTransaction(tenantId, (db) =>
+      queryRows<{ status: string }>(db, `SELECT status FROM expected_deals WHERE id = $1`, [open.id]),
+    );
+    expect(still[0]?.status).toBe('cancelled');
+  });
+
   it('hides expected deals and monthly targets from another tenant', async () => {
     const pool = getPool();
     await ensureRlsTester(pool);

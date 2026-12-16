@@ -220,6 +220,28 @@ export async function clientActivity(tenantId: string, clientId: string) {
   return withTenantTransaction(tenantId, (db) => clientsModel.listClientActivity(db, clientId));
 }
 
+export async function recordContact(
+  tenantId: string,
+  clientId: string,
+  input: { happenedOn: string; note?: string | null },
+): Promise<ClientDetail> {
+  const today = jerusalemToday();
+  if (input.happenedOn > today) throw new DomainError('DATE_IN_FUTURE');
+  const note = input.note?.trim() ?? '';
+  if (note.length > 120) throw new DomainError('CONTACT_NOTE', 'ההערה ארוכה מדי');
+  const label = note.length > 0 ? `נרשם קשר: ${note}` : 'נרשם קשר';
+  const client = await withTenantTransaction(tenantId, async (db) => {
+    const existing = await clientsModel.findClient(db, clientId);
+    if (!existing || existing.mergedIntoClientId) throw new DomainError('CLIENT_NOT_FOUND');
+    if (existing.archivedAt) throw new DomainError('CLIENT_ARCHIVED');
+    const saved = await clientsModel.insertContactActivity(db, clientId, label, input.happenedOn);
+    if (!saved) throw new DomainError('CLIENT_NOT_FOUND');
+    return clientsModel.findClient(db, clientId);
+  });
+  if (!client) throw new DomainError('CLIENT_NOT_FOUND');
+  return presentDetail(client);
+}
+
 export async function listClients(tenantId: string, filter: ClientListQuery = {}): Promise<ClientListResult> {
   const window = pageWindow(filter);
   const quarter = quarterContaining(jerusalemToday());

@@ -97,6 +97,27 @@ describe('invalidation map', () => {
     ]);
   });
 
+  it('refreshes the pipeline, the dashboard, and the deals book when an expected deal is cancelled', () => {
+    expect(invalidationKeys('cancelExpected')).toEqual([
+      ['expectedDeals'],
+      ['dashboard'],
+      ['dashboard', 'trailing'],
+      ['deals'],
+      ['targets'],
+    ]);
+  });
+
+  it('refreshes the client list and the timeline after a contact is logged', () => {
+    expect(invalidationKeys('recordContact', { clientId: 'c1' })).toEqual([
+      ['clients'],
+      ['client', 'c1'],
+      ['dashboard'],
+      ['birthdays'],
+      ['clientActivity', 'c1'],
+      ['clientTasks', 'c1'],
+    ]);
+  });
+
   it('refreshes only feedback after a note is submitted or its status changes', () => {
     expect(invalidationKeys('saveFeedback')).toEqual([['feedback']]);
     expect(invalidationKeys('setFeedbackStatus')).toEqual([['feedback']]);

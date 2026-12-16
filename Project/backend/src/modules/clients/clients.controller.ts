@@ -501,6 +501,36 @@ clientsRouter.get(
   }),
 );
 
+const contactSchema = z
+  .object({
+    happenedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    note: z.string().trim().max(120).nullable().optional(),
+  })
+  .refine((value) => {
+    const [year, month, day] = value.happenedOn.split('-').map(Number);
+    const probe = new Date(Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1));
+    return probe.getUTCFullYear() === year && probe.getUTCMonth() === (month ?? 0) - 1 && probe.getUTCDate() === day;
+  });
+
+clientsRouter.post(
+  '/:id/contact',
+  asyncHandler(async (req, res) => {
+    const tenantId = requireUser(req, res);
+    if (!tenantId) return;
+    const id = z.string().uuid().safeParse(req.params.id);
+    const parsed = contactSchema.safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: 'תאריך הקשר לא תקין' });
+      return;
+    }
+    const client = await clientsService.recordContact(tenantId, id.data, {
+      happenedOn: parsed.data.happenedOn,
+      note: parsed.data.note ?? null,
+    });
+    res.status(201).json({ client });
+  }),
+);
+
 clientsRouter.get(
   '/:id/activity',
   asyncHandler(async (req, res) => {

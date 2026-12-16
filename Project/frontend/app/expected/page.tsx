@@ -112,6 +112,7 @@ function ExpectedBody() {
   );
   const [adding, setAdding] = useState(false);
   const [executeId, setExecuteId] = useState<string | null>(null);
+  const [cancelId, setCancelId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -224,7 +225,7 @@ function ExpectedBody() {
                   {deal.warning ? <span className="error">{deal.warning}</span> : null}
                 </td>
                 <td data-label="סטטוס">{deal.statusLabel}</td>
-                <td data-label="פעולות">
+                <td className="row-actions" data-label="פעולות">
                   {deal.readOnly ? (
                     <span className="muted">{deal.status === 'executed' ? text.readOnly : deal.statusLabel}</span>
                   ) : (
@@ -232,9 +233,9 @@ function ExpectedBody() {
                       <button className="btn btn-primary" type="button" onClick={() => setExecuteId(deal.id)}>
                         {text.execute}
                       </button>
-                      <PendingButton className="btn btn-ghost" type="button" pending={cancelDeal.isPending || moveDeal.isPending} onClick={() => void act(() => cancelDeal.mutateAsync(deal.id))}>
+                      <button className="btn btn-ghost" type="button" onClick={() => setCancelId(deal.id)}>
                         {text.cancelDeal}
-                      </PendingButton>
+                      </button>
                       <PendingButton
                         className="btn btn-ghost"
                         type="button"
@@ -278,6 +279,30 @@ function ExpectedBody() {
             setExecuteId(null);
           }}
         />
+      ) : null}
+      {cancelId ? (
+        <Drawer title={text.cancelTitle} onClose={() => { if (!cancelDeal.isPending) setCancelId(null); }}>
+          <p>{text.cancelConfirm}</p>
+          <div className="actions">
+            <button className="btn btn-ghost" type="button" disabled={cancelDeal.isPending} onClick={() => setCancelId(null)}>
+              {text.keepDeal}
+            </button>
+            <PendingButton
+              className="btn btn-danger"
+              type="button"
+              pending={cancelDeal.isPending}
+              pendingLabel="מבטל..."
+              onClick={() =>
+                void act(async () => {
+                  await cancelDeal.mutateAsync(cancelId);
+                  setCancelId(null);
+                })
+              }
+            >
+              {text.confirmCancel}
+            </PendingButton>
+          </div>
+        </Drawer>
       ) : null}
     </>
   );

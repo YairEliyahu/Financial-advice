@@ -35,13 +35,7 @@ interface TaskList {
   nextContactOn: string | null;
 }
 
-export function ClientTasks({
-  clientId,
-  onContacts,
-}: {
-  clientId: string;
-  onContacts?: (lastContactOn: string | null, nextContactOn: string | null) => void;
-}) {
+export function ClientTasks({ clientId }: { clientId: string }) {
   const taskQuery = useClientTasks(clientId);
   const kindQuery = useTaskKinds();
   const holdings = useHoldings(clientId);
@@ -65,10 +59,6 @@ export function ClientTasks({
   const [assetId, setAssetId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
-
-  useEffect(() => {
-    if (taskQuery.data) onContacts?.(taskQuery.data.lastContactOn, taskQuery.data.nextContactOn);
-  }, [taskQuery.data, onContacts]);
 
   useEffect(() => {
     if (kindId || kinds.length === 0) return;
@@ -125,7 +115,7 @@ export function ClientTasks({
           {text.lastContact}: {formatDate(contacts.lastContactOn)}
         </p>
         <p>
-          {text.nextContact}: {formatDate(contacts.nextContactOn)}
+          {text.nextOpenTask}: {formatDate(contacts.nextContactOn)}
         </p>
       </div>
       {tasks.length === 0 ? <p className="empty-card">{text.emptyOpen}</p> : null}

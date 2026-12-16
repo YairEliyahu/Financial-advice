@@ -668,6 +668,7 @@ a.kpi-value {
   min-height: 44px;
 }
 .data-table tbody tr { cursor: pointer; }
+.data-table tbody td.row-actions { position: relative; z-index: 1; }
 .clients-table tbody tr { cursor: default; }
 .clients-column-help { display: flex; align-items: center; gap: 0.2rem; margin: 0 0 0.45rem; }
 .th-with-help { display: inline-flex; align-items: center; gap: 0.1rem; }
@@ -1535,7 +1536,7 @@ textarea { max-width: min(100%, 40rem); }
   .data-table thead th {
     position: sticky;
     top: 0;
-    z-index: 1;
+    z-index: 3;
     background: var(--card);
   }
   .command-trigger { width: auto; }

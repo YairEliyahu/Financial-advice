@@ -23,6 +23,7 @@ if (testDatabaseUrl) {
   const splitGemelSql = await readFile(path.join(migrationsDir, '026_split_gemel_study.sql'), 'utf8');
   const outsideSystemSql = await readFile(path.join(migrationsDir, '027_outside_system_institution.sql'), 'utf8');
   const nextActionSql = await readFile(path.join(migrationsDir, '029_client_next_action.sql'), 'utf8');
+  const contactSql = await readFile(path.join(migrationsDir, '030_client_contact_activity.sql'), 'utf8');
   const pool = new pg.Pool({ connectionString: testDatabaseUrl, connectionTimeoutMillis: 2000 });
   try {
     const client = await pool.connect();
@@ -122,6 +123,14 @@ if (testDatabaseUrl) {
          ) AS ok`,
       );
       if (!nextAction.rows[0]?.ok) await client.query(nextActionSql);
+      const contactKind = await client.query<{ ok: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM pg_constraint
+           WHERE conname = 'client_activity_kind_check'
+             AND pg_get_constraintdef(oid) LIKE '%contact%'
+         ) AS ok`,
+      );
+      if (!contactKind.rows[0]?.ok) await client.query(contactSql);
       await client.query('SELECT pg_advisory_unlock(842010)');
     } catch (error) {
       await client.query('SELECT pg_advisory_unlock(842010)').catch(() => undefined);

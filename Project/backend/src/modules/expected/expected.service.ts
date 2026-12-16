@@ -454,7 +454,10 @@ async function insertHolding(db: Db, tenantId: string, row: DbRow, amountAgorot:
     `SELECT p.id, p.name_he, p.active
      FROM product_legacy_codes c
      JOIN products p ON p.id = c.product_id
-     WHERE c.legacy_code = $1`,
+     WHERE c.legacy_code = $1
+       AND c.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+       AND p.tenant_id = c.tenant_id
+     ORDER BY p.id`,
     [row.product_type],
   );
   const product = products[0];
@@ -534,7 +537,20 @@ export async function cancelExpectedDeal(tenantId: string, id: string): Promise<
     const row = await lockDeal(db, id);
     if (row.status === 'cancelled') return presentRow(db, row);
     if (row.status === 'executed') throw new DomainError('EXPECTED_LOCKED', text.readOnly);
-    await db.query(`UPDATE expected_deals SET status = 'cancelled', updated_at = now() WHERE id = $1`, [id]);
+    const updated = await db.query(
+      `UPDATE expected_deals
+       SET status = 'cancelled', updated_at = now()
+       WHERE id = $1
+         AND tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+         AND status IN ('expected', 'in_progress')`,
+      [id],
+    );
+    if ((updated.rowCount ?? 0) === 0) {
+      const again = await lockDeal(db, id);
+      if (again.status === 'cancelled') return presentRow(db, again);
+      if (again.status === 'executed') throw new DomainError('EXPECTED_LOCKED', text.readOnly);
+      throw new DomainError('EXPECTED_NOT_FOUND');
+    }
     const saved = await queryRows<DbRow>(db, `${LIST_SQL} AND e.id = $1`, [id]);
     const next = saved[0];
     if (!next) throw new DomainError('EXPECTED_NOT_FOUND');
