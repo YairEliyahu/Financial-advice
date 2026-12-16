@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { labels } from '../../../shared/labels';
 import { HelpTip } from '../../components/HelpTip';
+import { PendingButton } from '../../components/PendingButton';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { RefetchMark } from '../../components/RefetchMark';
 import { RouteLoading } from '../../components/RouteLoading';
@@ -214,7 +215,7 @@ function TargetsBody() {
             </tbody>
           </table>
           <div className="actions">
-            <button className="btn" type="submit">{text.save}</button>
+            <PendingButton className="btn" type="submit" pending={saveTarget.isPending}>{text.save}</PendingButton>
             <button className="btn btn-ghost" type="button" onClick={() => setAdding((value) => !value)}>קבוצה חדשה</button>
             <HelpTip text="הוראת קבע של גמל להשקעה נמדדת לפי סכום ההפקדה החודשית, לא לפי סכום הגיוס החד-פעמי." />
           </div>
@@ -247,7 +248,7 @@ function TargetsBody() {
               </label>
             ))}
           </fieldset>
-          <button className="btn" type="submit">שמירת קבוצה</button>
+          <PendingButton className="btn" type="submit" pending={saveTarget.isPending}>שמירת קבוצה</PendingButton>
         </form>
       ) : null}
     </section>

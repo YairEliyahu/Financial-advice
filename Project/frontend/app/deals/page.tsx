@@ -16,6 +16,7 @@ import { DepositKindFields, type DepositChoice } from '../../components/DepositK
 import { blankProduct, dealPayload, depositBody, ProductBlock, type ProductDraft } from './product-block';
 import { Drawer } from '../../components/Drawer';
 import { HelpTip } from '../../components/HelpTip';
+import { PendingButton } from '../../components/PendingButton';
 import { Shell } from '../../components/Shell';
 import { api, ApiError } from '../../lib/api';
 import { formatDate, formatIls, shekelsToAgorot } from '../../lib/format';
@@ -155,6 +156,7 @@ function DealsBody({ today }: { today: string }) {
 
   async function createDeal(event: FormEvent) {
     event.preventDefault();
+    if (create.isPending) return;
     setError(null);
     const items = blocks.map((block) => dealPayload(block, dealDate));
     const absorbImmediately = intake === 'absorbed';
@@ -289,9 +291,9 @@ function DealsBody({ today }: { today: string }) {
             </div>
           ) : null}
           {error ? <p className="error">{error}</p> : null}
-          <button className="btn btn-primary" type="submit" disabled={!ready}>
+          <PendingButton className="btn btn-primary" type="submit" disabled={!ready} pending={create.isPending}>
             {intake === 'absorbed' ? (many ? labels.intake.saveBatchAbsorbed : labels.intake.saveAbsorbed) : many ? labels.saveDeals : 'שמירת עסקה'}
-          </button>
+          </PendingButton>
         </form>
         <div className="card-stack">
           <div className="deal-status-tabs">
@@ -499,7 +501,10 @@ function DealCard({
     setError(null);
     try {
       const agorot = shekelsToAgorot(received);
-      if (agorot == null) return;
+      if (agorot == null) {
+        setError('צריך להזין סכום שהתקבל');
+        return;
+      }
       await saveDeal.mutateAsync({
         path: `/api/deals/${deal.id}/receipt`,
         init: { method: 'PATCH', body: JSON.stringify({ receivedAgorot: String(agorot) }) },
@@ -605,9 +610,9 @@ function DealCard({
               <label htmlFor={`absorbed-on-${deal.id}`}>{labels.intake.absorbedOn}</label>
               <input id={`absorbed-on-${deal.id}`} type="date" value={absorbedOn} onChange={(event) => setAbsorbedOn(event.target.value)} />
             </div>
-            <button className="btn btn-primary" type="button" onClick={() => void absorb()} disabled={saveDeal.isPending}>
+            <PendingButton className="btn btn-primary" type="button" onClick={() => void absorb()} pending={saveDeal.isPending}>
               {labels.dealStatus.ABSORBED}
-            </button>
+            </PendingButton>
           </div>
         </>
       ) : null}
@@ -616,12 +621,12 @@ function DealCard({
           <label htmlFor={`note-${deal.id}`}>הערה</label>
           <textarea id={`note-${deal.id}`} value={note} onChange={(event) => setNote(event.target.value)} />
           <div className="actions">
-            <button className="btn btn-ok" type="button" onClick={() => void reconcile('MATCHED')}>
+            <PendingButton className="btn btn-ok" type="button" pending={saveDeal.isPending} onClick={() => void reconcile('MATCHED')}>
               תואם
-            </button>
-            <button className="btn btn-danger" type="button" onClick={() => void reconcile('DISCREPANCY')}>
+            </PendingButton>
+            <PendingButton className="btn btn-danger" type="button" pending={saveDeal.isPending} onClick={() => void reconcile('DISCREPANCY')}>
               פער
-            </button>
+            </PendingButton>
           </div>
         </>
       ) : null}
@@ -630,17 +635,17 @@ function DealCard({
           <form onSubmit={saveReceipt}>
             <label htmlFor={`received-${deal.id}`}>{labels.received}</label>
             <input id={`received-${deal.id}`} inputMode="decimal" value={received} onChange={(event) => setReceived(event.target.value)} />
-            <button className="btn btn-ghost" type="submit">
+            <PendingButton className="btn btn-ghost" type="submit" pending={saveDeal.isPending}>
               {labels.saveReceipt}
-            </button>
+            </PendingButton>
           </form>
           {clawbackEnabled ? (
             <form onSubmit={markLeft}>
               <label htmlFor={`left-${deal.id}`}>{labels.leaveDate}</label>
               <input id={`left-${deal.id}`} type="date" value={leftOn} onChange={(event) => setLeftOn(event.target.value)} required />
-              <button className="btn btn-danger" type="submit">
+              <PendingButton className="btn btn-danger" type="submit" pending={saveDeal.isPending}>
                 {labels.clientLeft}
-              </button>
+              </PendingButton>
             </form>
           ) : null}
         </>
@@ -874,9 +879,9 @@ function EditDeal({
         ) : null}
         {preview ? <PreviewCard preview={preview} /> : deal.legacy ? <PreviewCard preview={emptyLegacyPreview(deal)} /> : null}
         {error ? <p className="error">{error}</p> : null}
-        <button className="btn btn-primary" type="submit" disabled={Boolean(preview && !preview.ready)}>
+        <PendingButton className="btn btn-primary" type="submit" disabled={Boolean(preview && !preview.ready)} pending={saveEdit.isPending}>
           שמירת עדכון
-        </button>
+        </PendingButton>
       </form>
     </Drawer>
   );

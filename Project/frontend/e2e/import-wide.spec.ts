@@ -149,8 +149,8 @@ test('advisor imports the wide client book with new gatherings, monthly deposits
   await expect(gathering('איילון · מוצר מנוהל')).toBeChecked();
   await expect(page.getByLabel('תאריך עסקה: הפניקס · קופת גמל')).toHaveValue('2026-03-01');
   // Client 3 has no signing date.
-  await expect(page.getByText('חסר תאריך חתימה לגיוס חדש')).toBeVisible();
-  await expect(page.getByText('אין תעריף עמלת היקף לחברה ולסוג המוצר האלה, ולכן אי אפשר לסמן גיוס חדש')).toBeVisible();
+  await expect(page.getByText('חסר תאריך חתימה לגיוס חדש').first()).toBeVisible();
+  await expect(page.getByText('אין תעריף עמלת היקף לחברה ולסוג המוצר האלה, ולכן אי אפשר לסמן גיוס חדש').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'אשר ייבוא' })).toBeDisabled();
   await page.screenshot({ path: path.join('test-results', `import-wide-errors-${info.project.name}.png`), fullPage: true });
 

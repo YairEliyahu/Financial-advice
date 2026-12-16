@@ -16,10 +16,11 @@ export interface ClientListFilter {
   needsReview?: boolean;
   manufacturerId?: string;
   productId?: string;
-  sort?: 'name' | 'age' | 'joined';
+  sort?: 'name' | 'age' | 'joined' | 'nextAction';
   archived?: boolean;
   quietMonths?: 3 | 6;
   staleQuarter?: boolean;
+  overdueNextAction?: boolean;
   page?: number;
   pageSize?: number;
   scope?: string;
@@ -80,6 +81,7 @@ export function fetchClientPage(filter: ClientListFilter = {}): Promise<ClientLi
       archived: filter.archived ? 'true' : undefined,
       quietMonths: filter.quietMonths,
       staleQuarter: filter.staleQuarter ? 'true' : undefined,
+      overdueNextAction: filter.overdueNextAction ? 'true' : undefined,
       page: filter.page ?? 1,
       pageSize: filter.pageSize ?? PAGE_SIZE,
     })}`,

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { HelpTip } from '../../components/HelpTip';
+import { PendingButton } from '../../components/PendingButton';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { RefetchMark } from '../../components/RefetchMark';
 import { Shell } from '../../components/Shell';
@@ -189,7 +190,7 @@ function AgreementBody() {
               <input id="vehicle" inputMode="decimal" value={vehicleCredit} onChange={(event) => setVehicleCredit(event.target.value)} />
             </div>
           </div>
-          <button className="btn btn-primary" type="submit">שמירת גרסה</button>
+          <PendingButton className="btn btn-primary" type="submit" pending={saveAgreement.isPending}>שמירת גרסה</PendingButton>
           <RateReadout
             rates={Array.isArray(versionDetail.data?.rates) ? (versionDetail.data.rates as PercentRate[]) : []}
             vatRate={agreement.version.vatRate}
@@ -202,12 +203,12 @@ function AgreementBody() {
           <input id="monthly" inputMode="decimal" value={monthly} onChange={(event) => setMonthly(event.target.value)} />
           <label htmlFor="annual">יעד שנתי</label>
           <input id="annual" inputMode="decimal" value={annual} onChange={(event) => setAnnual(event.target.value)} />
-          <button className="btn btn-primary" type="submit">שמירת יעדים</button>
+          <PendingButton className="btn btn-primary" type="submit" pending={saveAgreement.isPending}>שמירת יעדים</PendingButton>
         </form>
         <section className="panel rise">
           <h2>יצרנים</h2>
           {manufacturers.map((manufacturer) => (
-            <ManufacturerName key={manufacturer.id} manufacturer={manufacturer} onRename={renameManufacturer} />
+            <ManufacturerName key={manufacturer.id} manufacturer={manufacturer} pending={renameCompany.isPending} onRename={renameManufacturer} />
           ))}
           <form onSubmit={addManufacturer}>
             <label htmlFor="maker">יצרן חדש</label>
@@ -221,7 +222,7 @@ function AgreementBody() {
               <option value="INSURANCE">חברת ביטוח</option>
               <option value="INVESTMENT_HOUSE">בית השקעות</option>
             </select>
-            <button className="btn btn-primary" type="submit">הוספה לרשימה</button>
+            <PendingButton className="btn btn-primary" type="submit" pending={addCompany.isPending}>הוספה לרשימה</PendingButton>
           </form>
         </section>
       </section>
@@ -304,9 +305,11 @@ function RateReadout({ rates, vatRate, hqRate }: { rates: PercentRate[]; vatRate
 
 function ManufacturerName({
   manufacturer,
+  pending,
   onRename,
 }: {
   manufacturer: Manufacturer;
+  pending: boolean;
   onRename: (manufacturer: Manufacturer, nameHe: string) => Promise<void>;
 }) {
   const [value, setValue] = useState(manufacturer.nameHe);
@@ -325,7 +328,7 @@ function ManufacturerName({
       <label className="sr-only" htmlFor={`maker-${manufacturer.id}`}>שם היצרן</label>
       <input id={`maker-${manufacturer.id}`} value={value} onChange={(event) => setValue(event.target.value)} />
       <span className="muted">{manufacturer.manufacturerTypeLabel}</span>
-      <button className="btn btn-secondary" type="submit">שמירת שם</button>
+      <PendingButton className="btn btn-secondary" type="submit" pending={pending}>שמירת שם</PendingButton>
     </form>
   );
 }

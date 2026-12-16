@@ -158,7 +158,9 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
                       key={link.href}
                       href={link.href}
                       className={pathname === link.href ? 'side-link active' : 'side-link'}
-                      onMouseEnter={() => warm(link.href)}
+                      onPointerEnter={(event) => {
+                        if (event.pointerType === 'mouse') warm(link.href);
+                      }}
                       onFocus={() => warm(link.href)}
                     >
                       <NavIcon name={link.href} />
@@ -197,7 +199,9 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
               key={link.href}
               href={link.href}
               className={pathname === link.href ? 'active' : undefined}
-              onMouseEnter={() => warm(link.href)}
+              onPointerEnter={(event) => {
+                if (event.pointerType === 'mouse') warm(link.href);
+              }}
               onFocus={() => warm(link.href)}
             >
               <NavIcon name={link.href} />
@@ -222,7 +226,9 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
                 key={link.href}
                 href={link.href}
                 className={pathname === link.href ? 'active' : undefined}
-                onMouseEnter={() => warm(link.href)}
+                onPointerEnter={(event) => {
+                  if (event.pointerType === 'mouse') warm(link.href);
+                }}
                 onFocus={() => warm(link.href)}
               >
                 <NavIcon name={link.href} />

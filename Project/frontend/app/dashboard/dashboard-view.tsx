@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useId, useState } from 'react';
 import { AreaChart, Donut, PairBars, StackedBars } from '../../components/charts';
 import { Drawer } from '../../components/Drawer';
+import { PendingButton } from '../../components/PendingButton';
 import { HelpTip } from '../../components/HelpTip';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { RefetchMark } from '../../components/RefetchMark';
@@ -13,7 +14,7 @@ import { TableSkeleton } from '../../components/TableSkeleton';
 import { useDashboard, useBirthdays } from '../../hooks/useAppData';
 import { useAppMutation } from '../../hooks/useAppMutation';
 import { api } from '../../lib/api';
-import { formatCount, formatDashboardIls, formatDate, formatDateTime, formatPercent, previousIsoDate } from '../../lib/format';
+import { formatCount, formatDashboardIls, formatDate, formatDateTime, formatIls, formatPercent, previousIsoDate } from '../../lib/format';
 import { labels, productName } from '../../../shared/labels';
 import type { BoardDelta, BoardKpi, Dashboard, DashboardBoard, DashboardRange } from '../../lib/types';
 
@@ -26,7 +27,7 @@ const RANGES: Array<{ id: DashboardRange; label: string }> = [
 ];
 
 const EMPTY_CHART = 'אין נתונים לתקופה';
-const STRIP_IDS = ['scope', 'newDealsTrailing', 'raises', 'raisesYear', 'redemptions', 'clients', 'forecast', 'outside'] as const;
+const STRIP_IDS = ['trailing', 'scope', 'newDealsTrailing', 'raises', 'raisesYear', 'redemptions', 'clients', 'forecast', 'outside'] as const;
 
 export function DashboardView({
   initialMonth,
@@ -239,6 +240,7 @@ function KpiCard({ kpi, charts }: { kpi: BoardKpi; charts: DashboardBoard['chart
         <p className="kpi-sub">{kpi.subLabel} {formatDashboardIls(kpi.subValue)}</p>
       ) : null}
       {kpi.note ? <p className="kpi-sub">{kpi.note}</p> : null}
+      {kpi.split ? <SplitLine split={kpi.split} /> : null}
     </article>
   );
 }
@@ -267,6 +269,14 @@ function MetricTile({ kpi }: { kpi: BoardKpi }) {
         </p>
       ) : null}
     </article>
+  );
+}
+
+function SplitLine({ split }: { split: { absorbed: number; pending: number } }) {
+  return (
+    <p className="kpi-split">
+      {labels.dealStatus.ABSORBED}: {formatIls(split.absorbed)} | {labels.dealStatus.SUBMITTED}: {formatIls(split.pending)}
+    </p>
   );
 }
 
@@ -377,7 +387,7 @@ function TargetEditor({ board, onClose }: { board: Dashboard['board']; onClose: 
           יעד הכנסה בשקלים
           <input inputMode="decimal" value={revenue} onChange={(event) => setRevenue(event.target.value)} placeholder="0" />
         </label>
-        <button className="btn btn-primary" type="submit">שמירה</button>
+        <PendingButton className="btn btn-primary" type="submit" pending={saveRevenue.isPending}>שמירה</PendingButton>
       </form>
       <form
         className="inline-save"
@@ -392,7 +402,7 @@ function TargetEditor({ board, onClose }: { board: Dashboard['board']; onClose: 
           ימים בלי קשר
           <input inputMode="numeric" value={days} onChange={(event) => setDays(event.target.value)} />
         </label>
-        <button className="btn btn-ghost" type="submit">שמירת סף</button>
+        <PendingButton className="btn btn-ghost" type="submit" pending={saveDays.isPending}>שמירת סף</PendingButton>
       </form>
     </Drawer>
   );

@@ -1,3 +1,4 @@
+import { partnerRewardExplanation, scopeForecastExplanation, trailingAddExplanation } from '../../../../shared/explanations.js';
 import { labels } from '../../../../shared/labels.js';
 import { agorotToNumeric, formatAgorotWords, jsonMoneyToAgorot } from '../commission/money.js';
 import { queryRows, type Db } from '../../db/transaction.js';
@@ -8,16 +9,20 @@ import type { DepositKind } from '../expected/expected.rules.js';
 import { forecastShekels, loadAnnualForecast } from '../forecast/forecast.js';
 import { salesFollowUpSummary } from '../followups/followups.service.js';
 import { recruitmentSummary } from '../targets/targets.service.js';
+import { summarizeDeals } from '../deals/deals.model.js';
 import { loadNewDealsTrailing, loadRaises, loadScopeNet } from './dashboard.income.js';
 import {
   aumFigure,
   expectedScopeFigure,
   flowFigure,
+  HEADLINE_KPIS,
+  monthPartnerReward,
   netGathering,
   periodDelta,
   periodIncome,
   scopeActual,
   type MoneyFigure,
+  type MonthReward,
   type PeriodDelta,
 } from './dashboard.metrics.js';
 import { monthBounds, trailingMonthKeys, type DashboardRange } from './dates.js';
@@ -40,6 +45,7 @@ export interface BoardKpi {
   expected: { missing: boolean; value: number; explanation: string } | null;
   subLabel: string | null;
   subValue: number | null;
+  split: { absorbed: number; pending: number } | null;
 }
 
 export interface BoardSlice {
@@ -139,6 +145,7 @@ interface PeriodFacts {
   raises: number;
   redemptions: number;
   netRaise: number;
+  reward: MonthReward;
   clients: number;
   newClients: number;
 }
@@ -332,6 +339,7 @@ async function loadFacts(db: Db, start: string, end: string, trackId: string | n
   const clients = await loadClients(db, start, end);
   const expectedScope = await loadExpectedScope(db, start, end);
   const newDeals = await loadNewDealsTrailing(db, start, end);
+  const intake = await summarizeDeals(db, { range: { start, end } });
   const trailing = await loadTrailingBook(db, trailMonth.start, trailMonth.end);
   const trailingNet = trailing.monthlyNetAgorot / 100;
   const trailingGross = trailing.monthlyGrossAgorot / 100;
@@ -356,6 +364,12 @@ async function loadFacts(db: Db, start: string, end: string, trackId: string | n
     raises,
     redemptions,
     netRaise: netGathering(raises, redemptions),
+    reward: monthPartnerReward({
+      absorbedScope: scope.scopeNet,
+      pendingScope: intake.pendingNetScope,
+      absorbedTrailing: newDeals.trailingNet,
+      pendingTrailing: intake.pendingNetMonthly,
+    }),
     clients: clients.active,
     newClients: clients.fresh,
   };
@@ -381,6 +395,7 @@ function kpi(input: {
   expected?: BoardKpi['expected'];
   subLabel?: string | null;
   subValue?: number | null;
+  split?: BoardKpi['split'];
 }): BoardKpi {
   const current = input.figure.missing ? null : input.figure.value;
   return {
@@ -397,6 +412,7 @@ function kpi(input: {
     expected: input.expected ?? null,
     subLabel: input.subLabel ?? null,
     subValue: input.subValue ?? null,
+    split: input.split ?? null,
   };
 }
 
@@ -710,8 +726,8 @@ export async function loadBoard(
     quietDays,
     kpis: [
       kpi({
-        id: 'aum',
-        label: 'נכסים בניהול',
+        id: HEADLINE_KPIS[0].id,
+        label: HEADLINE_KPIS[0].label,
         tier: 'primary',
         unit: 'money',
         href: '/clients',
@@ -720,9 +736,53 @@ export async function loadBoard(
         previous: prior.aum.missing ? null : prior.aum.value,
       }),
       kpi({
+        id: HEADLINE_KPIS[1].id,
+        label: HEADLINE_KPIS[1].label,
+        tier: 'primary',
+        unit: 'money',
+        href,
+        explanation: `גיוסים ${words(current.raises)} פחות פדיונות ${words(current.redemptions)}.`,
+        figure: flowFigure(current.netRaise),
+        previous: prior.netRaise,
+        note: netNote,
+      }),
+      kpi({
+        id: HEADLINE_KPIS[2].id,
+        label: HEADLINE_KPIS[2].label,
+        tier: 'primary',
+        unit: 'money',
+        href,
+        explanation: scopeForecastExplanation(),
+        figure: flowFigure(current.reward.scope),
+        previous: prior.reward.scope,
+        split: { absorbed: current.reward.scopeAbsorbed, pending: current.reward.scopePending },
+      }),
+      kpi({
+        id: HEADLINE_KPIS[3].id,
+        label: HEADLINE_KPIS[3].label,
+        tier: 'primary',
+        unit: 'money',
+        href,
+        explanation: trailingAddExplanation(),
+        figure: flowFigure(current.reward.trailing),
+        previous: prior.reward.trailing,
+        split: { absorbed: current.reward.trailingAbsorbed, pending: current.reward.trailingPending },
+      }),
+      kpi({
+        id: HEADLINE_KPIS[4].id,
+        label: HEADLINE_KPIS[4].label,
+        tier: 'primary',
+        unit: 'money',
+        href,
+        explanation: partnerRewardExplanation(),
+        figure: flowFigure(current.reward.total),
+        previous: prior.reward.total,
+        split: { absorbed: current.reward.totalAbsorbed, pending: current.reward.totalPending },
+      }),
+      kpi({
         id: 'trailing',
         label: 'הכנסה חודשית מנפרעים',
-        tier: 'primary',
+        tier: 'secondary',
         unit: 'money',
         href: '/clients',
         explanation: trailingTip,
@@ -731,17 +791,6 @@ export async function loadBoard(
         note: current.missingRules > 0 ? `חסר כלל נפרעים · ${current.missingRules}` : null,
         subLabel: 'לשנה',
         subValue: current.trailingAnnual,
-      }),
-      kpi({
-        id: 'netRaise',
-        label: 'גיוס נטו',
-        tier: 'primary',
-        unit: 'money',
-        href,
-        explanation: `גיוסים ${words(current.raises)} פחות פדיונות ${words(current.redemptions)}.`,
-        figure: flowFigure(current.netRaise),
-        previous: prior.netRaise,
-        note: netNote,
       }),
       kpi({
         id: 'scope',

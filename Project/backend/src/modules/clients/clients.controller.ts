@@ -62,6 +62,8 @@ export const createClientSchema = z.object({
   notes: optionalText,
   lastContactOn: optionalDate,
   nextContactOn: optionalDate,
+  nextActionText: z.string().trim().max(120).nullable().optional().or(z.literal('')),
+  nextActionDate: optionalDate,
   products: z.array(formProductSchema).max(100).optional(),
 });
 
@@ -81,10 +83,11 @@ const listQuerySchema = z.object({
   needsReview: z.enum(['true', 'false']).optional(),
   manufacturerId: z.string().uuid().optional(),
   productId: z.string().uuid().optional(),
-  sort: z.enum(['name', 'age', 'joined']).optional(),
+  sort: z.enum(['name', 'age', 'joined', 'nextAction']).optional(),
   archived: z.enum(['true', 'false']).optional(),
   quietMonths: z.enum(['3', '6']).optional(),
   staleQuarter: z.enum(['true', 'false']).optional(),
+  overdueNextAction: z.enum(['true', 'false']).optional(),
 });
 
 const upload = multer({
@@ -200,6 +203,7 @@ function listFilter(query: z.infer<typeof listQuerySchema>): clientsService.Clie
   if (query.archived === 'true') filter.archived = true;
   if (query.quietMonths === '3' || query.quietMonths === '6') filter.quietMonths = Number(query.quietMonths) as 3 | 6;
   if (query.staleQuarter === 'true') filter.staleQuarter = true;
+  if (query.overdueNextAction === 'true') filter.overdueNextAction = true;
   return filter;
 }
 
@@ -230,6 +234,7 @@ clientsRouter.get(
       archived: queryValue(req.query.archived),
       quietMonths: queryValue(req.query.quietMonths),
       staleQuarter: queryValue(req.query.staleQuarter),
+      overdueNextAction: queryValue(req.query.overdueNextAction),
     });
     if (!parsed.success) {
       res.status(400).json({ error: 'הסינון לא תקין' });
@@ -420,6 +425,7 @@ clientsRouter.get(
       archived: queryValue(req.query.archived),
       quietMonths: queryValue(req.query.quietMonths),
       staleQuarter: queryValue(req.query.staleQuarter),
+      overdueNextAction: queryValue(req.query.overdueNextAction),
     });
     const pagination = parsePagination(req.query);
     if (!parsed.success) {
@@ -460,6 +466,8 @@ clientsRouter.post(
       ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
       ...(parsed.data.lastContactOn !== undefined ? { lastContactOn: parsed.data.lastContactOn } : {}),
       ...(parsed.data.nextContactOn !== undefined ? { nextContactOn: parsed.data.nextContactOn } : {}),
+      ...(parsed.data.nextActionText !== undefined ? { nextActionText: parsed.data.nextActionText || null } : {}),
+      ...(parsed.data.nextActionDate !== undefined ? { nextActionDate: parsed.data.nextActionDate } : {}),
       ...(parsed.data.products != null ? { products: parsed.data.products } : {}),
     });
     res.status(201).json({ client });
@@ -611,6 +619,8 @@ clientsRouter.patch(
       ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
       ...(parsed.data.lastContactOn !== undefined ? { lastContactOn: parsed.data.lastContactOn } : {}),
       ...(parsed.data.nextContactOn !== undefined ? { nextContactOn: parsed.data.nextContactOn } : {}),
+      ...(parsed.data.nextActionText !== undefined ? { nextActionText: parsed.data.nextActionText || null } : {}),
+      ...(parsed.data.nextActionDate !== undefined ? { nextActionDate: parsed.data.nextActionDate } : {}),
       ...(parsed.data.needsReview !== undefined ? { needsReview: parsed.data.needsReview } : {}),
       ...(parsed.data.products != null ? { products: parsed.data.products } : {}),
     });

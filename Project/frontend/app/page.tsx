@@ -2,7 +2,7 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { BrandMark } from '../components/BrandMark';
 import { api, ApiError } from '../lib/api';
 
@@ -13,6 +13,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const lock = useRef(false);
 
   useEffect(() => {
     api('/api/auth/me')
@@ -22,6 +23,8 @@ export default function LoginPage() {
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (lock.current) return;
+    lock.current = true;
     setPending(true);
     setError(null);
     try {
@@ -34,6 +37,7 @@ export default function LoginPage() {
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'ההתחברות נכשלה');
     } finally {
+      lock.current = false;
       setPending(false);
     }
   }
@@ -69,8 +73,8 @@ export default function LoginPage() {
             required
           />
           {error ? <p className="error">{error}</p> : null}
-          <button className="btn btn-primary" type="submit" disabled={pending}>
-            {pending ? 'מתחבר…' : 'כניסה'}
+          <button className="btn btn-primary" type="submit" disabled={pending} aria-busy={pending || undefined}>
+            {pending ? <><span className="spinner" aria-hidden="true" />מתחבר...</> : 'כניסה'}
           </button>
         </form>
       </section>

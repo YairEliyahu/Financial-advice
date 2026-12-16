@@ -1,11 +1,12 @@
 'use client';
 
 import { createContext, useContext, useState, type FormEvent, type ReactNode } from 'react';
-import { toast, Toaster } from 'sonner';
+import { Toaster } from 'sonner';
 import { labels } from '../../shared/labels';
 import { api, ApiError } from '../lib/api';
 import { useAppMutation } from '../hooks/useAppMutation';
 import { Drawer } from './Drawer';
+import { PendingButton } from './PendingButton';
 
 type FeedbackKind = 'bug' | 'improvement' | 'question';
 
@@ -23,11 +24,6 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
           <FeedbackForm
             onSent={() => {
               setOpen(false);
-              toast.custom(() => (
-                <p className="toast" role="status">
-                  {copy.thanks}
-                </p>
-              ));
             }}
           />
         </Drawer>
@@ -97,9 +93,9 @@ function FeedbackForm({ onSent }: { onSent: () => void }) {
         <option value="improvement">{copy.improvement}</option>
         <option value="question">{copy.question}</option>
       </select>
-      <button className="btn btn-primary" type="submit" disabled={pending}>
+      <PendingButton className="btn btn-primary" type="submit" pending={pending || saveFeedback.isPending}>
         {copy.submit}
-      </button>
+      </PendingButton>
       {error ? <p className="error">{error}</p> : null}
     </form>
   );

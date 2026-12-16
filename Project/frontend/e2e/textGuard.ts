@@ -29,6 +29,8 @@ const columnNames = [
   'closed_on',
   'opened_on',
   'birth_date',
+  'next_action_text',
+  'next_action_date',
   'created_at',
   'updated_at',
   'scope_rate_type',

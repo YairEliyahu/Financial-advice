@@ -51,7 +51,7 @@ function placeTip(anchor: HTMLElement, pop: HTMLElement): TipBox {
   return { top, left, width, maxHeight };
 }
 
-export function HelpTip({ text }: { text: string }) {
+export function HelpTip({ text, label = 'איך זה מחושב' }: { text: string; label?: string }) {
   const [open, setOpen] = useState(false);
   const [box, setBox] = useState<TipBox | null>(null);
   const rootRef = useRef<HTMLSpanElement>(null);
@@ -126,7 +126,7 @@ export function HelpTip({ text }: { text: string }) {
       <button
         type="button"
         className="help-tip-button"
-        aria-label="איך זה מחושב"
+        aria-label={label}
         aria-expanded={open}
         aria-controls={id}
         onClick={(event) => {
@@ -143,7 +143,7 @@ export function HelpTip({ text }: { text: string }) {
               ref={dialogRef}
               role="dialog"
               tabIndex={-1}
-              aria-label="איך זה מחושב"
+              aria-label={label}
               className="help-tip-pop"
               style={
                 box

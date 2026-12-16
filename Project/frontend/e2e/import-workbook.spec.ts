@@ -65,7 +65,7 @@ test('advisor downloads a template, previews a synthetic file, and confirms the 
   await expect(page.getByText('10,000').first()).toBeVisible();
   await expect(page.getByText('שכר בסיס (נפרעים) חודשי נטו')).toBeVisible();
   await expect(page.getByRole('button', { name: 'אשר ייבוא' })).toBeEnabled();
-  await page.getByRole('button', { name: 'איך זה מחושב' }).click();
+  await page.getByRole('button', { name: 'איך זה מחושב' }).first().click();
   await expect(page.getByRole('dialog', { name: 'איך זה מחושב' })).toContainText(
     'הכנסה חודשית פסיבית מיתרה שנצברה אצל כל לקוח. היא גדלה עם כל גיוס חדש.',
   );

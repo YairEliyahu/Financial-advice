@@ -14,8 +14,16 @@ function apiOrigin(): string {
   return (process.env.NEXT_PUBLIC_API_URL ?? '').trim().replace(/\/$/, '');
 }
 
+async function readResponse(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${apiOrigin()}${path}`, init);
+  } catch {
+    throw new ApiError(0, 'אין חיבור לרשת. נסו שוב.');
+  }
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${apiOrigin()}${path}`, {
+  const response = await readResponse(path, {
     ...init,
     credentials: 'include',
     headers: {
@@ -49,7 +57,7 @@ export interface ImportStreamEvent {
 }
 
 export async function apiFormNdjson(path: string, body: FormData, onEvent: (event: ImportStreamEvent) => void): Promise<void> {
-  const response = await fetch(`${apiOrigin()}${path}`, {
+  const response = await readResponse(path, {
     method: 'POST',
     body,
     credentials: 'include',
@@ -89,7 +97,7 @@ export async function apiFormNdjson(path: string, body: FormData, onEvent: (even
 }
 
 export async function apiForm<T>(path: string, body: FormData): Promise<T> {
-  const response = await fetch(`${apiOrigin()}${path}`, {
+  const response = await readResponse(path, {
     method: 'POST',
     body,
     credentials: 'include',
@@ -117,7 +125,7 @@ async function saveBlob(response: Response, filename: string): Promise<void> {
 }
 
 export async function downloadForm(path: string, body: FormData, filename: string): Promise<void> {
-  const response = await fetch(`${apiOrigin()}${path}`, { method: 'POST', body, credentials: 'include' });
+  const response = await readResponse(path, { method: 'POST', body, credentials: 'include' });
   if (response.status === 401 && typeof window !== 'undefined' && window.location.pathname !== '/') {
     window.location.href = '/';
   }
@@ -129,7 +137,7 @@ export async function downloadForm(path: string, body: FormData, filename: strin
 }
 
 export async function downloadFile(path: string, filename: string): Promise<void> {
-  const response = await fetch(`${apiOrigin()}${path}`, { credentials: 'include' });
+  const response = await readResponse(path, { credentials: 'include' });
   if (response.status === 401 && typeof window !== 'undefined' && window.location.pathname !== '/') {
     window.location.href = '/';
   }

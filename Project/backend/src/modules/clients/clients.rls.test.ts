@@ -51,7 +51,21 @@ describe.skipIf(!databaseUrl)('clients row level security', () => {
          VALUES ($1, $2, 2, $3, $3, $4)`,
         [tenantA, batchId, 'לקוח בדיקה', clientId],
       );
+      await db.query(
+        `UPDATE clients SET next_action_text = 'בדיקה', next_action_date = '2020-01-02' WHERE id = $1`,
+        [clientId],
+      );
     });
+
+    const own = await withTenantTransaction(tenantA, async (db) => {
+      await db.query(`SET LOCAL ROLE shadow_rls_tester`);
+      return queryRows<{ next_action_text: string | null }>(
+        db,
+        `SELECT next_action_text FROM clients WHERE id = $1`,
+        [clientId],
+      );
+    });
+    expect(own[0]?.next_action_text).toBe('בדיקה');
 
     const hidden = await withTenantTransaction(tenantB, async (db) => {
       await db.query(`SET LOCAL ROLE shadow_rls_tester`);
@@ -59,14 +73,19 @@ describe.skipIf(!databaseUrl)('clients row level security', () => {
       const batches = await queryRows<{ count: number }>(db, `SELECT count(*)::int AS count FROM client_import_batches`);
       const lines = await queryRows<{ count: number }>(db, `SELECT count(*)::int AS count FROM client_import_lines`);
       const patterns = await queryRows<{ count: number }>(db, `SELECT count(*)::int AS count FROM review_name_patterns`);
+      const actions = await queryRows<{ count: number }>(
+        db,
+        `SELECT count(*)::int AS count FROM clients WHERE next_action_text IS NOT NULL`,
+      );
       return {
         clients: clients[0]?.count ?? 0,
         batches: batches[0]?.count ?? 0,
         lines: lines[0]?.count ?? 0,
         patterns: patterns[0]?.count ?? 0,
+        actions: actions[0]?.count ?? 0,
       };
     });
 
-    expect(hidden).toEqual({ clients: 0, batches: 0, lines: 0, patterns: 0 });
+    expect(hidden).toEqual({ clients: 0, batches: 0, lines: 0, patterns: 0, actions: 0 });
   }, 30000);
 });

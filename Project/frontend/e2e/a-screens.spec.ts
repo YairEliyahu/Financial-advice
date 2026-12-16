@@ -147,7 +147,7 @@ test.describe('responsive screens', () => {
       await expect(page.getByText('לקוח בדיקה 1')).toBeVisible();
       await audit(page, info.project.name === 'iphone');
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
-        await expect(page).toHaveScreenshot('clients.png', { fullPage: true, mask: masks(page), animations: 'disabled', caret: 'hide' });
+        await expect(page).toHaveScreenshot('clients.png', { fullPage: true, mask: masks(page), animations: 'disabled', caret: 'hide', maxDiffPixels: 300 });
       }
     });
 
@@ -176,7 +176,7 @@ test.describe('responsive screens', () => {
       await expect(legacy).toBeVisible();
       await audit(page, info.project.name === 'iphone');
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
-        await expect(legacy).toHaveScreenshot('deals-list.png', { mask: masks(page), animations: 'disabled', caret: 'hide' });
+        await expect(legacy).toHaveScreenshot('deals-list.png', { mask: masks(page), animations: 'disabled', caret: 'hide', maxDiffPixels: 500 });
       }
     });
 

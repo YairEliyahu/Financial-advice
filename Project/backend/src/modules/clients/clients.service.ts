@@ -37,6 +37,9 @@ export interface ClientView {
   notes: string | null;
   lastContactOn: string | null;
   nextContactOn: string | null;
+  latestActivityOn: string | null;
+  nextActionText: string | null;
+  nextActionDate: string | null;
   needsReview: boolean;
   reviewReason: string | null;
   staleQuarter: boolean;
@@ -54,10 +57,11 @@ export interface ClientListQuery {
   needsReview?: boolean;
   manufacturerId?: string;
   productId?: string;
-  sort?: 'name' | 'age' | 'joined';
+  sort?: 'name' | 'age' | 'joined' | 'nextAction';
   archived?: boolean;
   quietMonths?: 3 | 6;
   staleQuarter?: boolean;
+  overdueNextAction?: boolean;
   page?: number;
   pageSize?: number;
   limit?: number;
@@ -132,6 +136,9 @@ function present(client: clientsModel.ClientRecord, now = new Date()): ClientVie
     notes: client.notes,
     lastContactOn: client.lastContactOn,
     nextContactOn: client.nextContactOn,
+    latestActivityOn: client.latestActivityOn,
+    nextActionText: client.nextActionText,
+    nextActionDate: client.nextActionDate,
     needsReview: client.needsReview,
     reviewReason: client.reviewReason,
     staleQuarter: client.staleQuarter,
@@ -183,6 +190,8 @@ function writeFrom(
     notes: input.notes !== undefined ? input.notes : (existing?.notes ?? null),
     lastContactOn: input.lastContactOn !== undefined ? input.lastContactOn : (existing?.lastContactOn ?? null),
     nextContactOn: input.nextContactOn !== undefined ? input.nextContactOn : (existing?.nextContactOn ?? null),
+    nextActionText: input.nextActionText !== undefined ? input.nextActionText : (existing?.nextActionText ?? null),
+    nextActionDate: input.nextActionDate !== undefined ? input.nextActionDate : (existing?.nextActionDate ?? null),
     needsReview: input.needsReview ?? existing?.needsReview ?? false,
     reviewReason: input.reviewReason !== undefined ? input.reviewReason : (existing?.reviewReason ?? null),
   };
@@ -220,6 +229,7 @@ export async function listClients(tenantId: string, filter: ClientListQuery = {}
       idNumberHash: filter.q ? idNumberBlindIndex(filter.q) : null,
       quarterStart: quarter.start,
       quarterEnd: quarter.end,
+      today: jerusalemToday(),
       limit: window.limit,
       offset: window.offset,
     }),
@@ -258,6 +268,8 @@ export interface ClientInput {
   notes?: string | null;
   lastContactOn?: string | null;
   nextContactOn?: string | null;
+  nextActionText?: string | null;
+  nextActionDate?: string | null;
   needsReview?: boolean;
   products?: FormProductInput[];
 }
@@ -332,6 +344,8 @@ export async function createClientOn(db: Db, tenantId: string, input: ClientInpu
         notes: input.notes ?? null,
         lastContactOn: input.lastContactOn ?? null,
         nextContactOn: input.nextContactOn ?? null,
+        nextActionText: input.nextActionText ?? null,
+        nextActionDate: input.nextActionDate ?? null,
         needsReview: input.needsReview ?? review.needsReview,
         reviewReason: review.reviewReason,
       }),
@@ -437,6 +451,8 @@ export async function updateClientOn(
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
         ...(input.lastContactOn !== undefined ? { lastContactOn: input.lastContactOn } : {}),
         ...(input.nextContactOn !== undefined ? { nextContactOn: input.nextContactOn } : {}),
+        ...(input.nextActionText !== undefined ? { nextActionText: input.nextActionText } : {}),
+        ...(input.nextActionDate !== undefined ? { nextActionDate: input.nextActionDate } : {}),
         needsReview,
         reviewReason,
       }),

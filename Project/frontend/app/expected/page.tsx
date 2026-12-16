@@ -11,6 +11,7 @@ import { useAppMutation } from '../../hooks/useAppMutation';
 import { PAGE_SIZE } from '../../lib/endpoints';
 import { labels } from '../../../shared/labels';
 import { DateField } from '../../components/DateField';
+import { PendingButton } from '../../components/PendingButton';
 import { DepositKindFields } from '../../components/DepositKindFields';
 import { Drawer } from '../../components/Drawer';
 import { HelpTip } from '../../components/HelpTip';
@@ -231,12 +232,13 @@ function ExpectedBody() {
                       <button className="btn btn-primary" type="button" onClick={() => setExecuteId(deal.id)}>
                         {text.execute}
                       </button>
-                      <button className="btn btn-ghost" type="button" onClick={() => void act(() => cancelDeal.mutateAsync(deal.id))}>
+                      <PendingButton className="btn btn-ghost" type="button" pending={cancelDeal.isPending || moveDeal.isPending} onClick={() => void act(() => cancelDeal.mutateAsync(deal.id))}>
                         {text.cancelDeal}
-                      </button>
-                      <button
+                      </PendingButton>
+                      <PendingButton
                         className="btn btn-ghost"
                         type="button"
+                        pending={cancelDeal.isPending || moveDeal.isPending}
                         onClick={() =>
                           void act(() =>
                             moveDeal.mutateAsync({
@@ -247,7 +249,7 @@ function ExpectedBody() {
                         }
                       >
                         {deal.status === 'in_progress' ? text.backToExpected : text.inProgress}
-                      </button>
+                      </PendingButton>
                     </div>
                   )}
                 </td>
@@ -435,9 +437,9 @@ function AddExpected({
           </div>
         ) : null}
         {error ? <p className="error">{error}</p> : null}
-        <button className="btn btn-primary" type="submit">
+        <PendingButton className="btn btn-primary" type="submit" pending={createExpected.isPending}>
           {text.save}
-        </button>
+        </PendingButton>
       </form>
     </Drawer>
   );
@@ -481,9 +483,9 @@ function ExecuteExpected({
         <label htmlFor="actual-amount">{text.actualAmount}</label>
         <input id="actual-amount" inputMode="decimal" value={amount} required onChange={(event) => setAmount(event.target.value)} />
         {error ? <p className="error">{error}</p> : null}
-        <button className="btn btn-primary" type="submit">
+        <PendingButton className="btn btn-primary" type="submit" pending={execute.isPending}>
           {text.confirmExecute}
-        </button>
+        </PendingButton>
       </form>
     </Drawer>
   );

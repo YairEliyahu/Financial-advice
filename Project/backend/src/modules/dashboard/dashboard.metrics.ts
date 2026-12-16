@@ -57,6 +57,50 @@ export function periodIncome(trailingNet: number, scopeNet: number, clawbackSign
   return roundMoney(trailingNet + scopeNet + clawbackSigned);
 }
 
+export const HEADLINE_KPIS = [
+  { id: 'aum', label: 'נכסים בניהול' },
+  { id: 'netRaise', label: 'גיוס נטו החודש' },
+  { id: 'scopeForecast', label: 'צפי עמלות היקף' },
+  { id: 'trailingAdd', label: 'צפי תוספת נפרעים חודשית' },
+  { id: 'partnerReward', label: 'סה״כ צפי תגמול שותף' },
+] as const;
+
+export interface MonthRewardInput {
+  absorbedScope: number;
+  pendingScope: number;
+  absorbedTrailing: number;
+  pendingTrailing: number;
+}
+
+export interface MonthReward {
+  scope: number;
+  trailing: number;
+  total: number;
+  scopeAbsorbed: number;
+  scopePending: number;
+  trailingAbsorbed: number;
+  trailingPending: number;
+  totalAbsorbed: number;
+  totalPending: number;
+}
+
+/** Absorbed scope is the forecast scope for the same dates. Pending pockets are the deals strip. */
+export function monthPartnerReward(input: MonthRewardInput): MonthReward {
+  const scope = roundMoney(input.absorbedScope + input.pendingScope);
+  const trailing = roundMoney(input.absorbedTrailing + input.pendingTrailing);
+  return {
+    scope,
+    trailing,
+    total: roundMoney(scope + trailing),
+    scopeAbsorbed: roundMoney(input.absorbedScope),
+    scopePending: roundMoney(input.pendingScope),
+    trailingAbsorbed: roundMoney(input.absorbedTrailing),
+    trailingPending: roundMoney(input.pendingTrailing),
+    totalAbsorbed: roundMoney(input.absorbedScope + input.absorbedTrailing),
+    totalPending: roundMoney(input.pendingScope + input.pendingTrailing),
+  };
+}
+
 export function aumFigure(activeAssets: number, assetsWithReading: number, sumShekels: number): MoneyFigure {
   if (activeAssets === 0) return { missing: false, value: 0 };
   if (assetsWithReading === 0) return { missing: true, value: 0 };

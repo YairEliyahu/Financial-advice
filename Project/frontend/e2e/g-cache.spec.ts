@@ -58,7 +58,8 @@ test('edited and archived clients show up on the list and the dashboard without 
   const summary = page.locator('.summary');
   const before = Number((await summary.innerText()).match(/(\d+)/)?.[1] ?? '0');
   const secondRow = page.getByRole('button', { name: 'לקוח בדיקה 2', exact: true }).locator('xpath=ancestor::tr[1]');
-  await secondRow.getByRole('button', { name: 'מחיקת לקוח' }).click();
+  await secondRow.getByRole('button', { name: 'עוד פעולות', exact: true }).click();
+  await secondRow.getByRole('menuitem', { name: 'מחיקת לקוח' }).click();
   await page.getByRole('button', { name: 'מחיקה', exact: true }).click();
   await expect(page.getByRole('button', { name: 'לקוח בדיקה 2', exact: true })).toHaveCount(0);
   await expect(summary).toContainText(`${before - 1} לקוחות`);
@@ -110,7 +111,7 @@ test('clients page through next and previous', async ({ page }) => {
     const last = total - 25;
     await expect(page.getByText(`מציג 1–25 מתוך ${total}`)).toBeVisible();
     await expect(page.getByRole('button', { name: 'הקודם' })).toBeDisabled();
-    await page.getByRole('button', { name: 'הבא' }).click();
+    await page.getByRole('button', { name: 'הבא', exact: true }).click();
     await expect(page.getByText(`מציג 26–${25 + last} מתוך ${total}`)).toBeVisible();
     await page.getByRole('button', { name: 'הקודם' }).click();
     await expect(page.getByText(`מציג 1–25 מתוך ${total}`)).toBeVisible();

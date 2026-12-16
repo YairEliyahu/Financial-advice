@@ -48,6 +48,7 @@ body {
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
+button, a, [role='button'], [role='menuitem'] { touch-action: manipulation; }
 a { color: inherit; text-decoration: none; }
 :focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
 
@@ -383,8 +384,15 @@ a.kpi-value {
   font-weight: 650;
 }
 .forecast-table td.num { white-space: nowrap; }
-.dash .kpi-primary { grid-template-columns: 1fr 1fr; }
-.dash .kpi-primary > :last-child:nth-child(3) { grid-column: 1 / -1; }
+.dash .kpi-primary { grid-template-columns: 1fr; }
+.dash .kpi-primary .kpi-value { white-space: normal; overflow-wrap: anywhere; }
+.kpi-split {
+  margin: 0.3rem 0 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
 .dash .metric-strip {
   display: flex;
   gap: 0.45rem;
@@ -459,7 +467,7 @@ a.kpi-value {
 }
 .dash .chart-grid { display: grid; gap: 0.55rem; }
 .dash .chart-card { display: flex; flex-direction: column; min-height: 0; }
-.dash .chart-card:not(.is-empty) { height: 220px; overflow: auto; }
+.dash .chart-card:not(.is-empty) { height: 186px; overflow: auto; }
 .dash .chart-card.is-empty { height: auto; }
 .dash .chart-card h2 { font-size: 15px; }
 .dash .chart-card .stack-bars { min-height: 0; flex: 1; }
@@ -471,9 +479,12 @@ a.kpi-value {
   .dash .ops-row { grid-template-columns: 1fr 1fr; }
   .dash .chart-grid { grid-template-columns: 1fr 1fr; align-items: start; }
 }
+@media (min-width: 700px) {
+  .dash .kpi-primary { grid-template-columns: 1fr 1fr; }
+}
 @media (min-width: 1200px) {
-  .dash .kpi-primary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .dash .kpi-primary > :last-child:nth-child(3) { grid-column: auto; }
+  .dash .kpi-primary { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .dash .kpi-primary .kpi-value { font-size: clamp(1rem, 1.35vw, 1.45rem); }
   .dash .metric-strip {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
@@ -619,7 +630,7 @@ a.kpi-value {
   border: 0;
   background: transparent;
   border-radius: 0.7rem;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0.25rem 0.35rem;
   text-align: start;
 }
@@ -657,6 +668,53 @@ a.kpi-value {
   min-height: 44px;
 }
 .data-table tbody tr { cursor: pointer; }
+.clients-table tbody tr { cursor: default; }
+.clients-column-help { display: flex; align-items: center; gap: 0.2rem; margin: 0 0 0.45rem; }
+.th-with-help { display: inline-flex; align-items: center; gap: 0.1rem; }
+.clients-table td input { width: min(100%, 12rem); margin: 0; }
+.clients-table td .btn { margin-top: 0.35rem; }
+.overdue-date { color: var(--danger); font-weight: 700; }
+input.overdue-date { border-color: var(--danger); }
+.row-menu { position: relative; display: inline-flex; }
+.row-menu-pop {
+  position: absolute;
+  z-index: 6;
+  inset-inline-end: 0;
+  top: calc(100% + 0.25rem);
+  min-width: 11rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.35rem;
+  box-shadow: var(--overlay-shadow);
+}
+.row-menu-pop .btn { width: 100%; margin: 0; }
+.toast-error { background: var(--danger); }
+@media (hover: none) {
+  .data-table tbody tr:hover { background: transparent; }
+}
+@media (max-width: 1279px) {
+  .clients-table thead { display: none; }
+  .clients-table, .clients-table tbody, .clients-table tr, .clients-table td { display: block; width: 100%; }
+  .clients-table tr {
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    margin-bottom: 0.7rem;
+    padding: 0.35rem 0.85rem 0.55rem;
+    background: var(--card);
+  }
+  .clients-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+  }
+  .clients-table td::before { content: attr(data-label); color: var(--muted); font-size: 0.78rem; }
+}
+@media (min-width: 1280px) {
+  .clients-column-help { display: none; }
+}
 .import-table tbody tr { cursor: default; }
 .import-companies { border: 1px solid var(--line); border-radius: 1rem; padding: 0.85rem 1rem; margin: 0.8rem 0; background: var(--card); }
 .import-company-list, .import-mapping { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
@@ -788,6 +846,23 @@ select {
   font-weight: 700;
   white-space: normal;
   text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+.spinner {
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  display: inline-block;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
 }
 .btn-primary {
   background: var(--navy);
@@ -886,8 +961,9 @@ textarea { max-width: min(100%, 40rem); }
 .preview p { margin: 0.25rem 0; display: flex; justify-content: space-between; gap: 0.5rem; font-variant-numeric: tabular-nums; }
 .help-tip { position: relative; display: inline-flex; align-items: center; vertical-align: middle; flex: none; }
 .help-tip-button {
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 44px;
+  height: 44px;
+  margin-block: -2px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--card);
@@ -1055,7 +1131,7 @@ textarea { max-width: min(100%, 40rem); }
   padding: 0.75rem 0.85rem;
 }
 .asset-total span { display: block; color: var(--muted); font-size: 0.78rem; }
-.asset-total strong { font-size: clamp(0.95rem, 14cqi, 1.15rem); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.asset-total strong { flex-wrap: wrap; white-space: normal; font-size: clamp(0.95rem, 14cqi, 1.15rem); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .asset-grid { display: grid; gap: 0.75rem; }
 @media (min-width: 800px) {
   .asset-grid { grid-template-columns: 1fr 1fr; }
@@ -1095,7 +1171,7 @@ textarea { max-width: min(100%, 40rem); }
   font-size: 0.84rem;
   font-variant-numeric: tabular-nums;
 }
-.asset-card .actions .btn { min-height: 40px; }
+.asset-card .actions .btn { min-height: 44px; }
 .asset-form { margin-top: 0.7rem; padding-top: 0.2rem; }
 .chip.transferred { background: var(--navy-soft); color: var(--navy); }
 
@@ -1235,9 +1311,9 @@ textarea { max-width: min(100%, 40rem); }
 .date-cal-head strong { font-size: 0.95rem; }
 .date-cal-head button,
 .date-cal-foot button {
-  width: 2.2rem;
-  height: 2.2rem;
-  min-height: 0;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
   border: 0;
   border-radius: 0.7rem;
   background: #f4f5f7;
@@ -1259,7 +1335,7 @@ textarea { max-width: min(100%, 40rem); }
   padding: 0.2rem 0 0.35rem;
 }
 .date-grid button {
-  min-height: 2.25rem;
+  min-height: 44px;
   border: 0;
   border-radius: 0.65rem;
   background: transparent;
@@ -1278,7 +1354,7 @@ textarea { max-width: min(100%, 40rem); }
 }
 .date-cal-foot button {
   width: auto;
-  min-height: 2.2rem;
+  min-height: 44px;
   padding: 0 0.8rem;
   background: var(--accent-soft);
   color: var(--accent);

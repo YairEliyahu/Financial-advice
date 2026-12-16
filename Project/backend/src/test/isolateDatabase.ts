@@ -22,6 +22,7 @@ if (testDatabaseUrl) {
   const depositKindSql = await readFile(path.join(migrationsDir, '025_asset_deposit_kind.sql'), 'utf8');
   const splitGemelSql = await readFile(path.join(migrationsDir, '026_split_gemel_study.sql'), 'utf8');
   const outsideSystemSql = await readFile(path.join(migrationsDir, '027_outside_system_institution.sql'), 'utf8');
+  const nextActionSql = await readFile(path.join(migrationsDir, '029_client_next_action.sql'), 'utf8');
   const pool = new pg.Pool({ connectionString: testDatabaseUrl, connectionTimeoutMillis: 2000 });
   try {
     const client = await pool.connect();
@@ -114,6 +115,13 @@ if (testDatabaseUrl) {
         `SELECT to_regprocedure('public.seed_outside_system_institution_for_current_tenant()') IS NOT NULL AS ok`,
       );
       if (!outsideSystem.rows[0]?.ok) await client.query(outsideSystemSql);
+      const nextAction = await client.query<{ ok: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'clients' AND column_name = 'next_action_text'
+         ) AS ok`,
+      );
+      if (!nextAction.rows[0]?.ok) await client.query(nextActionSql);
       await client.query('SELECT pg_advisory_unlock(842010)');
     } catch (error) {
       await client.query('SELECT pg_advisory_unlock(842010)').catch(() => undefined);

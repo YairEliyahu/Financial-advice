@@ -1,18 +1,55 @@
 import { describe, expect, it } from 'vitest';
+import { calculateDealCommission } from '../commission/commission.service.js';
+import { roundMoney } from '../commission/commission.rules.js';
+import { PILOT_RULE_DEFINITIONS } from '../commission/pilot.rules.js';
+import type { CommissionRuleRecord } from '../commission/rule.types.js';
 import {
   aumFigure,
   correctReading,
   dedupedRaiseAmount,
   expectedScopeFigure,
   flowFigure,
+  HEADLINE_KPIS,
   isNewClient,
   latestBalanceAsOf,
+  monthPartnerReward,
   netGathering,
   periodDelta,
   periodIncome,
   remainingToTarget,
   scopeActual,
 } from './dashboard.metrics.js';
+
+const rates = { vatRate: 0.18, hqOverheadRate: 0.1, partnerSplitRate: 0.5 };
+const houses = {
+  harel: { id: 'harel', manufacturerType: 'INVESTMENT_HOUSE' as const },
+  phoenix: { id: 'phoenix', manufacturerType: 'INSURANCE' as const },
+};
+const pilotRules: CommissionRuleRecord[] = PILOT_RULE_DEFINITIONS.map((definition, index) => ({
+  id: `rule-${index}`,
+  productType: definition.productType,
+  manufacturerType: definition.manufacturerType,
+  manufacturerId: definition.manufacturerKey ? 'other' : null,
+  scopeRateType: definition.scopeRateType,
+  scopeRateValue: definition.scopeRateValue,
+  annualCap: definition.annualCap,
+  ongoingRate: definition.ongoingRate,
+  calculationBase: definition.calculationBase,
+  paymentFrequency: definition.paymentFrequency,
+  entersAum: definition.entersAum,
+  requiresManualAmount: definition.requiresManualAmount,
+}));
+
+function netScope(productType: 'PORTFOLIO_MANAGEMENT' | 'SAVINGS', manufacturer: typeof houses.harel, amount: number): number {
+  return calculateDealCommission({
+    productType,
+    manufacturer,
+    aumAmount: amount,
+    rules: pilotRules,
+    rates,
+    agreementVersionId: 'version-1',
+  }).netScope;
+}
 
 describe('dashboard kpi definitions', () => {
   it('counts a raise once when the same deal is linked more than once', () => {
@@ -84,5 +121,92 @@ describe('dashboard kpi definitions', () => {
     expect(remainingToTarget(400, 1000)).toBe(600);
     expect(remainingToTarget(1500, 1000)).toBe(0);
     expect(remainingToTarget(10, 0)).toBeNull();
+  });
+
+  it('lists the five headline cards in reading order', () => {
+    expect(HEADLINE_KPIS.map((card) => card.label)).toEqual([
+      'נכסים בניהול',
+      'גיוס נטו החודש',
+      'צפי עמלות היקף',
+      'צפי תוספת נפרעים חודשית',
+      'סה״כ צפי תגמול שותף',
+    ]);
+  });
+
+  it('sums the seeded December scope quotes: portfolio 434.75 and savings 762.71', () => {
+    const portfolio = netScope('PORTFOLIO_MANAGEMENT', houses.harel, 380_000);
+    const savings = netScope('SAVINGS', houses.phoenix, 200_000);
+    expect(portfolio).toBe(434.75);
+    expect(savings).toBe(762.71);
+    const bothAbsorbed = monthPartnerReward({
+      absorbedScope: roundMoney(portfolio + savings),
+      pendingScope: 0,
+      absorbedTrailing: 0,
+      pendingTrailing: 0,
+    });
+    expect(bothAbsorbed.scope).toBe(1197.46);
+    expect(bothAbsorbed.total).toBe(1197.46);
+    expect(bothAbsorbed.scopeAbsorbed).toBe(1197.46);
+    expect(bothAbsorbed.scopePending).toBe(0);
+  });
+
+  it('builds a month from pending deals only, absorbed deals only, or both', () => {
+    const portfolio = netScope('PORTFOLIO_MANAGEMENT', houses.harel, 380_000);
+    const savings = netScope('SAVINGS', houses.phoenix, 200_000);
+
+    const pendingOnly = monthPartnerReward({
+      absorbedScope: 0,
+      pendingScope: roundMoney(portfolio + savings),
+      absorbedTrailing: 0,
+      pendingTrailing: 40,
+    });
+    expect(pendingOnly.scope).toBe(1197.46);
+    expect(pendingOnly.scopeAbsorbed).toBe(0);
+    expect(pendingOnly.trailing).toBe(40);
+    expect(pendingOnly.total).toBe(1237.46);
+
+    const absorbedOnly = monthPartnerReward({
+      absorbedScope: portfolio,
+      pendingScope: 0,
+      absorbedTrailing: 25.5,
+      pendingTrailing: 0,
+    });
+    expect(absorbedOnly.scope).toBe(434.75);
+    expect(absorbedOnly.scopePending).toBe(0);
+    expect(absorbedOnly.trailing).toBe(25.5);
+    expect(absorbedOnly.total).toBe(460.25);
+
+    const both = monthPartnerReward({
+      absorbedScope: portfolio,
+      pendingScope: savings,
+      absorbedTrailing: 10,
+      pendingTrailing: 5.5,
+    });
+    expect(both.scope).toBe(1197.46);
+    expect(both.trailing).toBe(15.5);
+    expect(both.total).toBe(1212.96);
+    expect(both.totalAbsorbed).toBe(444.75);
+    expect(both.totalPending).toBe(768.21);
+  });
+
+  it('matches the deals pending strip and the forecast scope for the same month', () => {
+    const forecastMonthScope = netScope('PORTFOLIO_MANAGEMENT', houses.harel, 380_000);
+    const strip = {
+      pendingNetScope: netScope('SAVINGS', houses.phoenix, 200_000),
+      pendingNetMonthly: 18.25,
+    };
+    const absorbedTrailing = 7.1;
+    const reward = monthPartnerReward({
+      absorbedScope: forecastMonthScope,
+      pendingScope: strip.pendingNetScope,
+      absorbedTrailing,
+      pendingTrailing: strip.pendingNetMonthly,
+    });
+    expect(reward.scope).toBe(roundMoney(forecastMonthScope + strip.pendingNetScope));
+    expect(reward.trailing).toBe(roundMoney(absorbedTrailing + strip.pendingNetMonthly));
+    expect(reward.total).toBe(roundMoney(reward.scope + reward.trailing));
+    expect(reward.scope).toBe(1197.46);
+    expect(reward.trailing).toBe(25.35);
+    expect(reward.total).toBe(1222.81);
   });
 });

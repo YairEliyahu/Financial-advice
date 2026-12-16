@@ -6,6 +6,8 @@ import { useHoldings, useInstitutions, useProducts } from '../hooks/useAppData';
 import { useAppMutation } from '../hooks/useAppMutation';
 import { labels } from '../../shared/labels';
 import { DateField } from './DateField';
+import { PendingButton } from './PendingButton';
+import { useFormPending } from '../hooks/useFormPending';
 import { ProductRemovalPanel } from './ProductRemoval';
 import { DepositKindFields, type DepositChoice } from './DepositKindFields';
 import { HelpTip } from './HelpTip';
@@ -246,9 +248,9 @@ function BalanceUpdateForm({
         <button className="btn btn-ghost" type="button" onClick={onCancel}>
           {text.cancel}
         </button>
-        <button className="btn btn-primary" type="submit" disabled={pending}>
+        <PendingButton className="btn btn-primary" type="submit" pending={pending}>
           {text.saveAll}
-        </button>
+        </PendingButton>
       </div>
     </form>
   );
@@ -513,12 +515,14 @@ function AssetForm({
   const [deposit, setDeposit] = useState('');
   const [fee, setFee] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const gate = useFormPending();
   const product = products.find((item) => item.id === productId);
   const productVariants = variants.filter((item) => item.productId === productId);
   const risks = product?.nameHe.trim() === 'סיכונים';
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    await gate.run(async () => {
     setError(null);
     try {
       if (asset) {
@@ -550,6 +554,7 @@ function AssetForm({
     } catch (caught) {
       setError(caught instanceof ApiError || caught instanceof Error ? caught.message : 'השמירה נכשלה');
     }
+    });
   }
 
   return (
@@ -647,9 +652,9 @@ function AssetForm({
         <button className="btn btn-ghost" type="button" onClick={onCancel}>
           {text.cancel}
         </button>
-        <button className="btn btn-primary" type="submit">
+        <PendingButton className="btn btn-primary" type="submit" pending={gate.pending}>
           {submitLabel}
-        </button>
+        </PendingButton>
       </div>
     </form>
   );
@@ -672,9 +677,11 @@ function BalanceForm({
   const [fee, setFee] = useState('');
   const [error, setError] = useState<string | null>(null);
   const fieldId = useId();
+  const gate = useFormPending();
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    await gate.run(async () => {
     setError(null);
     try {
       const amounts = amountFields(balance, depositKind, oneTime, deposit, fee);
@@ -685,6 +692,7 @@ function BalanceForm({
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'השמירה נכשלה');
     }
+    });
   }
 
   return (
@@ -711,9 +719,9 @@ function BalanceForm({
         <button className="btn btn-ghost" type="button" onClick={onCancel}>
           {text.cancel}
         </button>
-        <button className="btn btn-primary" type="submit">
+        <PendingButton className="btn btn-primary" type="submit" pending={gate.pending}>
           {text.saveBalance}
-        </button>
+        </PendingButton>
       </div>
     </form>
   );

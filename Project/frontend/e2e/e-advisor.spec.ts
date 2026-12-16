@@ -86,7 +86,8 @@ test('archiving a client hides the row and restore brings it back', async ({ pag
   await expect(drawer).toBeHidden();
   const row = page.locator('tr', { hasText: name });
   await expect(row).toBeVisible();
-  await tap(row.getByRole('button', { name: 'מחיקת לקוח' }));
+  await tap(row.getByRole('button', { name: 'עוד פעולות' }));
+  await tap(page.getByRole('menuitem', { name: 'מחיקת לקוח' }));
   const confirm = page.getByRole('dialog', { name: 'מחיקת לקוח' });
   await expect(confirm).toContainText('מחיקה (הוזן בטעות) מוציאה את הלקוח מכל הסיכומים');
   await expectClean(page, onPhone);
@@ -98,9 +99,10 @@ test('archiving a client hides the row and restore brings it back', async ({ pag
   await page.locator('#client-search').fill('');
   await tap(page.getByRole('button', { name: 'לקוחות שנמחקו' }));
   await expect(page.getByRole('heading', { name: 'לקוחות שנמחקו' })).toBeVisible();
-  await expect(page.locator('tr', { hasText: name })).toBeVisible();
-  await tap(page.getByRole('button', { name: 'שחזור' }));
-  await expect(page.getByText('אין לקוחות שנמחקו')).toBeVisible();
+  const archivedRow = page.locator('tr', { hasText: name });
+  await expect(archivedRow).toBeVisible();
+  await tap(archivedRow.getByRole('button', { name: 'שחזור' }));
+  await expect(archivedRow).toHaveCount(0);
   await tap(page.getByRole('button', { name: 'לקוחות שנמחקו' }));
   await expect(page.getByRole('heading', { name: 'לקוחות' })).toBeVisible();
   await expect(page.locator('tr', { hasText: name })).toBeVisible();

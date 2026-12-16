@@ -4,6 +4,9 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { labels, type CommissionKind } from '../../../shared/labels';
 import { DateField } from '../../components/DateField';
 import { HelpTip } from '../../components/HelpTip';
+import { PendingButton } from '../../components/PendingButton';
+import { toast } from 'sonner';
+import { useFormPending } from '../../hooks/useFormPending';
 import { FeedbackNotes } from '../../components/FeedbackNotes';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { Shell } from '../../components/Shell';
@@ -152,6 +155,7 @@ function SettingsBody() {
   const [dealDate, setDealDate] = useState('2024-06-01');
   const [shekels, setShekels] = useState('1000000');
   const [tab, setTab] = useState<'decisions' | 'catalog' | 'rates' | 'quote' | 'versions' | 'feedback'>('decisions');
+  const [quoting, setQuoting] = useState(false);
 
   useEffect(() => {
     if (!productId && products[0]) setProductId(products[0].id);
@@ -172,10 +176,13 @@ function SettingsBody() {
 
   async function runQuote(event: FormEvent) {
     event.preventDefault();
+    if (quoting) return;
+    setQuoting(true);
     setError(null);
     try {
       if (!/^\d+$/.test(shekels)) {
         setError('הסכום צריך להיות מספר שלם של שקלים');
+        toast.custom(() => <p className="toast toast-error" role="alert">הסכום צריך להיות מספר שלם של שקלים</p>, { id: 'err-quote-amount' });
         return;
       }
       const agorot = (BigInt(shekels) * BigInt(100)).toString();
@@ -192,7 +199,11 @@ function SettingsBody() {
       });
       setQuoteLines(result.quote.lines.map((line) => line.text));
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'החישוב נכשל');
+      const message = caught instanceof ApiError ? caught.message : 'החישוב נכשל';
+      setError(message);
+      toast.custom(() => <p className="toast toast-error" role="alert">{message}</p>, { id: `err-${message}` });
+    } finally {
+      setQuoting(false);
     }
   }
 
@@ -313,13 +324,13 @@ function SettingsBody() {
       {tab === 'catalog' ? (
       <article className="card">
         <h2>{labels.catalog}</h2>
-        <CatalogList title={labels.products} rows={products.map((product) => ({ ...product, detail: String(product.ruleCount) }))} onAdd={(name) => addNamed('/api/settings/products', name)} />
-        <CatalogList title={labels.institutions} rows={institutions.map((item) => ({ id: item.id, nameHe: item.nameHe, detail: item.institutionTypeName ?? labels.waiting }))} onAdd={(name) => addNamed('/api/settings/institutions', name)} />
+        <CatalogList title={labels.products} rows={products.map((product) => ({ ...product, detail: String(product.ruleCount) }))} pending={saveSettings.isPending} onAdd={(name) => addNamed('/api/settings/products', name)} />
+        <CatalogList title={labels.institutions} rows={institutions.map((item) => ({ id: item.id, nameHe: item.nameHe, detail: item.institutionTypeName ?? labels.waiting }))} pending={saveSettings.isPending} onAdd={(name) => addNamed('/api/settings/institutions', name)} />
         <p className="meta">{labels.institutionTypes}: {types.map((type) => type.nameHe).join(', ')}</p>
-        <CatalogList title={labels.sources} rows={sources} onAdd={(name) => addNamed('/api/settings/sources', name)} />
-        <CatalogList title={labels.statuses} rows={statuses} onAdd={(name) => addNamed('/api/settings/statuses', name)} />
-        <CatalogList title={labels.dealKinds} rows={dealKinds.map((item) => ({ ...item, detail: item.countsAsRaise ? 'נחשב לגיוס' : 'לא נחשב לגיוס' }))} onAdd={(name) => addNamed('/api/settings/deal-kinds', name)} />
-        <CatalogList title={labels.investmentTrack} rows={tracks.map((item) => ({ id: item.id, nameHe: item.nameHe }))} onAdd={(name) => addNamed('/api/settings/investment-tracks', name)} />
+        <CatalogList title={labels.sources} rows={sources} pending={saveSettings.isPending} onAdd={(name) => addNamed('/api/settings/sources', name)} />
+        <CatalogList title={labels.statuses} rows={statuses} pending={saveSettings.isPending} onAdd={(name) => addNamed('/api/settings/statuses', name)} />
+        <CatalogList title={labels.dealKinds} rows={dealKinds.map((item) => ({ ...item, detail: item.countsAsRaise ? 'נחשב לגיוס' : 'לא נחשב לגיוס' }))} pending={saveSettings.isPending} onAdd={(name) => addNamed('/api/settings/deal-kinds', name)} />
+        <CatalogList title={labels.investmentTrack} rows={tracks.map((item) => ({ id: item.id, nameHe: item.nameHe }))} pending={saveSettings.isPending} onAdd={(name) => addNamed('/api/settings/investment-tracks', name)} />
         <TaskKindEditor kinds={taskKinds} />
       </article>
       ) : null}
@@ -436,7 +447,7 @@ function SettingsBody() {
               <input id="quote-amount" value={shekels} onChange={(event) => setShekels(event.target.value)} inputMode="numeric" />
             </div>
           </div>
-          <button className="btn btn-primary" type="submit">{labels.howCalculated}</button>
+          <PendingButton className="btn btn-primary" type="submit" pending={quoting} pendingLabel="מחשב...">{labels.howCalculated}</PendingButton>
         </form>
         {quoteLines.length > 0 ? (
           <div className="preview">
@@ -472,11 +483,12 @@ function SettingsBody() {
 function ClawbackBaseEditor({ value, onSave }: { value: 'gross_incl_vat' | 'agent_net'; onSave: (value: 'gross_incl_vat' | 'agent_net') => Promise<void> }) {
   const [current, setCurrent] = useState(value);
   const [error, setError] = useState<string | null>(null);
+  const gate = useFormPending();
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        onSave(current).catch((caught: Error) => setError(caught.message));
+        void gate.run(() => onSave(current).catch((caught: Error) => setError(caught.message)));
       }}
     >
       <label htmlFor="clawback-base">{labels.decision.clawback_base}</label>
@@ -484,7 +496,7 @@ function ClawbackBaseEditor({ value, onSave }: { value: 'gross_incl_vat' | 'agen
         <option value="gross_incl_vat">{labels.clawbackBase.gross_incl_vat}</option>
         <option value="agent_net">{labels.clawbackBase.agent_net}</option>
       </select>
-      <button className="btn btn-ghost" type="submit">{labels.save}</button>
+      <PendingButton className="btn btn-ghost" type="submit" pending={gate.pending}>{labels.save}</PendingButton>
       {error ? <p className="error">{error}</p> : null}
     </form>
   );
@@ -544,15 +556,15 @@ function TaskKindEditor({ kinds }: { kinds: TaskKind[] }) {
               />
               {labels.tasks.active}
             </label>
-            <button className="btn btn-secondary" type="button" onClick={() => void save(kind, kind.active)}>
+            <PendingButton className="btn btn-secondary" type="button" pending={saveSettings.isPending} onClick={() => void save(kind, kind.active)}>
               {labels.save}
-            </button>
+            </PendingButton>
           </li>
         ))}
       </ul>
       <form className="actions" onSubmit={add}>
         <input value={name} onChange={(event) => setName(event.target.value)} aria-label={labels.taskKinds} />
-        <button className="btn btn-secondary" type="submit">{labels.add}</button>
+        <PendingButton className="btn btn-secondary" type="submit" pending={saveSettings.isPending}>{labels.add}</PendingButton>
       </form>
       {error ? <p className="error">{error}</p> : null}
     </div>
@@ -562,10 +574,12 @@ function TaskKindEditor({ kinds }: { kinds: TaskKind[] }) {
 function CatalogList({
   title,
   rows,
+  pending = false,
   onAdd,
 }: {
   title: string;
   rows: Array<{ id: string; nameHe: string; detail?: string }>;
+  pending?: boolean;
   onAdd: (name: string) => Promise<void>;
 }) {
   const [name, setName] = useState('');
@@ -589,7 +603,7 @@ function CatalogList({
         }}
       >
         <input value={name} onChange={(event) => setName(event.target.value)} aria-label={title} />
-        <button className="btn btn-secondary" type="submit">{labels.add}</button>
+        <PendingButton className="btn btn-secondary" type="submit" pending={pending}>{labels.add}</PendingButton>
       </form>
     </div>
   );
@@ -598,21 +612,24 @@ function CatalogList({
 function SplitEditor({ rate, onSave }: { versionId: string; rate: string; onSave: (decimal: string) => Promise<void> }) {
   const [value, setValue] = useState(percentPoints(rate));
   const [error, setError] = useState<string | null>(null);
+  const gate = useFormPending();
   return (
     <form
       className="actions"
       onSubmit={(event) => {
         event.preventDefault();
-        try {
-          void onSave(percentPointsToDecimal(value)).catch((caught: Error) => setError(caught.message));
-        } catch (caught) {
-          setError(caught instanceof Error ? caught.message : 'האחוז לא תקין');
-        }
+        void gate.run(async () => {
+          try {
+            await onSave(percentPointsToDecimal(value));
+          } catch (caught) {
+            setError(caught instanceof Error ? caught.message : 'האחוז לא תקין');
+          }
+        });
       }}
     >
       <label htmlFor="split-rate">חלק היועץ באחוזים</label>
       <input id="split-rate" value={value} onChange={(event) => setValue(event.target.value)} inputMode="decimal" />
-      <button className="btn btn-secondary" type="submit">{labels.save}</button>
+      <PendingButton className="btn btn-secondary" type="submit" pending={gate.pending}>{labels.save}</PendingButton>
       {error ? <p className="error">{error}</p> : null}
     </form>
   );
@@ -643,10 +660,12 @@ function ClawbackTierEditor({
   const [overrideEarly, setOverrideEarly] = useState('');
   const [overrideLate, setOverrideLate] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const gate = useFormPending();
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
+        void gate.run(async () => {
         try {
           const general = rows
             .filter((row) => row.percent.trim() !== '' && row.percent.trim() !== '0')
@@ -670,10 +689,11 @@ function ClawbackTierEditor({
                   ].filter((row): row is NonNullable<typeof row> => row != null),
                 )
               : [];
-          void onSave([...general, ...overrides]).catch((caught: Error) => setError(caught.message));
+          await onSave([...general, ...overrides]);
         } catch (caught) {
           setError(caught instanceof Error ? caught.message : 'המדרגה לא תקינה');
         }
+        });
       }}
     >
       {scopes.map((scope) => (
@@ -712,7 +732,7 @@ function ClawbackTierEditor({
         <input aria-label="אחוז דריסה 0 עד 12" value={overrideEarly} onChange={(event) => setOverrideEarly(event.target.value)} placeholder="0–12" inputMode="decimal" />
         <input aria-label="אחוז דריסה 12 עד 24" value={overrideLate} onChange={(event) => setOverrideLate(event.target.value)} placeholder="12–24" inputMode="decimal" />
       </div>
-      <button className="btn btn-secondary" type="submit">{labels.save}</button>
+      <PendingButton className="btn btn-secondary" type="submit" pending={gate.pending}>{labels.save}</PendingButton>
       {error ? <p className="error">{error}</p> : null}
     </form>
   );
@@ -746,13 +766,15 @@ function RateEditor({
   const [base, setBase] = useState(rate.calculationBase ?? '');
   const [frequency, setFrequency] = useState(rate.paymentFrequency);
   const [error, setError] = useState<string | null>(null);
+  const gate = useFormPending();
   return (
     <form
       className="actions rate-entry"
       onSubmit={(event) => {
         event.preventDefault();
+        void gate.run(async () => {
         try {
-          void onSave({
+          await onSave({
             ruleId: rate.id,
             productId: rate.productId,
             variantId: rate.variantId,
@@ -768,10 +790,11 @@ function RateEditor({
             calculationBase: base || null,
             paymentFrequency: frequency,
             requiresManualAmount: rate.requiresManualAmount,
-          }).catch((caught: Error) => setError(caught.message));
+          });
         } catch (caught) {
           setError(caught instanceof Error ? caught.message : 'התעריף לא תקין');
         }
+        });
       }}
     >
       <span>
@@ -813,8 +836,8 @@ function RateEditor({
         <option value="annual">שנתי</option>
         <option value="monthly">חודשי</option>
       </select>
-      <button className="btn btn-secondary" type="submit">{labels.save}</button>
-      <button className="btn btn-ghost" type="button" onClick={() => void onDelete()}>מחיקה</button>
+      <PendingButton className="btn btn-secondary" type="submit" pending={gate.pending}>{labels.save}</PendingButton>
+      <PendingButton className="btn btn-ghost" type="button" pending={gate.pending} onClick={() => void gate.run(() => onDelete().catch((caught: Error) => setError(caught.message)))}>מחיקה</PendingButton>
       {rate.pendingConfirmation ? <span>{labels.pendingConfirmation}</span> : null}
       {error ? <p className="error">{error}</p> : null}
     </form>
@@ -846,14 +869,16 @@ function AddRate({
   const [rateType, setRateType] = useState<RateRow['rateType']>('per_million');
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const gate = useFormPending();
   return (
     <form
       className="form-sheet"
       onSubmit={(event) => {
         event.preventDefault();
         if (!productId) return;
+        void gate.run(async () => {
         try {
-          void onSave({
+          await onSave({
             productId,
             variantId: variantId || null,
             institutionTypeId: typeId || null,
@@ -866,10 +891,11 @@ function AddRate({
                 : rateInputToStored(rateType, value),
             paymentFrequency: kind === 'trailing' ? 'monthly' : 'one_time',
             calculationBase: kind === 'ongoing_deposits' ? 'annual_deposits' : 'aum',
-          }).catch((caught: Error) => setError(caught.message));
+          });
         } catch (caught) {
           setError(caught instanceof Error ? caught.message : 'התעריף לא תקין');
         }
+        });
       }}
     >
       <h3>תעריף חדש</h3>
@@ -922,7 +948,7 @@ function AddRate({
           <input id="new-rate-value" value={value} onChange={(event) => setValue(event.target.value)} />
         </div>
       </div>
-      <button className="btn btn-primary" type="submit">{labels.add}</button>
+      <PendingButton className="btn btn-primary" type="submit" pending={gate.pending}>{labels.add}</PendingButton>
       {error ? <p className="error">{error}</p> : null}
     </form>
   );

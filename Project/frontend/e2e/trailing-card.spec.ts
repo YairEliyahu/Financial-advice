@@ -37,9 +37,9 @@ async function fillDateById(page: Page, id: string, iso: string): Promise<void> 
 test('adding a holding raises base salary without a reload', async ({ page }) => {
   await runDatabaseScript('db/e2eReset.ts');
   await page.goto('/dashboard');
-  const card = page.locator('article.kpi', { has: page.getByRole('heading', { name: 'הכנסה חודשית מנפרעים' }) });
+  const card = page.locator('article', { has: page.getByRole('heading', { name: 'הכנסה חודשית מנפרעים', exact: true }) });
   await expect(card).toBeVisible();
-  const before = await card.locator('.kpi-value').innerText();
+  const before = await card.getByRole('link').innerText();
 
   await page.goto('/clients');
   const row = page.locator('tr', { hasText: 'לקוח בדיקה 1' });
@@ -59,5 +59,5 @@ test('adding a holding raises base salary without a reload', async ({ page }) =>
 
   await page.getByRole('link', { name: 'דאשבורד' }).locator('visible=true').click();
   await expect(page).toHaveURL(/\/dashboard/);
-  await expect(card.locator('.kpi-value')).not.toHaveText(before);
+  await expect(card.getByRole('link')).not.toHaveText(before);
 });

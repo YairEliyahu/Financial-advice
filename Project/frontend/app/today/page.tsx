@@ -4,10 +4,12 @@ import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { labels } from '../../../shared/labels';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
+import { PendingButton } from '../../components/PendingButton';
 import { RefetchMark } from '../../components/RefetchMark';
 import { Shell } from '../../components/Shell';
 import { useClientOptions, useFollowUps, useTasks } from '../../hooks/useAppData';
 import { useAppMutation, useCompleteTask } from '../../hooks/useAppMutation';
+import { useFormPending } from '../../hooks/useFormPending';
 import { api, ApiError } from '../../lib/api';
 import type { FollowUpRow } from '../../lib/endpoints';
 import { formatDate, formatIls } from '../../lib/format';
@@ -60,8 +62,8 @@ function TodayBody() {
       {error || tasksQuery.error ? <p className="error">{error ?? (tasksQuery.error instanceof Error ? tasksQuery.error.message : '')}</p> : null}
       {tasksQuery.isPending ? <LoadingIndicator /> : null}
       {!tasksQuery.isPending && tasks.length === 0 ? <p className="empty-card">{text.emptyToday}</p> : null}
-      <TaskGroup title={text.overdue} tasks={overdue} onDone={markDone} />
-      <TaskGroup title={text.dueToday} tasks={dueToday} onDone={markDone} />
+      <TaskGroup title={text.overdue} tasks={overdue} pending={complete.isPending} onDone={markDone} />
+      <TaskGroup title={text.dueToday} tasks={dueToday} pending={complete.isPending} onDone={markDone} />
     </section>
   );
 }
@@ -146,7 +148,7 @@ function FollowUps() {
             <input id="follow-note" value={note} onChange={(event) => setNote(event.target.value)} />
           </div>
         </div>
-        <button className="btn" type="submit">שמירת פולואפ</button>
+        <PendingButton className="btn" type="submit" pending={save.isPending}>שמירת פולואפ</PendingButton>
       </form>
       <div className="follow-up-filters" role="group" aria-label="סינון פולואפים">
         {([
@@ -188,6 +190,7 @@ function FollowUps() {
 }
 
 function FollowUpLine({ row, onAct }: { row: FollowUpRow; onAct: (path: string) => Promise<void> }) {
+  const gate = useFormPending();
   const closed = `/deals?client=${row.clientId}&amount=${row.potential}&followUp=${row.id}`;
   return (
     <tr className={row.status === 'lost' ? 'follow-up-lost' : undefined}>
@@ -200,8 +203,8 @@ function FollowUpLine({ row, onAct }: { row: FollowUpRow; onAct: (path: string) 
       <td data-label="פעולות">
         <div className="follow-up-actions">
           {row.status === 'open' ? <Link className="btn btn-ghost" href={closed}>סגר</Link> : null}
-          {row.status === 'open' ? <button className="btn btn-ghost" type="button" onClick={() => void onAct(`/api/follow-ups/${row.id}/lost`)}>לא סגר</button> : null}
-          <button className="btn btn-ghost" type="button" onClick={() => void onAct(`/api/follow-ups/${row.id}/archive`)}>ארכיון</button>
+          {row.status === 'open' ? <PendingButton className="btn btn-ghost" type="button" pending={gate.pending} onClick={() => void gate.run(() => onAct(`/api/follow-ups/${row.id}/lost`))}>לא סגר</PendingButton> : null}
+          <PendingButton className="btn btn-ghost" type="button" pending={gate.pending} onClick={() => void gate.run(() => onAct(`/api/follow-ups/${row.id}/archive`))}>ארכיון</PendingButton>
         </div>
       </td>
     </tr>
@@ -211,10 +214,12 @@ function FollowUpLine({ row, onAct }: { row: FollowUpRow; onAct: (path: string) 
 function TaskGroup({
   title,
   tasks,
+  pending,
   onDone,
 }: {
   title: string;
   tasks: TodayTask[];
+  pending: boolean;
   onDone: (task: TodayTask) => Promise<void>;
 }) {
   if (tasks.length === 0) return null;
@@ -240,9 +245,9 @@ function TaskGroup({
                 {task.overdue ? <span className="task-flag"> · {text.overdue}</span> : null}
               </p>
             </div>
-            <button className="btn btn-ghost" type="button" onClick={() => void onDone(task)}>
+            <PendingButton className="btn btn-ghost" type="button" pending={pending} onClick={() => void onDone(task)}>
               {text.done}
-            </button>
+            </PendingButton>
           </article>
         ))}
       </div>

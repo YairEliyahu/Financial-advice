@@ -1,8 +1,10 @@
 'use client';
 
 import { useRef, useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
 import { labels, productName } from '../../../shared/labels';
 import { HelpTip } from '../../components/HelpTip';
+import { PendingButton } from '../../components/PendingButton';
 import { ImportRunDialog, type ImportRunState, type ImportRunSummary } from '../../components/ImportRunDialog';
 import { Shell } from '../../components/Shell';
 import { ApiError, apiForm, apiFormNdjson, downloadFile, downloadForm, type ImportStreamEvent } from '../../lib/api';
@@ -176,6 +178,7 @@ function ImportBody() {
     const body = workbookBody(nextOverrides, nextCells, nextIgnored, nextSkipped);
     if (!body) {
       setError('צריך לבחור קובץ אקסל');
+      toast.custom(() => <p className="toast toast-error" role="alert">צריך לבחור קובץ אקסל</p>, { id: 'err-import-file' });
       return;
     }
     setPreviewing(true);
@@ -184,7 +187,9 @@ function ImportBody() {
       setPreview(result.preview);
     } catch (caught) {
       setPreview(null);
-      setError(caught instanceof ApiError ? caught.message : 'קריאת הקובץ נכשלה');
+      const message = caught instanceof ApiError ? caught.message : 'קריאת הקובץ נכשלה';
+      setError(message);
+      toast.custom(() => <p className="toast toast-error" role="alert">{message}</p>, { id: `err-${message}` });
     } finally {
       setPreviewing(false);
     }
@@ -250,6 +255,7 @@ function ImportBody() {
     const body = workbookBody({}, {}, [], []);
     if (!body) {
       setError('צריך לבחור קובץ אקסל');
+      toast.custom(() => <p className="toast toast-error" role="alert">צריך לבחור קובץ אקסל</p>, { id: 'err-import-file' });
       return;
     }
     const again = () => {
@@ -414,9 +420,9 @@ function ImportBody() {
             setOpenRows({});
           }}
         />
-        <button className="btn btn-primary" type="submit" disabled={previewing || running}>
+        <PendingButton className="btn btn-primary" type="submit" pending={previewing || running} pendingLabel={running ? 'מייבא...' : 'טוען...'}>
           {text.preview}
-        </button>
+        </PendingButton>
       </form>
       {error ? <p className="error">{error}</p> : null}
       {summary ? (
@@ -606,14 +612,16 @@ function ImportBody() {
           ) : null}
           {!preview.canCommit && preview.lines.some((line) => line.status === 'error') ? <p className="error">{text.blocked}</p> : null}
           {preview.canCommit && !companyTypesChosen ? <p className="error">{text.companyTypeMissing}</p> : null}
-          <button
+          <PendingButton
             className="btn btn-primary"
             type="button"
-            disabled={!preview.canCommit || !companyTypesChosen || running || previewing}
+            disabled={!preview.canCommit || !companyTypesChosen}
+            pending={running || previewing}
+            pendingLabel={running ? 'מייבא...' : 'טוען...'}
             onClick={() => void confirmImport()}
           >
             {text.confirm}
-          </button>
+          </PendingButton>
         </section>
       ) : null}
       <p className="sr-only" data-testid="import-progress-log">

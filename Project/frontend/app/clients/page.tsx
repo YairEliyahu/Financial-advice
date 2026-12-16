@@ -9,6 +9,9 @@ import { ClientTimeline } from '../../components/ClientTimeline';
 import { ClientTasks } from '../../components/ClientTasks';
 import { DateField } from '../../components/DateField';
 import { Drawer } from '../../components/Drawer';
+import { HelpTip } from '../../components/HelpTip';
+import { MoreMenu } from '../../components/MoreMenu';
+import { PendingButton } from '../../components/PendingButton';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { Pager } from '../../components/Pager';
 import { RefetchMark } from '../../components/RefetchMark';
@@ -38,12 +41,13 @@ function ClientsBody() {
   const [needsReview, setNeedsReview] = useState(false);
   const [sourceId, setSourceId] = useState('');
   const [statusId, setStatusId] = useState('');
-  const [sort, setSort] = useState<'name' | 'age' | 'joined'>('name');
+  const [sort, setSort] = useState<'name' | 'age' | 'joined' | 'nextAction'>('name');
   const [manufacturerId, setManufacturerId] = useState('');
   const [productId, setProductId] = useState('');
   const [archived, setArchived] = useState(false);
   const [quietMonths, setQuietMonths] = useState<3 | 6 | null>(null);
   const [staleQuarter, setStaleQuarter] = useState(false);
+  const [overdueNext, setOverdueNext] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Client | null>(null);
   const [page, setPage] = useState(1);
   const list = useClientsList({
@@ -57,6 +61,7 @@ function ClientsBody() {
     archived,
     ...(quietMonths ? { quietMonths } : {}),
     ...(staleQuarter ? { staleQuarter: true } : {}),
+    ...(overdueNext ? { overdueNextAction: true } : {}),
     page,
     pageSize: PAGE_SIZE,
   });
@@ -86,6 +91,7 @@ function ClientsBody() {
   const [nameDraft, setNameDraft] = useState('');
   const [creating, setCreating] = useState(false);
   const [merging, setMerging] = useState(false);
+  const [savingNextId, setSavingNextId] = useState<string | null>(null);
 
   useEffect(() => {
     const handle = window.setTimeout(() => setQuery(search.trim()), 250);
@@ -94,7 +100,7 @@ function ClientsBody() {
 
   useEffect(() => {
     setPage(1);
-  }, [query, needsReview, sourceId, statusId, sort, manufacturerId, productId, archived, quietMonths, staleQuarter]);
+  }, [query, needsReview, sourceId, statusId, sort, manufacturerId, productId, archived, quietMonths, staleQuarter, overdueNext]);
 
   useEffect(() => {
     setSelected((current) => current.filter((id) => clients.some((client) => client.id === id)));
@@ -153,6 +159,21 @@ function ClientsBody() {
       await restoreClientAction.mutateAsync(client.id);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'השחזור נכשל');
+    }
+  }
+
+  async function saveNextAction(client: Client, nextActionText: string, nextActionDate: string) {
+    setSavingNextId(client.id);
+    setError(null);
+    try {
+      await patchClient.mutateAsync({
+        id: client.id,
+        body: { nextActionText: nextActionText.trim() || null, nextActionDate: nextActionDate || null },
+      });
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'שמירת הפעולה הבאה נכשלה');
+    } finally {
+      setSavingNextId(null);
     }
   }
 
@@ -243,10 +264,11 @@ function ClientsBody() {
         </div>
         <div>
           <label htmlFor="client-sort">{text.sort}</label>
-          <select id="client-sort" value={sort} onChange={(event) => setSort(event.target.value as 'name' | 'age' | 'joined')}>
+          <select id="client-sort" value={sort} onChange={(event) => setSort(event.target.value as 'name' | 'age' | 'joined' | 'nextAction')}>
             <option value="name">{text.sortName}</option>
             <option value="age">{text.sortAge}</option>
             <option value="joined">{text.sortJoined}</option>
+            <option value="nextAction">{text.sortNextAction}</option>
           </select>
         </div>
       </div>
@@ -312,6 +334,14 @@ function ClientsBody() {
         >
           {text.staleQuarter}
         </button>
+        <button
+          className={overdueNext ? 'btn btn-primary' : 'btn btn-ghost'}
+          type="button"
+          aria-pressed={overdueNext}
+          onClick={() => setOverdueNext((value) => !value)}
+        >
+          {text.nextActionOverdue}
+        </button>
         {archived ? null : (
           <button className="btn btn-secondary" type="button" disabled={picked.length !== 2} onClick={() => setMerging(true)}>
             {text.merge}
@@ -320,6 +350,10 @@ function ClientsBody() {
       </div>
       {picked.length === 1 ? <p className="muted">{text.selectTwo}</p> : null}
 
+      <p className="clients-column-help">
+        {text.lastContact}
+        <HelpTip text={text.lastContactHelp} label="הסבר על קשר אחרון" />
+      </p>
       <div className="table-scroll card">
         {list.isPending ? (
           <>
@@ -330,13 +364,13 @@ function ClientsBody() {
         {!list.isPending && clients.length === 0 ? (
           <div className="empty-card">
             <p className="empty">
-              {archived && !query && !needsReview && !sourceId && !statusId && !manufacturerId && !productId && !staleQuarter
+              {archived && !query && !needsReview && !sourceId && !statusId && !manufacturerId && !productId && !staleQuarter && !overdueNext
                 ? text.emptyArchived
-                : query || needsReview || sourceId || statusId || manufacturerId || productId || staleQuarter
+                : query || needsReview || sourceId || statusId || manufacturerId || productId || staleQuarter || overdueNext || quietMonths
                   ? text.emptyFilter
                   : text.empty}
             </p>
-            {!archived && !query && !needsReview && !sourceId && !statusId && !manufacturerId && !productId && !staleQuarter ? (
+            {!archived && !query && !needsReview && !sourceId && !statusId && !manufacturerId && !productId && !staleQuarter && !overdueNext && !quietMonths ? (
               <button className="btn btn-primary" type="button" onClick={() => setCreating(true)}>
                 {text.newClient}
               </button>
@@ -344,7 +378,7 @@ function ClientsBody() {
           </div>
         ) : null}
         {clients.length > 0 ? (
-          <table className="data-table">
+          <table className="data-table clients-table">
             <thead>
               <tr>
                 <th>בחירה</th>
@@ -353,6 +387,14 @@ function ClientsBody() {
                 <th>{text.source}</th>
                 <th>{text.status}</th>
                 <th>{text.needsReview}</th>
+                <th>
+                  <span className="th-with-help">
+                    {text.lastContact}
+                    <HelpTip text={text.lastContactHelp} label="הסבר על קשר אחרון" />
+                  </span>
+                </th>
+                <th>{text.nextAction}</th>
+                <th>{text.nextActionDate}</th>
                 <th>פעולות</th>
               </tr>
             </thead>
@@ -361,7 +403,6 @@ function ClientsBody() {
                 <tr
                   key={client.id}
                   className={selected.includes(client.id) ? 'selected' : undefined}
-                  onMouseEnter={() => prefetchClient(client.id)}
                   onFocus={() => prefetchClient(client.id)}
                 >
                   <td data-label="בחירה">
@@ -409,20 +450,47 @@ function ClientsBody() {
                     {client.needsReview ? <span className="chip review">{text.needsReview}</span> : <span className="muted">{text.no}</span>}
                     {client.staleQuarter ? <span className="chip warn">{text.staleQuarter}</span> : null}
                   </td>
+                  <td data-label={text.lastContact}>{formatDate(client.latestActivityOn)}</td>
+                  {archived ? (
+                    <>
+                      <td data-label={text.nextAction}>{client.nextActionText || '—'}</td>
+                      <td data-label={text.nextActionDate} className={overdue(client.nextActionDate) ? 'overdue-date' : undefined}>
+                        {formatDate(client.nextActionDate)}
+                      </td>
+                    </>
+                  ) : (
+                    <NextActionEditor
+                      client={client}
+                      pending={savingNextId === client.id}
+                      onSave={(nextActionText, nextActionDate) => saveNextAction(client, nextActionText, nextActionDate)}
+                    />
+                  )}
                   <td data-label="פעולות">
                     <div className="actions">
                       {archived ? (
-                        <button className="btn btn-primary" type="button" onClick={() => void restoreClient(client)}>
+                        <PendingButton className="btn btn-primary" type="button" pending={restoreClientAction.isPending} onClick={() => void restoreClient(client)}>
                           {text.restore}
-                        </button>
+                        </PendingButton>
                       ) : (
                         <>
                           <button className="btn btn-ghost" type="button" onClick={() => void openDetail(client)}>
                             {text.details}
                           </button>
-                          <button className="btn btn-danger" type="button" onClick={() => setPendingDelete(client)}>
-                            {text.deleteClient}
-                          </button>
+                          <MoreMenu label={text.moreActions}>
+                            {(close) => (
+                              <button
+                                className="btn btn-danger"
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  close();
+                                  setPendingDelete(client);
+                                }}
+                              >
+                                {text.deleteClient}
+                              </button>
+                            )}
+                          </MoreMenu>
                         </>
                       )}
                     </div>
@@ -475,9 +543,9 @@ function ClientsBody() {
             <button className="btn btn-ghost" type="button" onClick={() => setPendingDelete(null)}>
               {text.cancel}
             </button>
-            <button className="btn btn-danger" type="button" onClick={() => void confirmDelete()}>
+            <PendingButton className="btn btn-danger" type="button" pending={archiveClient.isPending} onClick={() => void confirmDelete()}>
               {text.confirmDelete}
-            </button>
+            </PendingButton>
           </div>
         </Drawer>
       ) : null}
@@ -577,9 +645,9 @@ function NewClient({
         </label>
         <ClientProducts rows={rows} onChange={setRows} errors={rowErrors} />
         {error ? <p className="error">{error}</p> : null}
-        <button className="btn btn-primary" type="submit">
+        <PendingButton className="btn btn-primary" type="submit" pending={createClient.isPending} pendingLabel={text.saving}>
           הוספת לקוח
-        </button>
+        </PendingButton>
       </form>
     </Drawer>
   );
@@ -610,6 +678,8 @@ function EditClient({
   const [notes, setNotes] = useState(client.notes ?? '');
   const [lastContactOn, setLastContactOn] = useState(client.lastContactOn ?? '');
   const [nextContactOn, setNextContactOn] = useState(client.nextContactOn ?? '');
+  const [nextActionText, setNextActionText] = useState(client.nextActionText ?? '');
+  const [nextActionDate, setNextActionDate] = useState(client.nextActionDate ?? '');
   const [isBasePortfolio, setIsBasePortfolio] = useState(client.isBasePortfolio);
   const [idNumber, setIdNumber] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -644,6 +714,8 @@ function EditClient({
           notes: notes || null,
           lastContactOn: lastContactOn || null,
           nextContactOn: nextContactOn || null,
+          nextActionText: nextActionText.trim() || null,
+          nextActionDate: nextActionDate || null,
           isBasePortfolio,
           ...(idNumber.trim() ? { idNumber: idNumber.trim() } : {}),
           ...(products.length > 0 ? { products } : {}),
@@ -717,8 +789,16 @@ function EditClient({
         </select>
         <label htmlFor="edit-last">{text.lastContact}</label>
         <DateField id="edit-last" value={lastContactOn} onChange={setLastContactOn} />
+        <p className="meta">
+          {text.lastContact} בציר: {formatDate(client.latestActivityOn)}
+          <HelpTip text={text.lastContactHelp} label="הסבר על קשר אחרון" />
+        </p>
         <label htmlFor="edit-next">{text.nextContact}</label>
         <DateField id="edit-next" value={nextContactOn} onChange={setNextContactOn} />
+        <label htmlFor="edit-next-action">{text.nextAction}</label>
+        <input id="edit-next-action" value={nextActionText} maxLength={120} onChange={(event) => setNextActionText(event.target.value)} />
+        <label htmlFor="edit-next-action-date">{text.nextActionDate}</label>
+        <DateField id="edit-next-action-date" value={nextActionDate} onChange={setNextActionDate} />
         <label htmlFor="edit-notes">{text.notes}</label>
         <textarea id="edit-notes" value={notes} onChange={(event) => setNotes(event.target.value)} />
         <label className="check">
@@ -735,16 +815,28 @@ function EditClient({
         {error ? <p className="error">{error}</p> : null}
         <div className="actions">
           {client.needsReview ? (
-            <button className="btn btn-ghost" type="button" onClick={() => void markReviewed()}>
+            <PendingButton className="btn btn-ghost" type="button" pending={saveClient.isPending} pendingLabel={text.saving} onClick={() => void markReviewed()}>
               {text.markReviewed}
-            </button>
+            </PendingButton>
           ) : null}
-          <button className="btn btn-primary" type="submit">
+          <PendingButton className="btn btn-primary" type="submit" pending={saveClient.isPending} pendingLabel={text.saving}>
             {labels.save}
-          </button>
-          <button className="btn btn-danger" type="button" onClick={onDelete}>
-            {text.deleteClient}
-          </button>
+          </PendingButton>
+          <MoreMenu label={text.moreActions}>
+            {(close) => (
+              <button
+                className="btn btn-danger"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  close();
+                  onDelete();
+                }}
+              >
+                {text.deleteClient}
+              </button>
+            )}
+          </MoreMenu>
         </div>
       </form>
     </Drawer>
@@ -837,5 +929,58 @@ function LeaveOrDelete({
         </button>
       </div>
     </Drawer>
+  );
+}
+
+function overdue(date: string | null): boolean {
+  return Boolean(date && date < jerusalemToday());
+}
+
+function NextActionEditor({
+  client,
+  pending,
+  onSave,
+}: {
+  client: Client;
+  pending: boolean;
+  onSave: (text: string, date: string) => Promise<void>;
+}) {
+  const [nextActionText, setNextActionText] = useState(client.nextActionText ?? '');
+  const [nextActionDate, setNextActionDate] = useState(client.nextActionDate ?? '');
+  useEffect(() => {
+    setNextActionText(client.nextActionText ?? '');
+    setNextActionDate(client.nextActionDate ?? '');
+  }, [client.nextActionText, client.nextActionDate]);
+  const dirty = nextActionText !== (client.nextActionText ?? '') || nextActionDate !== (client.nextActionDate ?? '');
+  return (
+    <>
+      <td data-label={text.nextAction}>
+        <input
+          aria-label={text.nextAction}
+          value={nextActionText}
+          maxLength={120}
+          onChange={(event) => setNextActionText(event.target.value)}
+        />
+      </td>
+      <td data-label={text.nextActionDate}>
+        <input
+          type="date"
+          className={overdue(nextActionDate) ? 'overdue-date' : undefined}
+          aria-label={text.nextActionDate}
+          value={nextActionDate}
+          onChange={(event) => setNextActionDate(event.target.value)}
+        />
+        <PendingButton
+          className="btn btn-secondary"
+          type="button"
+          pending={pending}
+          pendingLabel={text.saving}
+          disabled={!dirty}
+          onClick={() => void onSave(nextActionText, nextActionDate)}
+        >
+          {labels.save}
+        </PendingButton>
+      </td>
+    </>
   );
 }

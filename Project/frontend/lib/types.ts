@@ -22,6 +22,9 @@ export interface Client {
   notes: string | null;
   lastContactOn: string | null;
   nextContactOn: string | null;
+  latestActivityOn: string | null;
+  nextActionText: string | null;
+  nextActionDate: string | null;
   needsReview: boolean;
   reviewReason: string | null;
   staleQuarter?: boolean;
@@ -255,6 +258,7 @@ export interface BoardKpi {
   expected: { missing: boolean; value: number; explanation: string } | null;
   subLabel: string | null;
   subValue: number | null;
+  split: { absorbed: number; pending: number } | null;
 }
 
 export interface BoardSlice {

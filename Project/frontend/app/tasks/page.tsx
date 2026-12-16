@@ -5,6 +5,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { labels } from '../../../shared/labels';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
+import { PendingButton } from '../../components/PendingButton';
 import { Pager } from '../../components/Pager';
 import { RefetchMark } from '../../components/RefetchMark';
 import { RouteLoading } from '../../components/RouteLoading';
@@ -84,8 +85,8 @@ function TasksBody() {
         </>
       ) : null}
       {!tasksQuery.isPending && tasks.length === 0 ? <p className="empty-card">{copy.empty}</p> : null}
-      <TaskGroup title={text.overdue} tasks={overdue} onDone={markDone} />
-      <TaskGroup title={due === 'today' ? text.dueToday : copy.title} tasks={rest} onDone={markDone} />
+      <TaskGroup title={text.overdue} tasks={overdue} pending={complete.isPending} onDone={markDone} />
+      <TaskGroup title={due === 'today' ? text.dueToday : copy.title} tasks={rest} pending={complete.isPending} onDone={markDone} />
       <Pager page={page} pageSize={PAGE_SIZE} total={tasksQuery.data?.total ?? 0} onPage={setPage} />
     </section>
   );
@@ -94,10 +95,12 @@ function TasksBody() {
 function TaskGroup({
   title,
   tasks,
+  pending,
   onDone,
 }: {
   title: string;
   tasks: TodayTask[];
+  pending: boolean;
   onDone: (task: TodayTask) => Promise<void>;
 }) {
   if (tasks.length === 0) return null;
@@ -123,9 +126,9 @@ function TaskGroup({
                 {task.overdue ? <span className="task-flag"> · {text.overdue}</span> : null}
               </p>
             </div>
-            <button className="btn btn-ghost" type="button" onClick={() => void onDone(task)}>
+            <PendingButton className="btn btn-ghost" type="button" pending={pending} onClick={() => void onDone(task)}>
               {text.done}
-            </button>
+            </PendingButton>
           </article>
         ))}
       </div>

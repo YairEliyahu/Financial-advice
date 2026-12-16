@@ -6,6 +6,8 @@ import { api } from '../lib/api';
 import { jerusalemToday } from '../lib/format';
 import { DateField } from './DateField';
 import { Drawer } from './Drawer';
+import { PendingButton } from './PendingButton';
+import { useFormPending } from '../hooks/useFormPending';
 
 const text = labels.assets;
 
@@ -35,6 +37,7 @@ export function ProductRemovalPanel({
   const [closedOn, setClosedOn] = useState(jerusalemToday());
   const [preview, setPreview] = useState('קלאוובק צפוי: ₪0 (0%)');
   const [error, setError] = useState<string | null>(null);
+  const gate = useFormPending();
 
   useEffect(() => {
     let cancelled = false;
@@ -55,6 +58,7 @@ export function ProductRemovalPanel({
 
   async function close(event: FormEvent) {
     event.preventDefault();
+    await gate.run(async () => {
     setError(null);
     try {
       if (closedOn < openedOn) throw new Error('התאריך מוקדם מתאריך פתיחת הנכס');
@@ -63,9 +67,11 @@ export function ProductRemovalPanel({
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'הסגירה נכשלה');
     }
+    });
   }
 
   async function remove() {
+    await gate.run(async () => {
     setError(null);
     try {
       await deleteMistakenProduct(assetId);
@@ -73,6 +79,7 @@ export function ProductRemovalPanel({
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'המחיקה נכשלה');
     }
+    });
   }
 
   return (
@@ -87,12 +94,12 @@ export function ProductRemovalPanel({
         <button className="btn btn-ghost" type="button" onClick={onCancel}>
           {text.cancel}
         </button>
-        <button className="btn btn-danger" type="submit">
+        <PendingButton className="btn btn-danger" type="submit" pending={gate.pending}>
           {confirmLabel}
-        </button>
-        <button className="btn btn-danger" type="button" onClick={() => void remove()}>
+        </PendingButton>
+        <PendingButton className="btn btn-danger" type="button" pending={gate.pending} onClick={() => void remove()}>
           {text.deleteMistake}
-        </button>
+        </PendingButton>
       </div>
     </form>
   );

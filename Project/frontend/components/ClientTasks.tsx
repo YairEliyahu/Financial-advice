@@ -9,6 +9,7 @@ import { api, ApiError } from '../lib/api';
 import { formatDate, jerusalemToday } from '../lib/format';
 import type { ClientAssetList } from '../lib/types';
 import { DateField } from './DateField';
+import { PendingButton } from './PendingButton';
 
 const text = labels.tasks;
 
@@ -141,9 +142,9 @@ export function ClientTasks({
                 {task.overdue ? <span className="task-flag"> · {text.overdue}</span> : null}
               </p>
             </div>
-            <button className="btn btn-ghost" type="button" onClick={() => void markDone(task.id)}>
+            <PendingButton className="btn btn-ghost" type="button" pending={complete.isPending} onClick={() => void markDone(task.id)}>
               {text.done}
-            </button>
+            </PendingButton>
           </article>
         ))}
       </div>
@@ -171,9 +172,9 @@ export function ClientTasks({
               </option>
             ))}
           </select>
-          <button className="btn btn-primary" type="submit">
+          <PendingButton className="btn btn-primary" type="submit" pending={createTask.isPending}>
             {text.save}
-          </button>
+          </PendingButton>
         </form>
       ) : null}
       {error ? <p className="error">{error}</p> : null}

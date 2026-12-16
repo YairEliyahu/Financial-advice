@@ -29,6 +29,14 @@ export function createApp() {
     }),
   );
   app.use(express.json());
+  app.use((req, res, next) => {
+    const started = performance.now();
+    res.on('finish', () => {
+      const ms = Math.round(performance.now() - started);
+      if (ms > 800) console.warn(`slow_request ${req.method} ${req.path} ${ms}ms status ${res.statusCode}`);
+    });
+    next();
+  });
 
   app.get('/health', (_req, res) => {
     res.json({ ok: true });

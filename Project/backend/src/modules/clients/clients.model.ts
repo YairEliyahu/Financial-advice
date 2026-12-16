@@ -23,6 +23,9 @@ export interface ClientRecord {
   notes: string | null;
   lastContactOn: string | null;
   nextContactOn: string | null;
+  latestActivityOn: string | null;
+  nextActionText: string | null;
+  nextActionDate: string | null;
   needsReview: boolean;
   reviewReason: string | null;
   mergedIntoClientId: string | null;
@@ -54,6 +57,9 @@ interface ClientRow {
   notes: string | null;
   last_contact_on: string | null;
   next_contact_on: string | null;
+  latest_activity_on: string | null;
+  next_action_text: string | null;
+  next_action_date: string | null;
   needs_review: boolean;
   review_reason: string | null;
   merged_into_client_id: string | null;
@@ -64,12 +70,40 @@ interface ClientRow {
   stale_quarter?: boolean;
 }
 
+const LATEST_ACTIVITY_ON = `(
+  SELECT max(happened_at)::date
+  FROM (
+    SELECT COALESCE(d.absorbed_on, d.deal_date)::timestamptz AS happened_at
+    FROM deals d
+    WHERE d.client_id = c.id
+    UNION ALL
+    SELECT e.updated_at
+    FROM expected_deals e
+    WHERE e.client_id = c.id AND e.status = 'executed'
+    UNION ALL
+    SELECT t.done_at
+    FROM tasks t
+    WHERE t.client_id = c.id AND t.done_at IS NOT NULL
+    UNION ALL
+    SELECT b.created_at
+    FROM client_asset_balances b
+    JOIN client_assets a ON a.id = b.asset_id
+    WHERE a.client_id = c.id
+    UNION ALL
+    SELECT ev.happened_at
+    FROM client_activity ev
+    WHERE ev.client_id = c.id
+  ) events
+)`;
+
 const CLIENT_SELECT = `
   c.id, c.full_name, c.normalized_name, c.id_number_iv, c.id_number_ciphertext, c.id_number_auth_tag, c.id_number_hash,
   c.birth_date, c.is_base_portfolio, c.status, c.phone, c.email, c.joined_on,
   c.source_id, src.name_he AS source_name, c.status_id, st.name_he AS status_name,
   c.notes, c.last_contact_on, c.next_contact_on, c.needs_review, c.review_reason, c.merged_into_client_id,
-  c.archived_at, c.is_archived
+  c.archived_at, c.is_archived,
+  c.next_action_text, c.next_action_date,
+  ${LATEST_ACTIVITY_ON} AS latest_activity_on
 `;
 
 const CLIENT_FROM = `
@@ -106,6 +140,9 @@ function mapClient(row: ClientRow): ClientRecord {
     notes: row.notes,
     lastContactOn: asNullableDateString(row.last_contact_on),
     nextContactOn: asNullableDateString(row.next_contact_on),
+    latestActivityOn: asNullableDateString(row.latest_activity_on),
+    nextActionText: row.next_action_text,
+    nextActionDate: asNullableDateString(row.next_action_date),
     needsReview: row.needs_review,
     reviewReason: row.review_reason,
     mergedIntoClientId: row.merged_into_client_id,
@@ -125,10 +162,12 @@ export interface ClientListFilter {
   needsReview?: boolean;
   manufacturerId?: string;
   productId?: string;
-  sort?: 'name' | 'age' | 'joined';
+  sort?: 'name' | 'age' | 'joined' | 'nextAction';
   archived?: boolean;
   quietMonths?: 3 | 6;
   staleQuarter?: boolean;
+  overdueNextAction?: boolean;
+  today?: string;
   quarterStart?: string;
   quarterEnd?: string;
   page?: number;
@@ -221,6 +260,10 @@ function listWhere(filter: ClientListFilter, includeManufacturer: boolean): { wh
       `(c.last_contact_on IS NULL OR c.last_contact_on < (CURRENT_DATE - make_interval(months => $${params.length}::int)))`,
     );
   }
+  if (filter.overdueNextAction && filter.today) {
+    params.push(filter.today);
+    where.push(`c.next_action_date IS NOT NULL AND c.next_action_date < $${params.length}::date`);
+  }
   if (filter.productId) {
     params.push(filter.productId);
     where.push(
@@ -237,6 +280,7 @@ function listWhere(filter: ClientListFilter, includeManufacturer: boolean): { wh
 }
 
 export async function listClients(db: Db, filter: ClientListFilter = {}): Promise<ClientListPage> {
+  const started = performance.now();
   const filtered = listWhere(filter, true);
   const counted = listWhere(filter, false);
   const sort = filter.sort ?? 'name';
@@ -264,6 +308,7 @@ export async function listClients(db: Db, filter: ClientListFilter = {}): Promis
      ORDER BY
        CASE WHEN ${sortParam} = 'age' THEN c.birth_date END ASC NULLS LAST,
        CASE WHEN ${sortParam} = 'joined' THEN c.joined_on END DESC NULLS LAST,
+       CASE WHEN ${sortParam} = 'nextAction' THEN c.next_action_date END ASC NULLS LAST,
        c.full_name ASC,
        c.id ASC${limitSql}`,
     listParams,
@@ -292,6 +337,8 @@ export async function listClients(db: Db, filter: ClientListFilter = {}): Promis
      ORDER BY canon.name_he`,
     counted.params,
   );
+  const elapsed = Math.round(performance.now() - started);
+  if (elapsed > 800) console.warn(`slow_client_list ${elapsed}ms rows ${rows.length}`);
   return {
     clients: rows.map(mapClient),
     total: totals[0]?.count ?? 0,
@@ -332,6 +379,8 @@ export interface ClientWrite {
   notes: string | null;
   lastContactOn: string | null;
   nextContactOn: string | null;
+  nextActionText: string | null;
+  nextActionDate: string | null;
   needsReview: boolean;
   reviewReason: string | null;
 }
@@ -342,11 +391,13 @@ export async function insertClient(db: Db, tenantId: string, input: ClientWrite)
     `INSERT INTO clients (
        tenant_id, full_name, normalized_name, id_number_iv, id_number_ciphertext, id_number_auth_tag,
        birth_date, is_base_portfolio, status, phone, email, joined_on, source_id, status_id,
-       notes, last_contact_on, next_contact_on, needs_review, review_reason, id_number_hash
+       notes, last_contact_on, next_contact_on, needs_review, review_reason, id_number_hash,
+       next_action_text, next_action_date
      ) VALUES (
        $1, $2, $3, $4, $5, $6,
        $7, $8, $9, $10, $11, $12, $13, $14,
-       $15, $16, $17, $18, $19, $20
+       $15, $16, $17, $18, $19, $20,
+       $21, $22
      )
      RETURNING id`,
     [
@@ -370,6 +421,8 @@ export async function insertClient(db: Db, tenantId: string, input: ClientWrite)
       input.needsReview,
       input.reviewReason,
       input.idNumberHash,
+      input.nextActionText,
+      input.nextActionDate,
     ],
   );
   const id = rows[0]?.id;
@@ -405,7 +458,9 @@ export async function updateClient(db: Db, clientId: string, input: ClientWrite)
        next_contact_on = $17,
        needs_review = $18,
        review_reason = $19,
-       id_number_hash = $20
+       id_number_hash = $20,
+       next_action_text = $21,
+       next_action_date = $22
      WHERE id = $1
      RETURNING id`,
     [
@@ -429,6 +484,8 @@ export async function updateClient(db: Db, clientId: string, input: ClientWrite)
       input.needsReview,
       input.reviewReason,
       input.idNumberHash,
+      input.nextActionText,
+      input.nextActionDate,
     ],
   );
   if (!rows[0]) {
