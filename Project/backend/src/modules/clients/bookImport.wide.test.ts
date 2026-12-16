@@ -44,7 +44,10 @@ const second: WideClient = {
   products: { 'קרן פנסיה': { company: 'הראל', amount: 0 } },
 };
 
-async function assess(clients: readonly WideClient[], options: { catalog?: CatalogName[]; knownByName?: Map<string, NamedClient[]> } = {}) {
+async function assess(
+  clients: readonly WideClient[],
+  options: { catalog?: CatalogName[]; knownByName?: Map<string, NamedClient[]>; acceptedInstitutions?: ReadonlySet<string> } = {},
+) {
   const parsed = await parseWorkbook(await wideBook(clients));
   const catalog = options.catalog ?? defaultCatalog;
   const labels = parsed.products.map((row) => row.values.get('סוג מוצר') ?? '');
@@ -63,6 +66,7 @@ async function assess(clients: readonly WideClient[], options: { catalog?: Catal
     knownAssets: [],
     activeNames: [...(options.knownByName?.values() ?? [])].flat().filter((item) => !item.archived),
     today,
+    ...(options.acceptedInstitutions ? { acceptedInstitutions: options.acceptedInstitutions } : {}),
   });
   return { parsed, assessment, mapping, unknown };
 }
@@ -221,14 +225,44 @@ describe('wide client book import', () => {
     expect(assessment.lines.flatMap((line) => line.errors)).toContainEqual({ header: 'גמל להשקעה – סוג הפקדה', message: 'סוג הפקדה לא מוכר' });
   });
 
-  it('lists an unknown company once and does not turn it into a row error', async () => {
+  it('marks an unknown company as a problem row until a type is chosen', async () => {
     const { assessment, unknown } = await assess([
       { name: 'בדוי א', products: { 'קופת גמל': { company: 'איילון', amount: 10 } } },
       { name: 'בדוי ב', products: { 'קרן פנסיה': { company: ' איילון ', amount: 20 } } },
     ]);
     expect(unknown).toEqual(['איילון']);
-    expect(assessment.lines.every((line) => line.status === 'new')).toBe(true);
-    expect(assessment.products.map((product) => product.institutionId)).toEqual([pendingId('institution', 'איילון'), pendingId('institution', 'איילון')]);
+    const products = assessment.lines.filter((line) => line.sheet === 'מוצרים');
+    expect(products.every((line) => line.status === 'error')).toBe(true);
+    expect(products[0]?.errors[0]?.message).toContain('איילון');
+    expect(products[0]?.errors[0]?.message).toContain('בחרו את הסוג');
+    const accepted = await assess(
+      [
+        { name: 'בדוי א', products: { 'קופת גמל': { company: 'איילון', amount: 10 } } },
+        { name: 'בדוי ב', products: { 'קרן פנסיה': { company: ' איילון ', amount: 20 } } },
+      ],
+      { acceptedInstitutions: new Set(['איילון']) },
+    );
+    expect(accepted.assessment.lines.every((line) => line.status === 'new')).toBe(true);
+    expect(accepted.assessment.products.map((product) => product.institutionId)).toEqual([
+      pendingId('institution', 'איילון'),
+      pendingId('institution', 'איילון'),
+    ]);
+  });
+
+  it('marks a non-numeric or empty amount as a problem row', async () => {
+    const { assessment } = await assess([
+      { name: 'יובא תקין דמה', signedOn: '01/12/2026', products: { 'קופת גמל': { company: 'הראל', amount: 120000 } } },
+      { name: 'יובא שגוי דמה', signedOn: '01/12/2026', products: { 'קופת גמל': { company: 'הראל', amount: 'לא-מספר' } } },
+      { name: 'יובא ריק דמה', signedOn: '01/12/2026', products: { 'קופת גמל': { company: 'הראל', amount: '' } } },
+      { name: 'יובא דילוג דמה', signedOn: '01/12/2026', products: { 'קופת גמל': { company: 'בית שלא קיים', amount: 50000 } } },
+    ]);
+    const products = assessment.lines.filter((line) => line.sheet === 'מוצרים');
+    expect(products.map((line) => line.status)).toEqual(['new', 'error', 'error', 'error']);
+    expect(products[1]?.errors.map((error) => error.message).join(' ')).toContain('הסכום לא ברור');
+    expect(products[2]?.errors.map((error) => error.message).join(' ')).toContain('חסר סכום');
+    expect(products[3]?.errors.map((error) => error.message).join(' ')).toContain('בית שלא קיים');
+    expect(products[1]?.skipKey).toBeTruthy();
+    expect(products[3]?.cells?.some((cell) => cell.header.includes('יצרן'))).toBe(true);
   });
 
   it('prefers a dedicated catalog type and adds nothing when the catalog already has both added types', async () => {

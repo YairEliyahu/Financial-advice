@@ -787,16 +787,20 @@ function EditClient({
 
   return (
     <Drawer title="כרטיס לקוח" wide onClose={onClose}>
-      <ClientAssets clientId={client.id} />
-      <ClientTimeline clientId={client.id} />
-      <ClientTasks clientId={client.id} />
       <section className="contact-log" aria-label={text.lastContact}>
         <p data-testid="timeline-last-contact">
           {text.lastContact} בציר: {formatDate(client.latestActivityOn)}
           <HelpTip text={text.lastContactHelp} label="הסבר על קשר אחרון" />
         </p>
         <RecordContact clientId={client.id} />
+        <label htmlFor="edit-next-action">{text.nextAction}</label>
+        <input id="edit-next-action" aria-label={text.nextAction} value={nextActionText} maxLength={120} onChange={(event) => setNextActionText(event.target.value)} />
+        <label htmlFor="edit-next-action-date">{text.nextActionDate}</label>
+        <DateField id="edit-next-action-date" ariaLabel={text.nextActionDate} value={nextActionDate} onChange={setNextActionDate} />
       </section>
+      <ClientAssets clientId={client.id} />
+      <ClientTimeline clientId={client.id} />
+      <ClientTasks clientId={client.id} />
       <form onSubmit={save}>
         <label htmlFor="edit-name">שם</label>
         <input id="edit-name" value={fullName} onChange={(event) => setFullName(event.target.value)} required />
@@ -836,10 +840,6 @@ function EditClient({
             </option>
           ))}
         </select>
-        <label htmlFor="edit-next-action">{text.nextContact}</label>
-        <input id="edit-next-action" aria-label={text.nextContact} value={nextActionText} maxLength={120} onChange={(event) => setNextActionText(event.target.value)} />
-        <label htmlFor="edit-next-action-date">{text.nextContactDate}</label>
-        <DateField id="edit-next-action-date" ariaLabel={text.nextContactDate} value={nextActionDate} onChange={setNextActionDate} />
         <label htmlFor="edit-notes">{text.notes}</label>
         <textarea id="edit-notes" value={notes} onChange={(event) => setNotes(event.target.value)} />
         <label className="check">

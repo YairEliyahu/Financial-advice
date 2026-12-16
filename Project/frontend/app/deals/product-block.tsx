@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { DepositKindFields, type DepositChoice } from '../../components/DepositKindFields';
 import { HelpTip } from '../../components/HelpTip';
 import { api } from '../../lib/api';
@@ -204,6 +205,11 @@ export function ProductBlock({
     clientId,
   ]);
 
+  const productName = products.find((product) => product.id === block.productId)?.nameHe ?? '';
+  const pension = productName === 'פנסיה' || productName === 'קרן פנסיה';
+  const missingScopeRule = Boolean(preview && !preview.ready && preview.message && /אין כלל|אין תעריף/.test(preview.message));
+  const manualPension = Boolean(preview?.showManualAmount && pension);
+
   return (
     <section className="deal-product" data-testid={index === 0 ? 'product-block' : `product-block-${index + 1}`}>
       {many ? (
@@ -321,6 +327,17 @@ export function ProductBlock({
               </option>
             ))}
           </select>
+          {missingScopeRule ? (
+            <p className="error" data-testid="missing-scope-rule">
+              אין תעריף עמלת היקף למוצר ולמוסד האלה.{' '}
+              <Link href="/settings#rates">לתעריפים</Link>
+            </p>
+          ) : null}
+          {manualPension ? (
+            <p className="meta" data-testid="pension-manual">
+              בפנסיה אין תעריף היקף שמחושב לבד, ולכן חובה להזין סכום ידני.
+            </p>
+          ) : null}
         </div>
         {products.find((product) => product.id === block.productId)?.allowsInvestmentTrack ? (
           <div>

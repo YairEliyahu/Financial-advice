@@ -324,8 +324,8 @@ function DealsBody({ today }: { today: string }) {
               <div className="pending-stats">
                 <p><span>{labels.intake.count}</span><strong>{dealsQuery.data.intake.submitted}</strong></p>
                 <p><span>{labels.intake.pendingAmount}</span><strong>{formatIls(dealsQuery.data.intake.pendingAmount)}</strong></p>
-                <p><span>{labels.intake.expectedScope}</span><strong>{formatIls(dealsQuery.data.intake.pendingNetScope)}</strong></p>
-                <p><span>{labels.intake.expectedTrailing}</span><strong>{formatIls(dealsQuery.data.intake.pendingNetMonthly)}</strong></p>
+                <p><span>{labels.intake.expectedScope}</span><strong>{formatIls(dealsQuery.data.intake.pendingNetScope)}</strong><small>{labels.basis.pendingDeals}</small></p>
+                <p><span>{labels.intake.expectedTrailing}</span><strong>{formatIls(dealsQuery.data.intake.pendingNetMonthly)}</strong><small>{labels.basis.pendingDeals}</small></p>
               </div>
             </section>
           ) : null}
@@ -392,8 +392,8 @@ function FigureList({
 }) {
   return (
     <div className="preview">
-      {rows.map((row) => (
-        <p key={row.label}>
+      {rows.map((row, index) => (
+        <p key={`${index}:${row.label}`}>
           <span>{row.label}</span>
           <strong>
             {row.value ?? '—'}
@@ -428,8 +428,8 @@ function PreviewCard({ preview }: { preview: Preview }) {
         <div className="preview">
           {preview.breakdown
             .filter((line) => line.text !== preview.message)
-            .map((line) => (
-              <p key={line.text}>{line.text}</p>
+            .map((line, index) => (
+              <p key={`${index}:${line.text}`}>{line.text}</p>
             ))}
         </div>
       ) : null}
@@ -558,6 +558,17 @@ function DealCard({
         <span className={chipClass}>{deal.reconciliationStatusLabel}</span>
         {deal.raiseLabel ? <span className="chip">{deal.raiseLabel}</span> : null}
       </div>
+      {deal.dealStatus === 'SUBMITTED' ? (
+        <div className="pending-actions">
+          <div>
+            <label htmlFor={`absorbed-on-${deal.id}`}>{labels.intake.absorbedOn}</label>
+            <input id={`absorbed-on-${deal.id}`} type="date" value={absorbedOn} onChange={(event) => setAbsorbedOn(event.target.value)} />
+          </div>
+          <PendingButton className="btn btn-primary" type="button" onClick={() => void absorb()} pending={saveDeal.isPending}>
+            {labels.dealStatus.ABSORBED}
+          </PendingButton>
+        </div>
+      ) : null}
       <FigureList
         rows={[
           scopeFigure(deal.scopeLabel, deal.explanations.scope),
@@ -572,12 +583,14 @@ function DealCard({
         ]}
       />
       {deal.breakdown.length > 0 ? (
-        <div className="preview">
-          <p>{labels.howCalculated}</p>
-          {deal.breakdown.map((line) => (
-            <p key={line.text}>{line.text}</p>
-          ))}
-        </div>
+        <details className="quote-breakdown">
+          <summary>איך זה מחושב</summary>
+          <div className="preview">
+            {deal.breakdown.map((line, index) => (
+              <p key={`${index}:${line.text}`}>{line.text}</p>
+            ))}
+          </div>
+        </details>
       ) : null}
       {deal.note ? <p>{deal.note}</p> : null}
       {clawbackEnabled && clawback ? (
@@ -599,20 +612,13 @@ function DealCard({
             <p>
               <span>{labels.intake.rowScope}</span>
               <strong>{formatIls(deal.expectedNetScope)}</strong>
+              <small>{labels.basis.pendingDeals}</small>
             </p>
             <p>
               <span>{labels.intake.rowTrailing}</span>
               <strong>{formatIls(deal.expectedNetMonthlyOngoing)}</strong>
+              <small>{labels.basis.pendingDeals}</small>
             </p>
-          </div>
-          <div className="pending-actions">
-            <div>
-              <label htmlFor={`absorbed-on-${deal.id}`}>{labels.intake.absorbedOn}</label>
-              <input id={`absorbed-on-${deal.id}`} type="date" value={absorbedOn} onChange={(event) => setAbsorbedOn(event.target.value)} />
-            </div>
-            <PendingButton className="btn btn-primary" type="button" onClick={() => void absorb()} pending={saveDeal.isPending}>
-              {labels.dealStatus.ABSORBED}
-            </PendingButton>
           </div>
         </>
       ) : null}

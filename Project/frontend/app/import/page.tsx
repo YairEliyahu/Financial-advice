@@ -82,6 +82,7 @@ interface Preview {
   reviews?: Array<{ clientId: string | null; name: string; reason: string }>;
   namesSentence?: string | null;
   unknownInstitutions?: string[];
+  unknownInstitutionRows?: Array<{ name: string; rows: number[] }>;
   productMapping?: ProductMappingLine[];
   lines: PreviewLine[];
   totals: {
@@ -163,7 +164,13 @@ function ImportBody() {
     }
   }
 
-  function workbookBody(nextOverrides: Overrides, nextCells: CellEdits, nextIgnored: string[], nextSkipped: string[]): FormData | null {
+  function workbookBody(
+    nextOverrides: Overrides,
+    nextCells: CellEdits,
+    nextIgnored: string[],
+    nextSkipped: string[],
+    nextTypes: Record<string, CompanyType> = companyTypes,
+  ): FormData | null {
     if (!file) return null;
     const body = new FormData();
     body.set('file', file);
@@ -171,11 +178,18 @@ function ImportBody() {
     if (Object.keys(nextCells).length > 0) body.set('cells', JSON.stringify(nextCells));
     if (nextIgnored.length > 0) body.set('ignored', JSON.stringify(nextIgnored));
     if (nextSkipped.length > 0) body.set('skipped', JSON.stringify(nextSkipped));
+    if (Object.keys(nextTypes).length > 0) body.set('institutionTypes', JSON.stringify(nextTypes));
     return body;
   }
 
-  async function requestPreview(nextOverrides: Overrides, nextCells: CellEdits, nextIgnored: string[], nextSkipped: string[]): Promise<void> {
-    const body = workbookBody(nextOverrides, nextCells, nextIgnored, nextSkipped);
+  async function requestPreview(
+    nextOverrides: Overrides,
+    nextCells: CellEdits,
+    nextIgnored: string[],
+    nextSkipped: string[],
+    nextTypes: Record<string, CompanyType> = companyTypes,
+  ): Promise<void> {
+    const body = workbookBody(nextOverrides, nextCells, nextIgnored, nextSkipped, nextTypes);
     if (!body) {
       setError('צריך לבחור קובץ אקסל');
       toast.custom(() => <p className="toast toast-error" role="alert">צריך לבחור קובץ אקסל</p>, { id: 'err-import-file' });
@@ -511,16 +525,15 @@ function ImportBody() {
           ) : null}
           {unknownCompanies.length > 0 ? (
             <UnknownCompanies
-              names={unknownCompanies}
+              details={preview.unknownInstitutionRows ?? unknownCompanies.map((name) => ({ name, rows: [] }))}
               chosen={companyTypes}
-              onChoose={(name, type) =>
-                setCompanyTypes((current) => {
-                  const next = { ...current };
-                  if (type) next[name] = type;
-                  else delete next[name];
-                  return next;
-                })
-              }
+              onChoose={(name, type) => {
+                const next = { ...companyTypes };
+                if (type) next[name] = type;
+                else delete next[name];
+                setCompanyTypes(next);
+                void requestPreview(overrides, cellEdits, ignored, skipped, next);
+              }}
             />
           ) : null}
           {(preview.productMapping ?? []).length > 0 ? <ProductMapping lines={preview.productMapping ?? []} /> : null}
@@ -611,7 +624,14 @@ function ImportBody() {
             />
           ) : null}
           {!preview.canCommit && preview.lines.some((line) => line.status === 'error') ? <p className="error">{text.blocked}</p> : null}
-          {preview.canCommit && !companyTypesChosen ? <p className="error">{text.companyTypeMissing}</p> : null}
+          {(preview.unknownInstitutionRows ?? [])
+            .filter((item) => !companyTypes[item.name])
+            .map((item) => (
+              <p key={item.name} className="error" data-testid="company-type-required">
+                {text.companyTypeFor} „{item.name}”
+                {item.rows.length > 0 ? ` (שורה ${item.rows.join(', ')})` : ''}.
+              </p>
+            ))}
           <PendingButton
             className="btn btn-primary"
             type="button"
@@ -955,11 +975,11 @@ function GatheringCell({
 }
 
 function UnknownCompanies({
-  names,
+  details,
   chosen,
   onChoose,
 }: {
-  names: string[];
+  details: Array<{ name: string; rows: number[] }>;
   chosen: Record<string, CompanyType>;
   onChoose: (name: string, type: CompanyType | null) => void;
 }) {
@@ -968,14 +988,17 @@ function UnknownCompanies({
       <h2>{text.unknownCompanies}</h2>
       <p className="summary">{text.unknownCompaniesHelp}</p>
       <ul className="import-company-list">
-        {names.map((name, index) => (
-          <li key={name}>
-            <label htmlFor={`company-type-${index}`}>{name}</label>
+        {details.map((item, index) => (
+          <li key={item.name}>
+            <label htmlFor={`company-type-${index}`}>
+              {item.name}
+              {item.rows.length > 0 ? ` · שורה ${item.rows.join(', ')}` : ''}
+            </label>
             <select
               id={`company-type-${index}`}
-              aria-label={`${text.companyType}: ${name}`}
-              value={chosen[name] ?? ''}
-              onChange={(event) => onChoose(name, (event.target.value || null) as CompanyType | null)}
+              aria-label={`${text.companyType}: ${item.name}`}
+              value={chosen[item.name] ?? ''}
+              onChange={(event) => onChoose(item.name, (event.target.value || null) as CompanyType | null)}
             >
               <option value="">{text.chooseCompanyType}</option>
               <option value="insurance">{text.companyTypes.insurance}</option>

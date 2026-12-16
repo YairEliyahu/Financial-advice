@@ -262,10 +262,12 @@ function MetricTile({ kpi }: { kpi: BoardKpi }) {
       {kpi.subLabel != null && kpi.subValue != null ? (
         <p className="kpi-sub">{kpi.subLabel} {kpi.id === 'clients' ? formatCount(kpi.subValue) : formatDashboardIls(kpi.subValue)}</p>
       ) : null}
+      {kpi.id === 'scope' || kpi.id === 'newDealsTrailing' ? <p className="kpi-sub">{labels.basis.absorbedMonth}</p> : null}
       {kpi.expected ? (
         <p className="kpi-expected">
-          <span>צפוי</span>
+          <span>{kpi.id === 'scope' ? labels.basis.expectedDeals : labels.basis.pendingDeals}</span>
           <strong>{kpi.expected.missing ? '—' : formatDashboardIls(kpi.expected.value)}</strong>
+          {kpi.id === 'scope' ? <HelpTip text={labels.basis.notInHeadline} /> : null}
         </p>
       ) : null}
     </article>
@@ -275,7 +277,7 @@ function MetricTile({ kpi }: { kpi: BoardKpi }) {
 function SplitLine({ split }: { split: { absorbed: number; pending: number } }) {
   return (
     <p className="kpi-split">
-      {labels.dealStatus.ABSORBED}: {formatIls(split.absorbed)} | {labels.dealStatus.SUBMITTED}: {formatIls(split.pending)}
+      {labels.basis.absorbedMonth}: {formatIls(split.absorbed)} | {labels.basis.pendingDeals}: {formatIls(split.pending)}
     </p>
   );
 }
@@ -581,7 +583,7 @@ function TrackFilter({ tracks }: { tracks: Array<{ id: string; name: string }> }
 
 function Charts({ board }: { board: Dashboard['board'] }) {
   const charts = board.charts;
-  const aumReady = charts.aum.length >= 2 && chartHasMoney(charts.aum);
+  const aumReady = charts.aum.length >= 1 && chartHasMoney(charts.aum);
   const incomeReady = chartHasMoney(charts.income);
   const gatheringReady = chartHasMoney(charts.gathering);
   const productReady = charts.byProduct.some((item) => item.amount !== 0);
@@ -592,6 +594,7 @@ function Charts({ board }: { board: Dashboard['board'] }) {
       <article className={aumReady ? 'panel chart-card' : 'panel chart-card is-empty'}>
         <h2>נכסים לאורך זמן<HelpTip text="כל נקודה היא סכום היתרה האחרונה של הנכסים הפעילים באותו תאריך." /></h2>
         {aumReady ? <AreaChart points={charts.aum} /> : <p className="today-line">{EMPTY_CHART}</p>}
+        {charts.aum.length === 1 ? <p className="today-line">צריך יתרה בשני תאריכים לפחות כדי להציג מגמה</p> : null}
       </article>
       <article className={incomeReady ? 'panel chart-card' : 'panel chart-card is-empty'}>
         <h2>הכנסה חודשית<HelpTip text="נפרעים נטו מול עמלת היקף בפועל. צפוי לא נכנס לתרשים." /></h2>

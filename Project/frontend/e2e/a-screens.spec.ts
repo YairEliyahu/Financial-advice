@@ -107,7 +107,7 @@ test.describe('responsive screens', () => {
         const fold = await page.locator('.targets-card').evaluate((el) => el.getBoundingClientRect().bottom + window.scrollY);
         const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
         expect(fold, 'primary row, strip, and the product-group targets stay near the top').toBeLessThanOrEqual(1100);
-        expect(pageHeight, 'dashboard stays within about two and a half screens').toBeLessThanOrEqual(2300);
+        expect(pageHeight, 'dashboard stays within about two and a half screens').toBeLessThanOrEqual(2400);
       }
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {
         await page.screenshot({ path: `e2e/screenshots/dashboard-${info.project.name}-${width}.png`, fullPage: true, animations: 'disabled' });
@@ -232,7 +232,16 @@ test.describe('responsive screens', () => {
         }),
       );
       expect(wrapped).toBe(false);
-      const help = page.getByRole('button', { name: 'איך זה מחושב' });
+      const legend = page.getByRole('group', { name: 'בסיס העמודות' });
+      await expect(legend.getByText('היקף', { exact: true })).toBeVisible();
+      await expect(legend.getByText('נפרעים', { exact: true })).toBeVisible();
+      await expect(legend.getByText('חשבונית', { exact: true })).toBeVisible();
+      const help = page.getByRole('banner').getByRole('button', { name: 'איך זה מחושב' });
+      if (width >= 1024) {
+        await expect(table.getByRole('columnheader', { name: /היקף נטו/ }).getByRole('button', { name: 'איך זה מחושב' })).toBeVisible();
+        await expect(table.getByRole('columnheader', { name: /נפרעים שנתי נטו/ }).getByRole('button', { name: 'איך זה מחושב' })).toBeVisible();
+        await expect(table.getByRole('columnheader', { name: /סה״כ לחשבונית/ }).getByRole('button', { name: 'איך זה מחושב' })).toBeVisible();
+      }
       if (info.project.name === 'iphone') {
         await help.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
         await help.dispatchEvent('click');

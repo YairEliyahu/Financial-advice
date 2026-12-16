@@ -68,13 +68,13 @@ function ForecastBody() {
     }
   }
 
-  const columns: Array<{ label: string; value: (row: Money) => ReactNode }> = [
-    { label: text.scopeNet, value: (row) => shekels(row.scopeNetAgorot) },
-    { label: text.scopeInvoice, value: (row) => shekels(row.scopeInvoiceAgorot) },
-    { label: text.trailingAnnualNet, value: (row) => shekels(row.trailingNetAgorot) },
-    { label: text.trailingAnnualInvoice, value: (row) => shekels(row.trailingInvoiceAgorot) },
-    { label: text.totalNet, value: (row) => shekels(row.totalNetAgorot) },
-    { label: text.totalInvoice, value: (row) => shekels(row.totalInvoiceAgorot) },
+  const columns: Array<{ label: string; basis: string; tip: string; value: (row: Money) => ReactNode }> = [
+    { label: text.scopeNet, basis: 'נקלט בשנה', tip: text.scopeBasis, value: (row) => shekels(row.scopeNetAgorot) },
+    { label: text.scopeInvoice, basis: 'חשבונית', tip: text.invoiceBasis, value: (row) => shekels(row.scopeInvoiceAgorot) },
+    { label: text.trailingAnnualNet, basis: 'נפרעים', tip: text.trailingBasis, value: (row) => shekels(row.trailingNetAgorot) },
+    { label: text.trailingAnnualInvoice, basis: 'חשבונית', tip: text.invoiceBasis, value: (row) => shekels(row.trailingInvoiceAgorot) },
+    { label: text.totalNet, basis: 'נקלט בשנה', tip: text.scopeBasis, value: (row) => shekels(row.totalNetAgorot) },
+    { label: text.totalInvoice, basis: 'חשבונית', tip: text.invoiceBasis, value: (row) => shekels(row.totalInvoiceAgorot) },
   ];
 
   return (
@@ -106,12 +106,21 @@ function ForecastBody() {
       {forecast && forecast.rows.length === 0 ? <p className="empty">{text.empty}</p> : null}
       {forecast && forecast.rows.length > 0 ? (
         <div className="table-scroll card">
+          <div className="forecast-legend" role="group" aria-label="בסיס העמודות">
+            <span>היקף<HelpTip text={text.scopeBasis} /></span>
+            <span>נפרעים<HelpTip text={text.trailingBasis} /></span>
+            <span>חשבונית<HelpTip text={text.invoiceBasis} /></span>
+          </div>
           <table className="data-table forecast-table">
             <thead>
               <tr>
                 <th>{text.institution}</th>
                 {columns.map((column) => (
-                  <th key={column.label}>{column.label}</th>
+                  <th key={column.label}>
+                    {column.label}
+                    <span className="forecast-basis">{column.basis}</span>
+                    <HelpTip text={column.tip} />
+                  </th>
                 ))}
               </tr>
             </thead>

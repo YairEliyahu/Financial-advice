@@ -271,9 +271,14 @@ describe.skipIf(!databaseUrl)('wide client book import', () => {
   it('previews the wide book with statuses, totals, the unknown company, and the catalog mapping', async () => {
     const preview = await previewWorkbook(tenantId, await wideBook(book));
     expect(preview.format).toBe('wide');
-    expect(preview.canCommit).toBe(true);
-    expect(preview.lines.map((line) => line.status)).toEqual(Array(9).fill('new'));
-    expect(preview.totals).toMatchObject({ clients: 3, products: 6, aumLabel: expect.stringContaining('800,000') });
+    expect(preview.canCommit).toBe(false);
+    expect(preview.lines.filter((line) => line.status === 'error').map((line) => line.title)).toEqual(['איילון · קרן פנסיה']);
+    expect(preview.unknownInstitutionRows).toEqual([{ name: 'איילון', rows: [6] }]);
+    const typed = await previewWorkbook(tenantId, await wideBook(book), { institutionTypes: { איילון: 'insurance' } });
+    expect(typed.canCommit).toBe(true);
+    expect(typed.lines.map((line) => line.status)).toEqual(Array(9).fill('new'));
+    expect(preview.totals).toMatchObject({ clients: 3, products: 5, aumLabel: expect.stringContaining('720,000') });
+    expect(typed.totals).toMatchObject({ clients: 3, products: 6, aumLabel: expect.stringContaining('800,000') });
     expect(preview.totals.missingSalaryRules).toBeGreaterThanOrEqual(2);
     expect(preview.unknownInstitutions).toEqual(['איילון']);
     expect(preview.productMapping).toEqual([
@@ -289,7 +294,7 @@ describe.skipIf(!databaseUrl)('wide client book import', () => {
 
   it('needs a type for every new company and then creates it, the product type, and existing holdings only', async () => {
     const file = await wideBook(book);
-    await expect(commitWorkbook(tenantId, file)).rejects.toMatchObject({ code: 'IMPORT_INSTITUTION_TYPE' });
+    await expect(commitWorkbook(tenantId, file)).rejects.toMatchObject({ code: 'IMPORT_INVALID' });
     expect(await snapshot(tenantId)).toMatchObject({ clients: 0, assets: 0, ayalon: 0, managedType: 0 });
 
     const summary = await commitWorkbook(tenantId, file, ayalonInsurer);

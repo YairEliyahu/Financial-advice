@@ -30,8 +30,9 @@ import {
   parseWorkbook,
   pendingId,
   rowFullName,
-  unknownInstitutionNames,
+  unknownInstitutionDetails,
   type CatalogName,
+  type UnknownInstitutionDetail,
   type ClientWrite,
   type ImportFormat,
   type NamedClient,
@@ -54,6 +55,8 @@ export interface ImportPreview {
   lines: WorkbookAssessment['lines'];
   /** Wide book only: companies the commit creates, listed once. */
   unknownInstitutions: string[];
+  /** Same companies, with the sheet rows that still need a type. */
+  unknownInstitutionRows: UnknownInstitutionDetail[];
   /** Wide book only: how each product label maps to the catalog. */
   productMapping: ProductMappingLine[];
   /** Names-only: each client the name rules flagged, with the Hebrew reason. */
@@ -129,6 +132,7 @@ interface Assessed {
   format: ImportFormat;
   assessment: WorkbookAssessment;
   unknownInstitutions: string[];
+  unknownInstitutionRows: UnknownInstitutionDetail[];
   productMapping: ProductMappingLine[];
 }
 
@@ -181,6 +185,7 @@ async function assessBuffer(
   cells: ReadonlyMap<string, string> = new Map(),
   ignored: ReadonlySet<string> = new Set(),
   skipped: ReadonlySet<string> = new Set(),
+  institutionTypes: Readonly<Record<string, InstitutionChoice>> = {},
 ): Promise<Assessed> {
   const parsed = await parseWorkbook(buffer);
   const sources = await settingsModel.listSources(db);
@@ -198,6 +203,7 @@ async function assessBuffer(
   let productMap: Map<string, CatalogName> | undefined;
   let productMapping: ProductMappingLine[] = [];
   let unknownInstitutions: string[] = [];
+  let unknownInstitutionRows: UnknownInstitutionDetail[] = [];
   if (parsed.format === 'wide') {
     const labels = parsed.products.map((row) => row.values.get('סוג מוצר') ?? '').filter(Boolean);
     const mapped = mapWideProducts(labels, catalogProducts);
@@ -213,11 +219,16 @@ async function assessBuffer(
       }
       return { ...row, values };
     });
-    unknownInstitutions = unknownInstitutionNames(editedProducts, catalogInstitutions).filter((name) => {
-      if (!suggestCompanyName(name, realNames)) return true;
-      const rows = editedProducts.filter((row) => normalizeClientName(row.values.get('חברה') ?? '') === name);
+    const activeProducts = editedProducts.filter((row) => {
+      const productKey = `product:${row.lineKey ?? String(row.row)}`;
+      return !skipped.has(productKey) && !skipped.has(`client:${row.row}`);
+    });
+    unknownInstitutionRows = unknownInstitutionDetails(activeProducts, catalogInstitutions).filter((item) => {
+      if (!suggestCompanyName(item.name, realNames)) return true;
+      const rows = activeProducts.filter((row) => normalizeClientName(row.values.get('חברה') ?? '') === item.name);
       return rows.length > 0 && rows.every((row) => ignored.has(cellKey('product', row.lineKey ?? String(row.row), 'חברה')));
     });
+    unknownInstitutions = unknownInstitutionRows.map((item) => item.name);
     institutions = [...catalogInstitutions, ...unknownInstitutions.map((name) => ({ id: pendingId('institution', name), nameHe: name }))];
   }
 
@@ -263,8 +274,9 @@ async function assessBuffer(
     cells,
     ignored,
     skipped,
+    acceptedInstitutions: new Set(Object.keys(institutionTypes)),
   });
-  return { format: parsed.format, assessment, unknownInstitutions, productMapping };
+  return { format: parsed.format, assessment, unknownInstitutions, unknownInstitutionRows, productMapping };
 }
 
 function rememberGap(
@@ -418,6 +430,7 @@ function previewFrom(
     format: assessed.format,
     lines: assessment.lines,
     unknownInstitutions: assessed.unknownInstitutions,
+    unknownInstitutionRows: assessed.unknownInstitutionRows,
     productMapping: assessed.productMapping,
     reviews: [],
     namesSentence: null,
@@ -521,6 +534,7 @@ async function previewNames(db: Db, buffer: Buffer): Promise<ImportPreview> {
       };
     }),
     unknownInstitutions: [],
+    unknownInstitutionRows: [],
     productMapping: [],
     reviews,
     namesSentence: namesSentenceOf(plan),
@@ -550,6 +564,7 @@ export async function previewWorkbook(
     cells?: ReadonlyMap<string, string>;
     ignored?: ReadonlySet<string>;
     skipped?: ReadonlySet<string>;
+    institutionTypes?: Readonly<Record<string, InstitutionChoice>>;
     onProgress?: (event: ImportProgress) => Promise<void>;
   } = {},
 ): Promise<ImportPreview> {
@@ -563,7 +578,16 @@ export async function previewWorkbook(
       return preview;
     }
     const today = jerusalemToday();
-    const assessed = await assessBuffer(db, buffer, today, options.overrides, options.cells, options.ignored, options.skipped);
+    const assessed = await assessBuffer(
+      db,
+      buffer,
+      today,
+      options.overrides,
+      options.cells,
+      options.ignored,
+      options.skipped,
+      options.institutionTypes,
+    );
     const salary = await salaryFor(db, assessed.assessment.products);
     const gathering = await priceGatherings(db, assessed);
     await emitEach(options.onProgress, 'check', assessed.assessment.lines.length, PREVIEW_STAGES);
@@ -876,7 +900,16 @@ export async function commitWorkbook(
       const emit = (stage: ImportStage, done: number, total: number) => emitStage(options.onProgress, stage, done, total, COMMIT_STAGES, failAfter);
       await emit('read', 1, 1);
       const today = jerusalemToday();
-      const assessed = await assessBuffer(db, buffer, today, options.overrides, options.cells, options.ignored, options.skipped);
+      const assessed = await assessBuffer(
+        db,
+        buffer,
+        today,
+        options.overrides,
+        options.cells,
+        options.ignored,
+        options.skipped,
+        options.institutionTypes,
+      );
       const gathering = await priceGatherings(db, assessed);
       await emitEach(options.onProgress, 'check', assessed.assessment.lines.length, COMMIT_STAGES);
       const { assessment } = assessed;

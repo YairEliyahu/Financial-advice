@@ -155,6 +155,9 @@ function SettingsBody() {
   const [dealDate, setDealDate] = useState('2024-06-01');
   const [shekels, setShekels] = useState('1000000');
   const [tab, setTab] = useState<'decisions' | 'catalog' | 'rates' | 'quote' | 'versions' | 'feedback'>('decisions');
+  useEffect(() => {
+    if (window.location.hash === '#rates') setTab('rates');
+  }, []);
   const [quoting, setQuoting] = useState(false);
 
   useEffect(() => {

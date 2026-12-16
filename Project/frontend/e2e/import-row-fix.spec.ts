@@ -51,6 +51,8 @@ test('a bad import row can be edited and the rest of the file committed', async 
   const card = page.locator('[data-testid^="import-error-product"]');
   await expect(card).toBeVisible();
   await expect(card).toContainText('הסכום לא ברור');
+  await expect(page.getByText('שגויה').first()).toBeVisible();
+  await expect(page.getByText('בעיות לתיקון').first()).toBeVisible();
   await expect(card.getByRole('button', { name: 'ערוך שורה' })).toBeVisible();
   await expect(card.getByRole('button', { name: 'דלג על שורה' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'דלג על כל השורות השגויות' })).toBeVisible();
@@ -67,4 +69,35 @@ test('a bad import row can be edited and the rest of the file committed', async 
   await page.getByRole('button', { name: 'אשר ייבוא' }).click();
   await expect(page.getByRole('heading', { name: 'סיכום ייבוא' })).toBeVisible();
   await page.screenshot({ path: `e2e/screenshots/import-fixed-${width}.png`, fullPage: true });
+});
+
+test('an unknown company is a problem row until that row is skipped', async ({ page }, info) => {
+  await runDatabaseScript('db/e2eReset.ts');
+  await runDatabaseScript('db/e2eDeleteWideImport.ts');
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('תיק לקוחות', { views: [{ rightToLeft: true }] });
+  sheet.addRow(['תיק לקוחות – קובץ סינתטי']);
+  sheet.addRow([]);
+  sheet.addRow(['סה"כ (לפי סינון)', null, null, null]);
+  sheet.addRow(['שם לקוח', 'תאריך חתימה', 'קופת גמל – יצרן', 'קופת גמל – סכום']);
+  sheet.addRow(['סינתטי תקין', '01/06/2026', 'הפניקס', '100000']);
+  sheet.addRow(['סינתטי דילוג', '01/06/2026', 'בית שלא קיים', '50000']);
+  const dir = await mkdtemp(path.join(tmpdir(), 'import-unknown-'));
+  const file = path.join(dir, 'synthetic-unknown.xlsx');
+  await writeFile(file, Buffer.from(await workbook.xlsx.writeBuffer()));
+
+  await openImport(page, info.project.name);
+  await page.locator('#workbook').setInputFiles(file);
+  await page.getByRole('button', { name: 'הצג תצוגה מקדימה' }).click();
+
+  const card = page.locator('[data-testid^="import-error-product"]');
+  await expect(card).toContainText('בית שלא קיים');
+  await expect(page.getByText('שגויה').first()).toBeVisible();
+  await expect(page.getByTestId('company-type-required')).toContainText('בית שלא קיים');
+  await expect(page.getByTestId('company-type-required')).toContainText('שורה');
+  await expect(page.getByRole('button', { name: 'אשר ייבוא' })).toBeDisabled();
+
+  await card.getByRole('button', { name: 'דלג על שורה' }).click();
+  await expect(page.getByTestId('company-type-required')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'אשר ייבוא' })).toBeEnabled();
 });

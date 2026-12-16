@@ -170,8 +170,9 @@ test('advisor imports the wide client book with new gatherings, monthly deposits
   await expect(page.getByTestId('gathering-total')).toContainText('עמלות היקף מגיוס חדש');
   await expect(page.getByTestId('gathering-total')).toContainText('4 גיוס חדש');
   await expect(page.getByText('שגיאה')).toHaveCount(0);
-  await expect(page.getByText('3 לקוחות · 8 מוצרים · יתרה צבורה 370,000')).toBeVisible();
+  await expect(page.getByTestId('company-type-required')).toContainText('איילון');
   await companyType.selectOption('insurance');
+  await expect(page.getByText('3 לקוחות · 8 מוצרים · יתרה צבורה 370,000')).toBeVisible();
   await expect(page.getByRole('button', { name: 'אשר ייבוא' })).toBeEnabled();
   await page.screenshot({ path: path.join('test-results', `import-wide-preview-${info.project.name}.png`), fullPage: true });
 

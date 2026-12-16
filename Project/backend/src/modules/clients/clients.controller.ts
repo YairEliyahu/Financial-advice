@@ -273,11 +273,12 @@ clientsRouter.post(
     if (!file.originalname.toLowerCase().endsWith('.xlsx')) {
       throw new DomainError('IMPORT_FILE_TYPE');
     }
+    const institutionTypes = parseInstitutionTypes(req.body?.institutionTypes);
     const overrides = parseRowOverrides(req.body?.overrides);
     const cells = parseCellEdits(req.body?.cells);
     const ignored = parseIgnored(req.body?.ignored);
     const skipped = parseIgnored(req.body?.skipped);
-    if (!overrides || !cells || !ignored || !skipped) {
+    if (!institutionTypes || !overrides || !cells || !ignored || !skipped) {
       res.status(400).json({ error: BAD_OVERRIDES });
       return;
     }
@@ -295,7 +296,14 @@ clientsRouter.post(
         });
         return preview;
       }
-      return bookImportService.previewWorkbook(tenantId, file.buffer, { overrides, cells, ignored, skipped, ...(onProgress ? { onProgress } : {}) });
+      return bookImportService.previewWorkbook(tenantId, file.buffer, {
+        overrides,
+        cells,
+        ignored,
+        skipped,
+        institutionTypes,
+        ...(onProgress ? { onProgress } : {}),
+      });
     };
     if (wantsNdjson(req)) {
       await writeImportStream(req, res, 'preview', hook.paceMs, async (onProgress) => ({ preview: await run(onProgress) }));

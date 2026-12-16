@@ -200,7 +200,7 @@ function arcPath(cx: number, cy: number, radius: number, start: number, end: num
 }
 
 export function AreaChart({ points }: { points: Array<{ date: string; value: number }> }) {
-  if (points.length < 2 || points.every((point) => point.value === 0)) return emptyChart();
+  if (points.length === 0 || points.every((point) => point.value === 0)) return emptyChart();
   const width = 320;
   const height = 148;
   const padX = 16;
@@ -210,7 +210,7 @@ export function AreaChart({ points }: { points: Array<{ date: string; value: num
   const max = Math.max(...points.map((point) => point.value));
   const span = max - min || 1;
   const coords = points.map((point, index) => {
-    const x = padX + (index / (points.length - 1)) * (width - padX * 2);
+    const x = points.length === 1 ? width / 2 : padX + (index / (points.length - 1)) * (width - padX * 2);
     const y = padTop + (1 - (point.value - min) / span) * (height - padTop - padBottom);
     return { ...point, x, y };
   });

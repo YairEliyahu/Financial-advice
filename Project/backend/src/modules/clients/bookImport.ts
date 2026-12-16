@@ -723,15 +723,30 @@ export function mapWideProducts(
   return { byLabel, mapping };
 }
 
-/** Company names in the wide book that match neither a catalog name nor an alias, once each. */
-export function unknownInstitutionNames(products: readonly SheetRow[], institutions: readonly CatalogName[]): string[] {
-  const unknown = new Map<string, string>();
+export interface UnknownInstitutionDetail {
+  name: string;
+  rows: number[];
+}
+
+/** Company names in the wide book that match neither a catalog name nor an alias, with the sheet rows that use them. */
+export function unknownInstitutionDetails(
+  products: readonly SheetRow[],
+  institutions: readonly CatalogName[],
+): UnknownInstitutionDetail[] {
+  const unknown = new Map<string, number[]>();
   for (const row of products) {
     const raw = normalizeClientName(row.values.get('חברה') ?? '');
-    if (!raw || matchName(institutions, raw) || unknown.has(raw)) continue;
-    unknown.set(raw, raw);
+    if (!raw || matchName(institutions, raw)) continue;
+    const rows = unknown.get(raw) ?? [];
+    if (!rows.includes(row.row)) rows.push(row.row);
+    unknown.set(raw, rows);
   }
-  return [...unknown.values()];
+  return [...unknown.entries()].map(([name, rows]) => ({ name, rows }));
+}
+
+/** Company names in the wide book that match neither a catalog name nor an alias, once each. */
+export function unknownInstitutionNames(products: readonly SheetRow[], institutions: readonly CatalogName[]): string[] {
+  return unknownInstitutionDetails(products, institutions).map((item) => item.name);
 }
 
 function relabel(row: SheetRow, errors: CellError[]): CellError[] {
@@ -839,6 +854,8 @@ export function assessWorkbook(input: {
   ignored?: ReadonlySet<string>;
   /** Rows the advisor chose not to import. They are re-checked only if the skip is removed. */
   skipped?: ReadonlySet<string>;
+  /** Unknown companies the advisor already typed. Their rows stay importable. */
+  acceptedInstitutions?: ReadonlySet<string>;
 }): WorkbookAssessment {
   const wide = input.format === 'wide';
   const sheetClients = input.clients.map((row) => ({ ...row, values: new Map(row.values) }));
@@ -1074,6 +1091,16 @@ export function assessWorkbook(input: {
       );
     } else if (!companyRaw && !company) {
       recordProblem(row, 'product', 'חברה', errors, issues, ignored, wide ? 'חסר יצרן לסכום הזה' : 'חסרה חברה');
+    } else if (company && isPendingId(company.id) && !input.acceptedInstitutions?.has(company.nameHe)) {
+      recordProblem(
+        row,
+        'product',
+        'חברה',
+        errors,
+        issues,
+        ignored,
+        `החברה „${companyRaw}” לא קיימת במערכת. בחרו את הסוג שלה, או תקנו את השם, או דלגו על השורה.`,
+      );
     } else if (!company) {
       recordProblem(row, 'product', 'חברה', errors, issues, ignored, 'החברה לא נמצאת ברשימת החברות');
     }
@@ -1150,6 +1177,17 @@ export function assessWorkbook(input: {
     let dealDate: string | null = null;
     if (wide) {
       newRecruitment = gatheringEligible && gatheringWanted;
+      if (newRecruitment && company && isPendingId(company.id) && !input.acceptedInstitutions?.has(company.nameHe)) {
+        recordProblem(
+          row,
+          'product',
+          'גיוס חדש',
+          errors,
+          issues,
+          ignored,
+          'אין תעריף עמלת היקף לחברה ולסוג המוצר האלה, ולכן אי אפשר לסמן גיוס חדש',
+        );
+      }
       if (override?.dealDate !== undefined) {
         const chosen = dateProblem(override.dealDate ?? '', input.today, 'תאריך עסקה');
         if (newRecruitment && chosen.error) recordProblem(row, 'product', 'תאריך עסקה', errors, issues, ignored, chosen.error, chosen.suggestion);

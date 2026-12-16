@@ -28,7 +28,7 @@ test('dashboard shows imported new-gathering scope and trailing', async ({ page 
   await expect(scopeTile).toContainText(formatDashboardIls(saved.scope));
   await expect(trailingTile).toContainText(formatDashboardIls(saved.trailing));
   await expect(newTrailingTile).toContainText(formatDashboardIls(saved.newDealsTrailing));
-  await expect(newTrailingTile).toContainText('צפוי');
+  await expect(newTrailingTile).toContainText('ממתין בעסקאות');
   await newTrailingTile.getByRole('button', { name: 'איך זה מחושב' }).first().click();
   await expect(page.getByRole('dialog')).toContainText(
     'עמלת הנפרעים החודשית נטו מגיוסים חדשים שנקלטו בתקופה הנבחרת. סכום זה כבר כלול אוטומטית גם ב\'הכנסה חודשית מנפרעים\'.',
