@@ -272,18 +272,18 @@ describe.skipIf(!databaseUrl)('wide client book import', () => {
     const preview = await previewWorkbook(tenantId, await wideBook(book));
     expect(preview.format).toBe('wide');
     expect(preview.canCommit).toBe(false);
-    expect(preview.lines.filter((line) => line.status === 'error').map((line) => line.title)).toEqual(['איילון · קרן פנסיה']);
+    expect(preview.lines.filter((line) => line.status === 'error').map((line) => line.title)).toEqual(['איילון · פנסיה']);
     expect(preview.unknownInstitutionRows).toEqual([{ name: 'איילון', rows: [6] }]);
     const typed = await previewWorkbook(tenantId, await wideBook(book), { institutionTypes: { איילון: 'insurance' } });
     expect(typed.canCommit).toBe(true);
     expect(typed.lines.map((line) => line.status)).toEqual(Array(9).fill('new'));
     expect(preview.totals).toMatchObject({ clients: 3, products: 5, aumLabel: expect.stringContaining('720,000') });
     expect(typed.totals).toMatchObject({ clients: 3, products: 6, aumLabel: expect.stringContaining('800,000') });
-    expect(preview.totals.missingSalaryRules).toBeGreaterThanOrEqual(2);
+    expect(preview.totals.missingSalaryRules).toBeGreaterThanOrEqual(1);
     expect(preview.unknownInstitutions).toEqual(['איילון']);
     expect(preview.productMapping).toEqual([
       { label: 'קופת גמל', catalogName: 'קופת גמל', added: false },
-      { label: 'מוצר מנוהל', catalogName: 'מוצר מנוהל', added: true },
+      { label: 'מוצר מנוהל', catalogName: 'מוצר מובנה', added: false },
       { label: 'פוליסת חיסכון', catalogName: 'חיסכון', added: false },
       { label: 'גמל להשקעה', catalogName: 'גמל להשקעה', added: false },
       { label: 'קרן פנסיה', catalogName: 'פנסיה', added: false },
@@ -304,7 +304,7 @@ describe.skipIf(!databaseUrl)('wide client book import', () => {
       createdClients: 3,
       createdProducts: 6,
       createdInstitutions: 1,
-      addedProductTypes: ['מוצר מנוהל'],
+      addedProductTypes: [],
       deals: 0,
     });
     expect(await snapshot(tenantId)).toEqual({
@@ -314,7 +314,7 @@ describe.skipIf(!databaseUrl)('wide client book import', () => {
       deals: 0,
       commissionLines: 0,
       ayalon: 1,
-      managedType: 1,
+      managedType: 0,
     });
     const stored = await withTenantTransaction(tenantId, async (db) => {
       const ayalon = await queryRows<{ manufacturer_type: string; type_name: string }>(
@@ -360,7 +360,7 @@ describe.skipIf(!databaseUrl)('wide client book import', () => {
     expect(preview.unknownInstitutions).toEqual([]);
     expect(preview.productMapping.find((line) => line.label === 'מוצר מנוהל')).toEqual({
       label: 'מוצר מנוהל',
-      catalogName: 'מוצר מנוהל',
+      catalogName: 'מוצר מובנה',
       added: false,
     });
     const again = await commitWorkbook(tenantId, file);
@@ -686,8 +686,8 @@ describe.skipIf(!databaseUrl)('wide client book import', () => {
     );
     const preview = await previewWorkbook(tenantId, file);
     expect(preview.canCommit).toBe(true);
-    const bank = preview.lines.find((line) => line.title.endsWith('· מוצר מנוהל'))!;
-    expect(bank).toMatchObject({ status: 'new', title: 'מנוהל בבנק (מחוץ למערכת) · מוצר מנוהל', outsideSystem: true, errors: [] });
+    const bank = preview.lines.find((line) => line.title.endsWith('· מוצר מובנה'))!;
+    expect(bank).toMatchObject({ status: 'new', title: 'מנוהל בבנק (מחוץ למערכת) · מוצר מובנה', outsideSystem: true, errors: [] });
     expect(bank.gathering).toMatchObject({ eligible: false, newRecruitment: false });
     expect(preview.totals).toMatchObject({ outsideLabel: formatAgorotWords(5_000_000n), gatherings: 1, missingSalaryRules: 0 });
     expect(preview.totals.aumLabel).toBe(formatAgorotWords(10_000_000n));
@@ -700,7 +700,7 @@ describe.skipIf(!databaseUrl)('wide client book import', () => {
 
     const summary = await commitWorkbook(tenantId, file);
     expect(summary).toMatchObject({ createdProducts: 2, deals: 1 });
-    expect(summary.managedRuleWarnings).toEqual([{ company: 'מנוהל בבנק (מחוץ למערכת)', product: 'מוצר מנוהל', count: 1 }]);
+    expect(summary.managedRuleWarnings).toEqual([]);
     expect(bank.status).not.toBe('error');
     expect((await storedDeals(tenantId)).map((deal) => deal.product)).toEqual(['קופת גמל']);
     const clientId = await withTenantTransaction(tenantId, async (db) => {

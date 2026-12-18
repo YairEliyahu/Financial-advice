@@ -693,17 +693,21 @@ export async function listClientActivity(
 export async function findClientByIdHash(
   db: Db,
   hash: string,
-): Promise<{ id: string; normalizedName: string; archived: boolean } | null> {
-  const rows = await queryRows<{ id: string; normalized_name: string; archived: boolean }>(
+): Promise<{ id: string; fullName: string; normalizedName: string; archived: boolean } | null> {
+  const rows = await queryRows<{ id: string; full_name: string; normalized_name: string; archived: boolean }>(
     db,
-    `SELECT id, normalized_name, (archived_at IS NOT NULL) AS archived
+    `SELECT id, full_name, normalized_name, (archived_at IS NOT NULL) AS archived
      FROM clients
-     WHERE id_number_hash = $1 AND merged_into_client_id IS NULL
+     WHERE id_number_hash = $1
+       AND merged_into_client_id IS NULL
+       AND tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
      LIMIT 1`,
     [hash],
   );
   const row = rows[0];
-  return row ? { id: row.id, normalizedName: row.normalized_name, archived: row.archived } : null;
+  return row
+    ? { id: row.id, fullName: row.full_name, normalizedName: row.normalized_name, archived: row.archived }
+    : null;
 }
 
 export async function listImportNames(

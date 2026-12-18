@@ -1,10 +1,12 @@
 import { legacyExplanation, legacyExplanations, type DealExplanations } from '../../../../shared/explanations.js';
 import { labels, type DecisionKey } from '../../../../shared/labels.js';
-import { BatchItemError, DomainError } from '../../domain/errors.js';
+import { BatchItemError, DomainError, DuplicateIdNumberError } from '../../domain/errors.js';
 import { queryRows, withTenantTransaction, type Db } from '../../db/transaction.js';
 import { CALCULATION_BASE_LABELS, PRODUCT_LABELS, type ProductType } from '../commission/catalog.js';
 import { formatAgorot, shekelsToAgorot } from '../commission/money.js';
 import * as clientsModel from '../clients/clients.model.js';
+import { createClientOn } from '../clients/clients.service.js';
+import { idNumberBlindIndex } from '../clients/idNumber.js';
 import { appendDepositSnapshot, createClientAssetOn } from '../assets/assets.service.js';
 import { findInstitution } from '../assets/assets.model.js';
 import { jerusalemToday } from '../dashboard/dates.js';
@@ -41,6 +43,8 @@ export interface QuoteRequest {
   depositType?: DepositKind | null;
   oneTimeAmount?: string | number | null;
   monthlyDeposit?: string | number | null;
+  issuanceFeePct?: string | number | null;
+  inheritanceOrigin?: string | null;
   topUp?: boolean;
 }
 
@@ -145,6 +149,7 @@ function presentDeal(deal: dealsModel.DealRecord, lines: dealsModel.CommissionLi
     productLabel: deal.productName ?? PRODUCT_LABELS[deal.productType],
     variantLabel: deal.variantName,
     dealKindLabel: deal.dealKindName,
+    inheritanceOrigin: deal.inheritanceOrigin,
     calculationBaseLabel: deal.calculationBase ? CALCULATION_BASE_LABELS[deal.calculationBase] : null,
     dealStatusLabel: STATUS_LABELS[deal.dealStatus],
     reconciliationStatusLabel: RECONCILIATION_LABELS[deal.reconciliationStatus],
@@ -211,6 +216,8 @@ function pricingInput(request: QuoteRequest, clientId?: string): PricingInput {
     ...(request.depositType != null ? { depositType: request.depositType } : {}),
     ...(request.oneTimeAmount != null ? { oneTimeAmount: request.oneTimeAmount } : {}),
     ...(request.monthlyDeposit != null ? { monthlyDeposit: request.monthlyDeposit } : {}),
+    ...(request.issuanceFeePct != null && request.issuanceFeePct !== '' ? { issuanceFeePct: request.issuanceFeePct } : {}),
+    ...(request.inheritanceOrigin != null ? { inheritanceOrigin: request.inheritanceOrigin } : {}),
     ...(clientId ? { clientId } : {}),
   };
 }
@@ -279,7 +286,11 @@ async function persistLines(db: Db, tenantId: string, dealId: string, priced: Pr
       netAgorot: BigInt(figures.scopeNetAgorot),
     });
   }
-  if (figures.trailingAnnualGrossAgorot != null && figures.trailingAnnualNetAgorot != null) {
+  if (
+    figures.trailingAnnualGrossAgorot != null &&
+    figures.trailingAnnualNetAgorot != null &&
+    BigInt(figures.trailingAnnualGrossAgorot) !== 0n
+  ) {
     await dealsModel.upsertEarnedLine(db, {
       tenantId,
       dealId,
@@ -304,6 +315,7 @@ async function savePriced(
     dealKindId: priced.dealKindId,
     assetId: priced.assetId,
     investmentTrackId,
+    inheritanceOrigin: priced.inheritanceOrigin,
     calculationSnapshot: topUp ? { ...priced.snapshot, topUp: true } : priced.snapshot,
   });
   await persistLines(db, tenantId, dealId, priced);
@@ -368,6 +380,75 @@ async function shown(db: Db, deal: dealsModel.DealRecord) {
 
 type NewDealInput = QuoteRequest & { clientId: string; note?: string | null; policyNumber?: string | null };
 
+export const RECRUITMENT_SOURCES = ['גיוס אישי', 'גיוס שותפות'] as const;
+export type RecruitmentSource = (typeof RECRUITMENT_SOURCES)[number];
+
+export interface NewClientDraft {
+  fullName: string;
+  idNumber: string;
+  phone?: string | null;
+  acquisitionType: RecruitmentSource;
+}
+
+type DealClientChoice = { clientId?: string; newClient?: NewClientDraft };
+
+async function recruitmentSourceId(db: Db, tenantId: string, name: RecruitmentSource): Promise<string> {
+  const found = await queryRows<{ id: string }>(db, `SELECT id FROM client_sources WHERE name_he = $1 LIMIT 1`, [name]);
+  if (found[0]) return found[0].id;
+  const inserted = await queryRows<{ id: string }>(
+    db,
+    `INSERT INTO client_sources (tenant_id, name_he)
+     SELECT $1, $2
+     WHERE NOT EXISTS (
+       SELECT 1 FROM client_sources existing WHERE existing.tenant_id = $1 AND existing.name_he = $2
+     )
+     RETURNING id`,
+    [tenantId, name],
+  );
+  if (inserted[0]) return inserted[0].id;
+  const again = await queryRows<{ id: string }>(db, `SELECT id FROM client_sources WHERE name_he = $1 LIMIT 1`, [name]);
+  if (!again[0]) throw new DomainError('SETTINGS_NOT_FOUND');
+  return again[0].id;
+}
+
+async function rejectDuplicateId(db: Db, idNumber: string): Promise<void> {
+  const hash = idNumberBlindIndex(idNumber);
+  if (!hash) return;
+  const existing = await clientsModel.findClientByIdHash(db, hash);
+  if (existing) throw new DuplicateIdNumberError({ id: existing.id, fullName: existing.fullName });
+}
+
+/** Creates the inline client, or returns the existing client id. Never both, never neither. */
+async function ensureDealClient(db: Db, tenantId: string, input: DealClientChoice): Promise<string> {
+  const hasClient = input.clientId != null && input.clientId !== '';
+  const hasNew = input.newClient != null;
+  if (hasClient === hasNew) {
+    throw new DomainError('CLIENT_CHOICE', 'צריך לבחור לקוח קיים או ליצור לקוח חדש');
+  }
+  if (hasClient && input.clientId) return input.clientId;
+  const draft = input.newClient;
+  if (!draft) throw new DomainError('CLIENT_CHOICE', 'צריך לבחור לקוח קיים או ליצור לקוח חדש');
+  const fullName = draft.fullName.trim();
+  const idNumber = draft.idNumber.trim();
+  if (!fullName) throw new DomainError('NAME_TOO_SHORT');
+  if (!idNumber) throw new DomainError('INVALID_ID', 'תעודת הזהות לא תקינה');
+  if (!RECRUITMENT_SOURCES.includes(draft.acquisitionType)) {
+    throw new DomainError('ACQUISITION_REQUIRED', 'צריך לבחור סוג גיוס');
+  }
+  await rejectDuplicateId(db, idNumber);
+  const sourceId = await recruitmentSourceId(db, tenantId, draft.acquisitionType);
+  const phone = draft.phone?.trim() ? draft.phone.trim() : null;
+  try {
+    const client = await createClientOn(db, tenantId, { fullName, idNumber, phone, sourceId });
+    return client.id;
+  } catch (error) {
+    if (error instanceof DomainError && error.code === 'DUPLICATE_ID_NUMBER') {
+      await rejectDuplicateId(db, idNumber);
+    }
+    throw error;
+  }
+}
+
 function cleanText(value: string | null | undefined, max: number): string | null {
   const trimmed = value?.trim() ?? '';
   return trimmed ? trimmed.slice(0, max) : null;
@@ -377,6 +458,14 @@ export function storedPolicyNumber(snapshot: unknown): string | null {
   if (!snapshot || typeof snapshot !== 'object') return null;
   const value = (snapshot as { policyNumber?: unknown }).policyNumber;
   return typeof value === 'string' ? cleanText(value, 80) : null;
+}
+
+export function storedIssuanceFee(snapshot: unknown): string | null {
+  if (!snapshot || typeof snapshot !== 'object') return null;
+  const value = (snapshot as { issuanceFeePct?: unknown }).issuanceFeePct;
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  if (typeof value === 'string' && value.trim() !== '') return value.trim();
+  return null;
 }
 
 export async function createDealOn(
@@ -416,9 +505,15 @@ export async function createDealOn(
   });
   await savePriced(db, deal.id, priced, tenantId, input.investmentTrackId ?? null, input.topUp === true && input.assetId != null);
   const note = cleanText(input.note, 2000);
-  const policyNumber = cleanText(input.policyNumber, 80);
+  const policyNumber = priced.productType === 'STRUCTURED' ? null : cleanText(input.policyNumber, 80);
   if (note) {
     await db.query(`UPDATE deals SET note = $2, updated_at = now() WHERE id = $1`, [deal.id, note]);
+  }
+  if (priced.productType === 'STRUCTURED') {
+    await db.query(`UPDATE deals SET issuance_fee_pct = $2, updated_at = now() WHERE id = $1`, [
+      deal.id,
+      priced.snapshot.issuanceFeePct,
+    ]);
   }
   if (policyNumber) {
     await db.query(
@@ -434,15 +529,16 @@ export async function createDealOn(
 
 export async function createDeal(
   tenantId: string,
-  input: NewDealInput,
+  input: Omit<NewDealInput, 'clientId'> & DealClientChoice,
   followUpId?: string,
   options: { absorbImmediately?: boolean } = {},
 ) {
   return withTenantTransaction(tenantId, async (db) => {
-    const created = await createDealOn(db, tenantId, input);
+    const clientId = await ensureDealClient(db, tenantId, input);
+    const created = await createDealOn(db, tenantId, { ...input, clientId });
     if (followUpId) {
       const { linkFollowUp } = await import('../followups/followups.service.js');
-      await linkFollowUp(db, followUpId, created.id, input.clientId);
+      await linkFollowUp(db, followUpId, created.id, clientId);
     }
     if (!options.absorbImmediately) return created;
     return absorbDealOn(db, tenantId, created.id, {}, { absorbedOn: input.dealDate });
@@ -452,18 +548,19 @@ export async function createDeal(
 /** Several products for one client. Any failure rolls the whole batch back. */
 export async function createDealsBatch(
   tenantId: string,
-  input: { clientId: string; followUpId?: string; absorbImmediately?: boolean; deals: NewDealInput[] },
+  input: DealClientChoice & { followUpId?: string; absorbImmediately?: boolean; deals: Array<Omit<NewDealInput, 'clientId'> & { clientId?: string }> },
 ) {
   if (input.deals.length < 1 || input.deals.length > 12) {
     throw new DomainError('BATCH_SIZE', 'אפשר לשמור בין מוצר אחד ל-12 מוצרים בבת אחת');
   }
   return withTenantTransaction(tenantId, async (db) => {
+    const clientId = await ensureDealClient(db, tenantId, input);
     const created = [];
     for (let index = 0; index < input.deals.length; index += 1) {
       const item = input.deals[index];
       if (!item) continue;
       try {
-        const createdDeal = await createDealOn(db, tenantId, { ...item, clientId: input.clientId });
+        const createdDeal = await createDealOn(db, tenantId, { ...item, clientId });
         created.push(
           input.absorbImmediately
             ? await absorbDealOn(db, tenantId, createdDeal.id, {}, { absorbedOn: item.dealDate })
@@ -476,7 +573,7 @@ export async function createDealsBatch(
     const first = created[0];
     if (input.followUpId && first) {
       const { linkFollowUp } = await import('../followups/followups.service.js');
-      await linkFollowUp(db, input.followUpId, first.id, input.clientId);
+      await linkFollowUp(db, input.followUpId, first.id, clientId);
     }
     return created;
   });
@@ -514,6 +611,8 @@ async function openAbsorbedHolding(
     investmentTrackId: tracks[0]?.investment_track_id ?? null,
     managedByMe: true,
     ...(policyNumber ? { policyNumber } : {}),
+    dealKindId: priced.dealKindId,
+    inheritanceOrigin: priced.inheritanceOrigin,
     openedOn: absorbedOn,
     opening: {
       asOf: absorbedOn,
@@ -564,6 +663,7 @@ export async function absorbDealOn(
       ...(existing.productId ? { productId: existing.productId } : { productType: existing.productType }),
       variantId: existing.variantId,
       ...(existing.dealKindId ? { dealKindId: existing.dealKindId } : {}),
+      ...(existing.inheritanceOrigin ? { inheritanceOrigin: existing.inheritanceOrigin } : {}),
       assetId: existing.assetId,
       manufacturerId: existing.manufacturerId,
       clientId: existing.clientId,
@@ -574,6 +674,9 @@ export async function absorbDealOn(
       ...(depositType ? { depositType } : {}),
       ...(oneTimeAmount != null && depositType && depositType !== 'monthly' ? { oneTimeAmount } : {}),
       ...(monthlyDeposit != null && depositType && depositType !== 'one_time' ? { monthlyDeposit } : {}),
+      ...(storedIssuanceFee(existing.calculationSnapshot)
+        ? { issuanceFeePct: storedIssuanceFee(existing.calculationSnapshot) }
+        : {}),
     });
     if (!priced.quote.ready || !priced.quote.versionId) {
       throw new DomainError('QUOTE_BLOCKED', priced.quote.message ?? labels.quoteBlocked);
@@ -597,8 +700,11 @@ export async function absorbDealOn(
       agreementVersionId: priced.quote.versionId,
       ruleSnapshot: priced.snapshot,
     });
-    const policyNumber = storedPolicyNumber(existing.calculationSnapshot);
+    const policyNumber = priced.productType === 'STRUCTURED' ? null : storedPolicyNumber(existing.calculationSnapshot);
     const topUp = readSnapshot(existing.calculationSnapshot)?.topUp === true && existing.assetId != null;
+    if (priced.productType === 'STRUCTURED') {
+      await db.query(`UPDATE deals SET issuance_fee_pct = $2 WHERE id = $1`, [deal.id, priced.snapshot.issuanceFeePct]);
+    }
     await savePriced(db, deal.id, priced, tenantId, null, topUp);
     if (policyNumber) {
       await db.query(
@@ -659,6 +765,8 @@ export interface DealPatch {
   reconciliationStatus?: 'PENDING_REVIEW' | 'MATCHED' | 'DISCREPANCY';
   note?: string | null;
   actualAmount?: string | number;
+  issuanceFeePct?: string | number | null;
+  inheritanceOrigin?: string | null;
 }
 
 function hasOwn(input: object, key: string): boolean {
@@ -687,13 +795,15 @@ export async function updateDeal(tenantId: string, dealId: string, input: DealPa
         input.productId != null ||
         input.variantId !== undefined ||
         input.dealKindId != null ||
+        hasOwn(input, 'inheritanceOrigin') ||
         input.dealDate != null ||
         input.expectedAmount != null ||
         hasOwn(input, 'calculationBaseAmount') ||
         hasOwn(input, 'manualAmount') ||
         input.depositType != null ||
         input.oneTimeAmount != null ||
-        input.monthlyDeposit != null;
+        input.monthlyDeposit != null ||
+        input.issuanceFeePct != null;
       const clientId = input.clientId ?? existing.clientId;
       if (input.clientId != null) {
         const client = await clientsModel.findClient(db, input.clientId);
@@ -718,6 +828,7 @@ export async function updateDeal(tenantId: string, dealId: string, input: DealPa
         ...(productId ? { productId } : { productType: input.productType ?? existing.productType }),
         variantId: input.variantId !== undefined ? input.variantId : existing.variantId,
         ...(dealKindId ? { dealKindId } : {}),
+        inheritanceOrigin: hasOwn(input, 'inheritanceOrigin') ? (input.inheritanceOrigin ?? null) : existing.inheritanceOrigin,
         assetId: input.assetId !== undefined ? input.assetId : existing.assetId,
         manufacturerId,
         clientId,
@@ -728,6 +839,11 @@ export async function updateDeal(tenantId: string, dealId: string, input: DealPa
         ...(input.depositType != null ? { depositType: input.depositType } : {}),
         ...(input.oneTimeAmount != null ? { oneTimeAmount: input.oneTimeAmount } : {}),
         ...(input.monthlyDeposit != null ? { monthlyDeposit: input.monthlyDeposit } : {}),
+        ...(input.issuanceFeePct != null
+          ? { issuanceFeePct: input.issuanceFeePct }
+          : storedIssuanceFee(existing.calculationSnapshot)
+            ? { issuanceFeePct: storedIssuanceFee(existing.calculationSnapshot) }
+            : {}),
       });
       if (!priced.quote.ready || !priced.quote.versionId) {
         throw new DomainError('QUOTE_BLOCKED', priced.quote.message ?? labels.quoteBlocked);
@@ -763,6 +879,12 @@ export async function updateDeal(tenantId: string, dealId: string, input: DealPa
         input.investmentTrackId ?? null,
         readSnapshot(existing.calculationSnapshot)?.topUp === true,
       );
+      if (priced.productType === 'STRUCTURED') {
+        await db.query(`UPDATE deals SET issuance_fee_pct = $2, updated_at = now() WHERE id = $1`, [
+          deal.id,
+          priced.snapshot.issuanceFeePct,
+        ]);
+      }
       return shown(db, (await dealsModel.findDealForUpdate(db, deal.id)) ?? deal);
     }
 
@@ -797,6 +919,7 @@ export async function updateDeal(tenantId: string, dealId: string, input: DealPa
         ...(existing.productId ? { productId: existing.productId } : { productType: existing.productType }),
         variantId: existing.variantId,
         ...(existing.dealKindId ? { dealKindId: existing.dealKindId } : {}),
+        ...(existing.inheritanceOrigin ? { inheritanceOrigin: existing.inheritanceOrigin } : {}),
         assetId: existing.assetId,
         manufacturerId: existing.manufacturerId,
         clientId: existing.clientId,

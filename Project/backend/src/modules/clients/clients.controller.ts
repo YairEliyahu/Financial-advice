@@ -1,3 +1,4 @@
+import { INHERITANCE_APPOINTMENT, INHERITANCE_TRANSFER } from '../../../../shared/appointment.js';
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -28,6 +29,9 @@ const formProductSchema = z.object({
   oneTimeDepositAgorot: agorotField.nullable().optional(),
   joinedOn: optionalDate,
   newGathering: z.boolean().optional(),
+  powerOfAttorney: z.boolean().optional(),
+  dealKindId: z.string().uuid().optional(),
+  inheritanceOrigin: z.enum([INHERITANCE_TRANSFER, INHERITANCE_APPOINTMENT]).nullable().optional(),
 });
 
 function productRowErrors(error: z.ZodError): Array<{ index: number; message: string }> | null {

@@ -106,7 +106,7 @@ export const labels = {
     outsideTotal: 'נכסים מחוץ למערכת',
     outsideHelp:
       'מוצרים שמנוהלים בבנק, מחוץ למערכת. הם נספרים בסך נכסי הלקוח, אבל לא בשווי התיק, לא בשכר הבסיס ולא בעמלות היקף.',
-    managedRuleWarning: 'מוצר מנוהל בלי כלל נפרעים',
+    managedRuleWarning: 'מוצר שמנוהל בבנק בלי שכר בסיס',
     outsideBadge: 'מחוץ למערכת',
     problems: 'בעיות לתיקון',
     suggestions: 'הצעות',
@@ -291,6 +291,13 @@ export const labels = {
   basisNet: 'נטו – אחרי מע״מ והוצאות מטה',
   basisGross: 'ברוטו',
   rateUndefined: 'לא הוגדר תעריף',
+  structuredScopeNote:
+    'עמלת ההיקף של מוצר מובנה מחושבת בכל עסקה מעמלת ההנפקה. המינימום 3%, וחלק השותפות הוא חצי מעמלת ההנפקה. אין שכר בסיס.',
+  structuredIssuanceHelp:
+    'חלק השותפות הוא חצי מעמלת ההנפקה. מהחלק הזה יורדות הוצאות המטה, נלקח חלק השותף, ומחולץ מע״מ. שכר הבסיס הוא 0. המינימום לעמלת ההנפקה הוא 3%.',
+  issuanceFee: 'עמלת הנפקה (%)',
+  issuanceFeeMessage: 'עמלת הנפקה מינימלית למוצר מובנה היא 3%',
+  structuredOneTime: 'מוצר מובנה הוא הפקדה חד-פעמית בלבד',
   investmentTrack: 'מסלול השקעה',
   noInvestmentTrack: 'ללא מסלול',
   depositPercent: '% מהפקדה',
@@ -298,7 +305,7 @@ export const labels = {
   pensionOngoingHelp: 'עמלה חד-פעמית: הפקדה חודשית × 12 × אחוז ÷ 2 ÷ מע״מ',
   pensionAnnualBase: 'הפקדה חודשית × 12',
   pensionBaseOpen: 'בסיס החישוב % מהפקדה ממתין להחלטת היועץ',
-  agentAppointmentNote: 'מינוי סוכן ללא העברה: אין עמלת היקף',
+  agentAppointmentNote: 'מינוי סוכן: אין עמלת היקף ואין גיוס. שכר בסיס (נפרעים) משולם בחברת ביטוח בלבד.',
   companyRateHelp: 'תעריף של בית השקעות גובר על תעריף סוג המוסד, ותעריף סוג המוסד גובר על תעריף כללי למוצר.',
   clawbackScope: {
     pension: 'פנסיה',
@@ -591,6 +598,11 @@ export const labels = {
     joined: 'תאריך הצטרפות',
     gathering: 'גיוס חדש (מייצר עמלת היקף)',
     existing: 'מוצר קיים',
+    powerOfAttorney: 'ייפוי כוח',
+    powerOfAttorneyHelp:
+      'ייפוי כוח: אין עמלת היקף ואין החזר עמלה. בבית השקעות אין שכר בסיס (נפרעים). בחברת ביטוח יש רק שכר בסיס (נפרעים).',
+    collapseProduct: 'סגירת מוצר',
+    expandProduct: 'פתיחת מוצר',
     trailing: 'שכר בסיס (נפרעים) חודשי',
     scope: 'עמלת היקף',
     missing: 'חסר כלל נפרעים',

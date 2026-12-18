@@ -36,7 +36,7 @@ const WIDE_MONTHLY = 'הפקדה חודשית';
 const WIDE_GATHERING = 'גיוס חדש';
 const WIDE_HEADER_SCAN_ROWS = 10;
 /** In these columns an amount with no company is a product managed at the bank, outside the system. */
-const OUTSIDE_SYSTEM_LABELS = new Set(['מוצר מנוהל']);
+const OUTSIDE_SYSTEM_LABELS = new Set(['מוצר מנוהל', 'מוצר מובנה']);
 const PENSION_PRODUCTS = new Set(['פנסיה', 'קרן פנסיה']);
 
 export type ImportFormat = 'template' | 'wide' | 'names';
@@ -47,12 +47,12 @@ const WIDE_PRODUCT_CATALOG: Record<string, readonly string[]> = {
   'גמל להשקעה': ['גמל להשקעה'],
   'קרן פנסיה': ['קרן פנסיה', 'פנסיה'],
   'קרן השתלמות': ['קרן השתלמות', 'השתלמות', 'גמל והשתלמות'],
-  'מוצר מנוהל': ['מוצר מנוהל'],
+  'מוצר מנוהל': ['מוצר מובנה'],
   'פוליסת חיסכון': ['פוליסת חיסכון', 'חיסכון'],
   'ניהול תיקים': ['ניהול תיקים'],
 };
 /** Only these labels may become new tenant product types when the catalog has no match. */
-const ADDABLE_WIDE_PRODUCTS = new Set(['מוצר מנוהל', 'ניהול תיקים']);
+const ADDABLE_WIDE_PRODUCTS = new Set(['ניהול תיקים']);
 
 const DEPOSIT_KINDS: Record<string, DepositKind> = {
   'כסף חדש': 'new_money',
@@ -209,6 +209,10 @@ export interface ProductWrite {
   oneTimeAgorot: number | null;
   openedOn: string;
   newRecruitment: boolean;
+  /** ייפוי כוח. Omitted on import so an existing flag is left as stored. */
+  powerOfAttorney?: boolean;
+  dealKindId?: string;
+  inheritanceOrigin?: string | null;
   outsideSystem?: boolean;
   /** Wide book gathering: the deal's one-time base. Pension gathers on the monthly deposit only. */
   gatheringOneTimeAgorot?: number | null;
@@ -1257,7 +1261,7 @@ export function assessWorkbook(input: {
       row: row.row,
       status,
       skipKey: productKey,
-      title: [companyRaw || company?.nameHe, productRaw].filter(Boolean).join(' · ') || 'מוצר',
+      title: [companyRaw || company?.nameHe, product?.nameHe ?? productRaw].filter(Boolean).join(' · ') || 'מוצר',
       idMask: digits ? maskIdNumber(digits) : '—',
       errors: relabel(row, errors),
       ...(labeledIssues.length > 0 ? { issues: labeledIssues, cells: rowCells(row, 'product') } : {}),

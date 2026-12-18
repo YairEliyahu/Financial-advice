@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { percentPoints, percentPointsToDecimal, rateInputToStored, showRate } from './humanRates';
+import { formatPercentPoints, percentPoints, percentPointsToDecimal, rateInputToStored, showRate } from './humanRates';
 
 describe('human rates', () => {
   it('shows partner share and VAT as percents and converts the input back', () => {
@@ -16,5 +16,7 @@ describe('human rates', () => {
     expect(percentPoints('0.0040')).toBe('0.4');
     expect(rateInputToStored('percent', '7')).toBe('0.07');
     expect(rateInputToStored('per_million', '7,000')).toBe('7000');
+    expect(formatPercentPoints('0.022245762712')).toBe('0.0222');
+    expect(formatPercentPoints('0.35')).toBe('0.35');
   });
 });

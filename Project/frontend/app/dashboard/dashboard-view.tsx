@@ -16,7 +16,7 @@ import { useAppMutation } from '../../hooks/useAppMutation';
 import { api } from '../../lib/api';
 import { formatCount, formatDashboardIls, formatDate, formatDateTime, formatIls, formatPercent, previousIsoDate } from '../../lib/format';
 import { labels, productName } from '../../../shared/labels';
-import type { BoardDelta, BoardKpi, Dashboard, DashboardBoard, DashboardRange } from '../../lib/types';
+import type { BoardDelta, BoardKpi, Dashboard, DashboardBoard, DashboardRange, TrailingBreakdownLine } from '../../lib/types';
 
 const RANGES: Array<{ id: DashboardRange; label: string }> = [
   { id: 'month', label: 'חודש נוכחי' },
@@ -27,7 +27,7 @@ const RANGES: Array<{ id: DashboardRange; label: string }> = [
 ];
 
 const EMPTY_CHART = 'אין נתונים לתקופה';
-const STRIP_IDS = ['trailing', 'scope', 'newDealsTrailing', 'raises', 'raisesYear', 'redemptions', 'clients', 'forecast', 'outside'] as const;
+const STRIP_IDS = ['trailing', 'scope', 'newDealsTrailing', 'raisesYear', 'clients'] as const;
 
 export function DashboardView({
   initialMonth,
@@ -248,16 +248,30 @@ function KpiCard({ kpi, charts }: { kpi: BoardKpi; charts: DashboardBoard['chart
 function MetricTile({ kpi }: { kpi: BoardKpi }) {
   const labelId = useId();
   const valueId = useId();
+  const [open, setOpen] = useState(false);
   const tip = kpi.expected?.missing ? kpi.expected.explanation : kpi.explanation;
+  const opensBreakdown = kpi.id === 'newDealsTrailing';
   return (
-    <article className="metric-tile">
+    <article className={opensBreakdown ? 'metric-tile metric-tile-action' : 'metric-tile'}>
+      {opensBreakdown ? (
+        <button
+          type="button"
+          className="metric-hit"
+          aria-label={`פירוט חישוב ${kpi.label}`}
+          onClick={() => setOpen(true)}
+        />
+      ) : null}
       <div className="kpi-head">
         <h2 id={labelId} className="metric-label">{kpi.label}</h2>
         <HelpTip text={tip} />
       </div>
-      <Link id={valueId} href={kpi.href} className="metric-value" aria-labelledby={`${labelId} ${valueId}`}>
-        {shownAmount(kpi)}
-      </Link>
+      {opensBreakdown ? (
+        <p id={valueId} className="metric-value">{shownAmount(kpi)}</p>
+      ) : (
+        <Link id={valueId} href={kpi.href} className="metric-value" aria-labelledby={`${labelId} ${valueId}`}>
+          {shownAmount(kpi)}
+        </Link>
+      )}
       <Delta delta={kpi.delta} withTip={false} />
       {kpi.subLabel != null && kpi.subValue != null ? (
         <p className="kpi-sub">{kpi.subLabel} {kpi.id === 'clients' ? formatCount(kpi.subValue) : formatDashboardIls(kpi.subValue)}</p>
@@ -270,7 +284,93 @@ function MetricTile({ kpi }: { kpi: BoardKpi }) {
           {kpi.id === 'scope' ? <HelpTip text={labels.basis.notInHeadline} /> : null}
         </p>
       ) : null}
+      {open ? (
+        <TrailingBreakdownDialog kpi={kpi} onClose={() => setOpen(false)} />
+      ) : null}
     </article>
+  );
+}
+
+function TrailingBreakdownDialog({ kpi, onClose }: { kpi: BoardKpi; onClose: () => void }) {
+  const absorbed = kpi.breakdown?.absorbed ?? [];
+  const pending = kpi.breakdown?.pending ?? [];
+  return (
+    <Drawer title={kpi.label} onClose={onClose} wide>
+      <p className="breakdown-lead">{kpi.explanation}</p>
+      <BreakdownBlock
+        title={labels.basis.absorbedMonth}
+        rows={absorbed}
+        total={kpi.value}
+        note="הסכום בכרטיס הוא סכום השורות האלה."
+      />
+      <BreakdownBlock
+        title={labels.basis.pendingDeals}
+        rows={pending}
+        total={kpi.expected?.value ?? 0}
+        note="הסכום הזה לא נוסף לנקלט. הוא מופיע בכרטיס בשורה נפרדת."
+        extra={kpi.expected?.explanation}
+      />
+      <p className="breakdown-foot">
+        <Link href={kpi.href}>לעסקאות התקופה</Link>
+      </p>
+    </Drawer>
+  );
+}
+
+function BreakdownBlock({
+  title,
+  rows,
+  total,
+  note,
+  extra,
+}: {
+  title: string;
+  rows: TrailingBreakdownLine[];
+  total: number;
+  note: string;
+  extra?: string;
+}) {
+  const showRounded = Math.abs(total - Math.round(total)) >= 0.005;
+  return (
+    <section className="breakdown-block">
+      <h3>{title}</h3>
+      {rows.length === 0 ? <p className="kpi-sub">אין עסקאות עם עמלת נפרעים בתקופה.</p> : (
+        <ol className="breakdown-list">
+          {rows.map((row, index) => (
+            <li key={row.id} className="breakdown-row">
+              <span className="breakdown-index">{index + 1}</span>
+              <Link href={`/deals?deal=${row.id}`} className="breakdown-who">
+                <span>{row.clientName}</span>
+                <small>
+                  {[row.productName, formatDate(row.onDate)].filter(Boolean).join(' · ')}
+                </small>
+              </Link>
+              <strong className="ils">{formatIls(row.amount)}</strong>
+              {row.formula ? <p className="breakdown-formula">{row.formula}</p> : null}
+            </li>
+          ))}
+        </ol>
+      )}
+      {rows.length > 1 && rows.length <= 8 ? (
+        <p className="breakdown-equation">
+          {rows.map((row, index) => (
+            <span key={row.id}>
+              {index > 0 ? <span className="breakdown-op">+</span> : null}
+              <span className="ils">{formatIls(row.amount)}</span>
+            </span>
+          ))}
+          <span className="breakdown-op">=</span>
+          <strong className="ils">{formatIls(total)}</strong>
+        </p>
+      ) : null}
+      <p className="breakdown-total">
+        <span>סה״כ</span>
+        <strong className="ils">{formatIls(total)}</strong>
+      </p>
+      {showRounded ? <p className="kpi-sub">בכרטיס המספר מעוגל: {formatDashboardIls(total)}</p> : null}
+      <p className="kpi-sub">{note}</p>
+      {extra ? <p className="kpi-sub">{extra}</p> : null}
+    </section>
   );
 }
 

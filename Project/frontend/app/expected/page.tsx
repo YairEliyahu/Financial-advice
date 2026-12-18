@@ -6,13 +6,15 @@ import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { Pager } from '../../components/Pager';
 import { RefetchMark } from '../../components/RefetchMark';
 import { TableSkeleton } from '../../components/TableSkeleton';
-import { useClientOptions, useExpectedDeals, useInstitutions, useProducts } from '../../hooks/useAppData';
+import { useClientOptions, useDealKinds, useExpectedDeals, useInstitutions, useProducts } from '../../hooks/useAppData';
 import { useAppMutation } from '../../hooks/useAppMutation';
 import { PAGE_SIZE } from '../../lib/endpoints';
 import { labels } from '../../../shared/labels';
 import { DateField } from '../../components/DateField';
 import { PendingButton } from '../../components/PendingButton';
+import { DealKindFields } from '../../components/DealKindFields';
 import { DepositKindFields } from '../../components/DepositKindFields';
+import { isBankInstitution, issuanceFeeError } from '../deals/product-block';
 import { Drawer } from '../../components/Drawer';
 import { HelpTip } from '../../components/HelpTip';
 import { Shell } from '../../components/Shell';
@@ -25,6 +27,8 @@ const text = labels.expectedDeals;
 interface Option {
   id: string;
   nameHe: string;
+  institutionTypeName?: string | null;
+  outsideSystem?: boolean;
 }
 
 interface ProductOption {
@@ -42,6 +46,8 @@ interface Estimate {
   scopeExplanation: string;
   ongoingExplanation: string | null;
   commissionExplanation: string;
+  trailingLabel: string | null;
+  trailingExplanation: string | null;
 }
 
 interface ExpectedDeal {
@@ -328,6 +334,9 @@ function AddExpected({
   const [productId, setProductId] = useState('');
   const [depositKind, setDepositKind] = useState<'one_time' | 'monthly'>('one_time');
   const [amount, setAmount] = useState('');
+  const [issuanceFeePct, setIssuanceFeePct] = useState('');
+  const [dealKindId, setDealKindId] = useState('');
+  const [inheritanceOrigin, setInheritanceOrigin] = useState('');
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const createExpected = useAppMutation(
@@ -335,6 +344,26 @@ function AddExpected({
     (body: object) => api('/api/expected-deals', { method: 'POST', body: JSON.stringify(body) }),
     { clientId },
   );
+
+  const kinds = (useDealKinds().data?.dealKinds ?? []) as Array<{ id: string; nameHe: string }>;
+  const structured = products.find((product) => product.id === productId)?.nameHe === 'מוצר מובנה';
+  const companyChoices = structured ? companies.filter((company) => isBankInstitution(company)) : companies;
+
+  useEffect(() => {
+    if (!structured) return;
+    setDepositKind('one_time');
+    const current = companies.find((company) => company.id === companyId);
+    if (!current || !isBankInstitution(current)) {
+      const bank = companies.find((company) => company.nameHe.startsWith('מנוהל בבנק')) ?? companies.find((company) => isBankInstitution(company));
+      if (bank) setCompanyId(bank.id);
+    }
+  }, [structured, companyId, companies]);
+
+  useEffect(() => {
+    if (dealKindId) return;
+    const fresh = kinds.find((kind) => kind.nameHe === 'כסף חדש')?.id;
+    if (fresh) setDealKindId(fresh);
+  }, [dealKindId, kinds]);
 
   useEffect(() => {
     if (!companyId || !productId || !expectedDate || !/^\d+(\.\d{1,2})?$/.test(amount)) {
@@ -351,6 +380,9 @@ function AddExpected({
         amountShekels: amount,
         expectedDate,
         ...(clientId ? { clientId } : {}),
+        ...(structured && issuanceFeePct.trim() ? { issuanceFeePct: issuanceFeePct.trim() } : {}),
+        ...(dealKindId ? { dealKindId } : {}),
+        ...(inheritanceOrigin ? { inheritanceOrigin } : {}),
       }),
     })
       .then((next) => {
@@ -365,11 +397,18 @@ function AddExpected({
     return () => {
       cancelled = true;
     };
-  }, [companyId, productId, depositKind, amount, expectedDate, clientId]);
+  }, [companyId, productId, depositKind, amount, expectedDate, clientId, structured, issuanceFeePct, dealKindId, inheritanceOrigin]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    if (structured) {
+      const problem = issuanceFeeError(issuanceFeePct);
+      if (problem) {
+        setError(problem);
+        return;
+      }
+    }
     try {
       await createExpected.mutateAsync({
           clientId,
@@ -379,6 +418,9 @@ function AddExpected({
           depositKind,
           amountShekels: amount,
           expectedDate,
+          ...(structured ? { issuanceFeePct: issuanceFeePct.trim(), depositKind: 'one_time' } : {}),
+          ...(dealKindId ? { dealKindId } : {}),
+          ...(inheritanceOrigin ? { inheritanceOrigin } : {}),
       });
       await onSaved();
     } catch (caught) {
@@ -412,7 +454,7 @@ function AddExpected({
         <label htmlFor="expected-company">{text.targetCompany}</label>
         <select id="expected-company" value={companyId} required onChange={(event) => setCompanyId(event.target.value)}>
           <option value="">{text.chooseCompany}</option>
-          {companies.map((company) => (
+          {companyChoices.map((company) => (
             <option key={company.id} value={company.id}>
               {company.nameHe}
             </option>
@@ -421,15 +463,28 @@ function AddExpected({
         <label htmlFor="expected-product">{text.product}</label>
         <select id="expected-product" value={productId} required onChange={(event) => setProductId(event.target.value)}>
           <option value="">{text.chooseProduct}</option>
-          {products.map((product) => (
+          {products.filter((product) => product.nameHe !== 'מוצר מנוהל').map((product) => (
             <option key={product.id} value={product.id}>
               {product.nameHe}
             </option>
           ))}
         </select>
+        <DealKindFields
+          kinds={kinds}
+          dealKindId={dealKindId}
+          inheritanceOrigin={inheritanceOrigin}
+          onDealKindId={(id) => {
+            setDealKindId(id);
+            setInheritanceOrigin('');
+          }}
+          onInheritanceOrigin={setInheritanceOrigin}
+          kindId="expected-kind"
+          originName="expected-inheritance"
+        />
         <DepositKindFields
           allowBoth={false}
-          kind={depositKind}
+          locked={structured}
+          kind={structured ? 'one_time' : depositKind}
           onKind={(next) => {
             if (next === 'both') return;
             setDepositKind(next);
@@ -442,6 +497,14 @@ function AddExpected({
           monthlyId="expected-monthly"
           required
         />
+        {structured ? (
+          <>
+            <label htmlFor="expected-issuance">
+              {labels.issuanceFee} <HelpTip text={labels.structuredIssuanceHelp} />
+            </label>
+            <input id="expected-issuance" inputMode="decimal" min="3" step="0.01" required value={issuanceFeePct} onChange={(event) => setIssuanceFeePct(event.target.value)} />
+          </>
+        ) : null}
         {estimate ? (
           <div className="preview">
             <p>
@@ -451,6 +514,10 @@ function AddExpected({
             <p>
               {text.ongoing} {estimate.ongoingLabel ?? '—'}
               {estimate.ongoingExplanation ? <HelpTip text={estimate.ongoingExplanation} /> : null}
+            </p>
+            <p>
+              שכר בסיס (נפרעים) {estimate.trailingLabel ?? '—'}
+              {estimate.trailingExplanation ? <HelpTip text={estimate.trailingExplanation} /> : null}
             </p>
             <p>
               <strong>

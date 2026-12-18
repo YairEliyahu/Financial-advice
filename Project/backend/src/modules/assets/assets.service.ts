@@ -52,6 +52,10 @@ export interface AssetView {
   investmentTrackName: string | null;
   policyNumber: string | null;
   depositKind: DepositKind | null;
+  powerOfAttorney: boolean;
+  dealKindId: string | null;
+  dealKindName: string | null;
+  inheritanceOrigin: string | null;
   hasDeal: boolean;
   managedByMe: boolean;
   outsideSystem: boolean;
@@ -87,6 +91,9 @@ export interface CreateAssetInput {
   investmentTrackId?: string | null;
   policyNumber?: string | null;
   depositKind?: DepositKind | null;
+  powerOfAttorney?: boolean;
+  dealKindId?: string | null;
+  inheritanceOrigin?: string | null;
   managedByMe: boolean;
   openedOn: string;
   opening: BalanceInput | null;
@@ -99,6 +106,7 @@ export interface UpdateAssetInput {
   trackName?: string | null;
   investmentTrackId?: string | null;
   managedByMe?: boolean;
+  powerOfAttorney?: boolean;
   openedOn?: string;
   status?: 'active' | 'transferred';
 }
@@ -170,6 +178,10 @@ function presentAsset(row: assetsModel.AssetRow, readings: assetsModel.StoredRea
     investmentTrackName: row.investmentTrackName,
     policyNumber: row.policyNumber,
     depositKind: row.depositKind,
+    powerOfAttorney: row.powerOfAttorney,
+    dealKindId: row.dealKindId,
+    dealKindName: row.dealKindName,
+    inheritanceOrigin: row.inheritanceOrigin,
     hasDeal: row.hasDeal,
     managedByMe: row.managedByMe,
     outsideSystem: row.outsideSystem,
@@ -311,6 +323,8 @@ export async function createClientAssetOn(
       ...drafted.asset,
       policyNumber: input.policyNumber ?? null,
       depositKind: input.depositKind ?? null,
+      powerOfAttorney: input.powerOfAttorney === true,
+      ...(input.dealKindId ? { dealKindId: input.dealKindId, inheritanceOrigin: input.inheritanceOrigin ?? null } : {}),
     });
     if (drafted.opening) {
       try {
@@ -378,6 +392,9 @@ export async function updateClientAssetOn(db: Db, assetId: string, input: Update
       ? (await assetsModel.findInstitution(db, institutionId))?.outsideSystem === true
       : row.outsideSystem;
     await assetsModel.updateAsset(db, assetId, outsideSystem ? { ...edited, managedByMe: false } : edited);
+    if (input.powerOfAttorney !== undefined) {
+      await assetsModel.setPowerOfAttorney(db, assetId, input.powerOfAttorney);
+    }
     const saved = await assetsModel.findAsset(db, assetId);
     if (!saved) {
       throw new DomainError('ASSET_NOT_FOUND');

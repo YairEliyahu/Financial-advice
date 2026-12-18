@@ -1,5 +1,16 @@
+import {
+  APPOINTMENT_KIND,
+  FOUR_SEASONS_KIND,
+  INHERITANCE_REQUIRED,
+  appointmentRuleText,
+  effectiveTrailingPolicy,
+  isAppointmentKind,
+  isInheritanceOrigin,
+} from '../../../../shared/appointment.js';
 import { DomainError } from '../../domain/errors.js';
 import { queryRows, type Db } from '../../db/transaction.js';
+import { dashboardMemoActive } from '../dashboard/dashboard.memo.js';
+import { loadQuoteBundle } from '../dashboard/dashboard.quote.js';
 import { isProductType, type CalculationBase, type ProductType } from '../commission/catalog.js';
 import { agorotToNumeric, jsonMoneyToAgorot, shekelsToAgorot } from '../commission/money.js';
 import type { CommissionKind, DecisionKey } from '../../../../shared/labels.js';
@@ -48,6 +59,8 @@ export interface PricingInput {
   depositType?: DepositKind | null;
   oneTimeAmount?: string | number | null;
   monthlyDeposit?: string | number | null;
+  issuanceFeePct?: string | number | null;
+  inheritanceOrigin?: string | null;
 }
 
 export interface PricedDeal {
@@ -62,6 +75,7 @@ export interface PricedDeal {
   baseText: string | null;
   manualText: string | null;
   calculationBase: CalculationBase;
+  inheritanceOrigin: string | null;
 }
 
 function toAgorot(value: string | number): bigint {
@@ -111,16 +125,19 @@ function legacyBase(value: DealQuote['calculationBase']): CalculationBase {
 }
 
 export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal> {
-  const products = await settingsModel.listProducts(db);
-  const variants = await settingsModel.listVariants(db);
-  const institutions = await settingsModel.listInstitutions(db);
-  const kinds = await settingsModel.listDealKinds(db);
-  const context = await settingsModel.loadQuoteContext(db);
-  const legacyCodes = await queryRows<{ product_id: string; legacy_code: string }>(
-    db,
-    `SELECT product_id, legacy_code FROM product_legacy_codes
-     WHERE tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`,
-  );
+  const bundled = dashboardMemoActive() ? await loadQuoteBundle(db) : null;
+  const products = bundled ? bundled.products : await settingsModel.listProducts(db);
+  const variants = bundled ? bundled.variants : await settingsModel.listVariants(db);
+  const institutions = bundled ? bundled.institutions : await settingsModel.listInstitutions(db);
+  const kinds = bundled ? bundled.kinds : await settingsModel.listDealKinds(db);
+  const context = bundled ? bundled.context : await settingsModel.loadQuoteContext(db);
+  const legacyCodes = bundled
+    ? bundled.legacyCodes
+    : await queryRows<{ product_id: string; legacy_code: string }>(
+        db,
+        `SELECT product_id, legacy_code FROM product_legacy_codes
+         WHERE tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`,
+      );
 
   let product = input.productId ? products.find((item) => item.id === input.productId) : undefined;
   let variant = input.variantId ? variants.find((item) => item.id === input.variantId) : null;
@@ -221,10 +238,35 @@ export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal
     ];
   });
 
+  if (product.nameHe === 'מוצר מובנה') {
+    const bank =
+      institution.outsideSystem ||
+      (institution.institutionTypeName ?? '').includes('בנק') ||
+      institution.nameHe.includes('בנק');
+    if (!bank) {
+      throw new DomainError('STRUCTURED_BANK', 'מוצר מובנה מנוהל בבנק. בחרו מוסד בנקאי.');
+    }
+  }
+
+  const origin = kind.nameHe === FOUR_SEASONS_KIND
+    ? isInheritanceOrigin(input.inheritanceOrigin)
+      ? input.inheritanceOrigin
+      : null
+    : null;
+  if (kind.nameHe === FOUR_SEASONS_KIND && origin == null) {
+    throw new DomainError('INHERITANCE_REQUIRED', INHERITANCE_REQUIRED);
+  }
+  const trailingPolicy = effectiveTrailingPolicy(kind.nameHe, kind.trailingPolicy, origin);
+  const insurer = institution.manufacturerType === 'INSURANCE';
+  const appointmentNote = isAppointmentKind(kind.nameHe)
+    ? appointmentRuleText({ kindName: kind.nameHe === APPOINTMENT_KIND ? APPOINTMENT_KIND : kind.nameHe, origin, insurer })
+    : null;
+
   const deposit = depositSelection(input);
   const monthlyVariant = variants.find((item) => item.productId === product.id && item.nameHe === 'הפקדות שוטפות') ?? null;
   const aum = deposit ? (deposit.oneTimeAgorot ?? 0n) : toAgorot(input.aumAmount);
   const annualFromMonthly = deposit?.monthlyAgorot != null ? deposit.monthlyAgorot * 12n : null;
+  const snapshotFee = input.issuanceFeePct == null || input.issuanceFeePct === '' ? null : String(input.issuanceFeePct).trim();
   const quote = buildDealQuote({
     productId: product.id,
     productName: product.nameHe,
@@ -241,11 +283,14 @@ export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal
     dealKindId: kind.id,
     commissionPolicy: {
       paysScope: kind.paysScope,
-      trailingPolicy: kind.trailingPolicy,
+      trailingPolicy,
       manufacturerType:
         institution.manufacturerType === 'INVESTMENT_HOUSE' || institution.manufacturerType === 'INSURANCE'
           ? institution.manufacturerType
           : null,
+      note: appointmentNote,
+      clawbackApplies: kind.clawbackApplies,
+      inheritanceOrigin: origin,
     },
     versions: context.versions.map((version) => ({
       id: version.id,
@@ -261,6 +306,7 @@ export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal
       rate: split.rate,
     })),
     decisions,
+    ...(input.issuanceFeePct != null && input.issuanceFeePct !== '' ? { issuanceFeePct: input.issuanceFeePct } : {}),
   });
   if (quote.versionId == null) {
     throw new DomainError('NO_AGREEMENT');
@@ -268,15 +314,17 @@ export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal
   const chosen = context.versions.find((version) => version.id === quote.versionId);
   const specificSplit = context.splits.find((split) => split.versionId === quote.versionId && split.productId === product.id);
   const generalSplit = context.splits.find((split) => split.versionId === quote.versionId && split.productId == null);
+  const snapshot = snapshotFrom(quote, product.id, variant?.id ?? null, chosen?.validFrom ?? null, chosen
+    ? {
+        vatRate: chosen.vatRate,
+        hqOverheadRate: chosen.hqOverheadRate,
+        partnerSplitRate: specificSplit?.rate ?? generalSplit?.rate ?? '0.50',
+      }
+    : null);
+  if (product.nameHe === 'מוצר מובנה') snapshot.issuanceFeePct = snapshotFee;
   return {
     quote,
-    snapshot: snapshotFrom(quote, product.id, variant?.id ?? null, chosen?.validFrom ?? null, chosen
-      ? {
-          vatRate: chosen.vatRate,
-          hqOverheadRate: chosen.hqOverheadRate,
-          partnerSplitRate: specificSplit?.rate ?? generalSplit?.rate ?? '0.50',
-        }
-      : null),
+    snapshot,
     productId: product.id,
     variantId: variant?.id ?? null,
     dealKindId: kind.id,
@@ -291,5 +339,6 @@ export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal
           : agorotToNumeric(toAgorot(input.calculationBaseAmount)),
     manualText: input.manualAmount == null || input.manualAmount === '' ? null : agorotToNumeric(toAgorot(input.manualAmount)),
     calculationBase: legacyBase(quote.calculationBase),
+    inheritanceOrigin: origin,
   };
 }

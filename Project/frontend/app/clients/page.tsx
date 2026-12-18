@@ -402,14 +402,30 @@ function ClientsBody() {
               {clients.map((client) => (
                 <tr
                   key={client.id}
-                  className={selected.includes(client.id) ? 'selected' : undefined}
+                  className={selected.includes(client.id) ? 'client-row selected' : 'client-row'}
+                  tabIndex={0}
+                  aria-label={`פתיחת כרטיס ${client.fullName}`}
                   onFocus={() => prefetchClient(client.id)}
+                  onClick={(event) => {
+                    const target = event.target;
+                    if (!(target instanceof Element)) return;
+                    if (target.closest('button, a, input, select, textarea, label, .row-menu')) return;
+                    openDetail(client);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      openDetail(client);
+                    }
+                  }}
                 >
-                  <td data-label="בחירה">
+                  <td data-label="בחירה" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
                     <input
                       type="checkbox"
                       checked={selected.includes(client.id)}
                       aria-label={`בחירת ${client.fullName}`}
+                      onClick={(event) => event.stopPropagation()}
                       onChange={() => toggleSelected(client.id)}
                     />
                   </td>
@@ -420,9 +436,11 @@ function ClientsBody() {
                         aria-label={text.editName}
                         value={nameDraft}
                         autoFocus
+                        onClick={(event) => event.stopPropagation()}
                         onChange={(event) => setNameDraft(event.target.value)}
                         onBlur={() => void saveName(client)}
                         onKeyDown={(event) => {
+                          event.stopPropagation();
                           if (event.key === 'Enter') event.currentTarget.blur();
                           if (event.key === 'Escape') setEditingId(null);
                         }}
@@ -431,7 +449,8 @@ function ClientsBody() {
                       <button
                         className="name-button"
                         type="button"
-                        onClick={() => {
+                        onClick={(event) => {
+                          event.stopPropagation();
                           setEditingId(client.id);
                           setNameDraft(client.fullName);
                         }}
@@ -465,8 +484,8 @@ function ClientsBody() {
                       onSave={(nextActionText, nextActionDate) => saveNextAction(client, nextActionText, nextActionDate)}
                     />
                   )}
-                  <td data-label="פעולות">
-                    <div className="actions">
+                  <td data-label="פעולות" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+                    <div className="actions" onClick={(event) => event.stopPropagation()}>
                       {archived ? (
                         <PendingButton className="btn btn-primary" type="button" pending={restoreClientAction.isPending} onClick={() => void restoreClient(client)}>
                           {text.restore}
@@ -995,20 +1014,22 @@ function NextActionEditor({
   const dirty = nextActionText !== (client.nextActionText ?? '') || nextActionDate !== (client.nextActionDate ?? '');
   return (
     <>
-      <td data-label={text.nextAction}>
+      <td data-label={text.nextAction} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
         <input
           aria-label={text.nextAction}
           value={nextActionText}
           maxLength={120}
+          onClick={(event) => event.stopPropagation()}
           onChange={(event) => setNextActionText(event.target.value)}
         />
       </td>
-      <td data-label={text.nextActionDate}>
+      <td data-label={text.nextActionDate} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
         <input
           type="date"
           className={overdue(nextActionDate) ? 'overdue-date' : undefined}
           aria-label={text.nextActionDate}
           value={nextActionDate}
+          onClick={(event) => event.stopPropagation()}
           onChange={(event) => setNextActionDate(event.target.value)}
         />
         <PendingButton

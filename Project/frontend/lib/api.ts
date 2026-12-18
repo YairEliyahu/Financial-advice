@@ -1,11 +1,18 @@
 export class ApiError extends Error {
   status: number;
   rows: Array<{ index: number; message: string }>;
+  client: { id: string; fullName: string } | null;
 
-  constructor(status: number, message: string, rows: Array<{ index: number; message: string }> = []) {
+  constructor(
+    status: number,
+    message: string,
+    rows: Array<{ index: number; message: string }> = [],
+    client: { id: string; fullName: string } | null = null,
+  ) {
     super(message);
     this.status = status;
     this.rows = rows;
+    this.client = client;
   }
 }
 
@@ -31,14 +38,22 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {}),
     },
   });
-  const body = (await response.json().catch(() => ({}))) as { error?: string; rows?: Array<{ index: number; message: string }> };
+  const body = (await response.json().catch(() => ({}))) as {
+    error?: string;
+    rows?: Array<{ index: number; message: string }>;
+    client?: { id?: string; fullName?: string };
+  };
   if (response.status === 401 && !path.startsWith('/api/auth/login') && typeof window !== 'undefined') {
     if (window.location.pathname !== '/') {
       window.location.href = '/';
     }
   }
   if (!response.ok) {
-    throw new ApiError(response.status, body.error ?? 'הבקשה נכשלה', Array.isArray(body.rows) ? body.rows : []);
+    const client =
+      body.client && typeof body.client.id === 'string' && typeof body.client.fullName === 'string'
+        ? { id: body.client.id, fullName: body.client.fullName }
+        : null;
+    throw new ApiError(response.status, body.error ?? 'הבקשה נכשלה', Array.isArray(body.rows) ? body.rows : [], client);
   }
   return body as T;
 }

@@ -94,6 +94,11 @@ describe.skipIf(!databaseUrl)('Lior agreement on a fresh migrated database', () 
   });
 
   it('quotes today on the open agreement and keeps clawback and hedge funds behind flags', async () => {
+    const runtimeUrl = process.env.DATABASE_URL;
+    const runtimeApp = process.env.APP_DATABASE_URL;
+    delete process.env.APP_DATABASE_URL;
+    process.env.DATABASE_URL = freshUrl;
+    await closePool();
     await withTenantTransaction(tenantId, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'בדיקת הסכם')`, [tenantId]);
       await db.query(
@@ -118,6 +123,9 @@ describe.skipIf(!databaseUrl)('Lior agreement on a fresh migrated database', () 
       await db.query(`SELECT seed_settings_for_current_tenant()`);
       await applyLiorAnswers(db, tenantId, today);
     });
+    if (runtimeApp) process.env.APP_DATABASE_URL = runtimeApp;
+    process.env.DATABASE_URL = runtimeUrl;
+    await closePool();
 
     const quote = await withTenantTransaction(tenantId, async (db) => {
       const versions = await settingsModel.listVersions(db);

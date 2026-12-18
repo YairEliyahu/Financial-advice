@@ -87,6 +87,7 @@ clientAssetsRouter.post(
       trackName: parsed.data.trackName ?? null,
       investmentTrackId: parsed.data.investmentTrackId ?? null,
       managedByMe: parsed.data.managedByMe ?? true,
+      powerOfAttorney: parsed.data.powerOfAttorney === true,
       openedOn: parsed.data.openedOn,
       opening: openingFrom(parsed.data),
     });
@@ -247,6 +248,7 @@ assetsRouter.patch(
       ...(data.trackName !== undefined ? { trackName: data.trackName } : {}),
       ...(data.investmentTrackId !== undefined ? { investmentTrackId: data.investmentTrackId } : {}),
       ...(data.managedByMe !== undefined ? { managedByMe: data.managedByMe } : {}),
+      ...(data.powerOfAttorney !== undefined ? { powerOfAttorney: data.powerOfAttorney } : {}),
       ...(data.openedOn !== undefined ? { openedOn: data.openedOn } : {}),
       ...(data.status !== undefined ? { status: data.status } : {}),
     });

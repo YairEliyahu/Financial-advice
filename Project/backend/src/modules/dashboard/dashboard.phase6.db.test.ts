@@ -8,7 +8,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../app/createApp.js';
 import { closePool } from '../../db/pool.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
-import type { Db } from '../../db/transaction.js';
+import { withQueryCount, type Db } from '../../db/transaction.js';
 import { hashPassword } from '../auth/password.js';
 import { jerusalemToday } from './dates.js';
 import { dashboard } from './dashboard.service.js';
@@ -297,7 +297,12 @@ describe.skipIf(!databaseUrl || !ownerUrl)('phase 6 dashboard', () => {
       );
     });
 
-    const view = await dashboard(tenantId, 2026, 11, 'month');
+    const counted = await withQueryCount(() => dashboard(tenantId, 2026, 11, 'month'));
+    expect(counted.queries).toBeLessThanOrEqual(8);
+    const view = counted.result;
+    expect(view.board.kpis.filter((item) => item.tier === 'primary')).toHaveLength(5);
+    expect(view.board.charts.income).toHaveLength(12);
+    expect(view.board.charts.gathering).toHaveLength(12);
     const card = (id: DashboardCard['id']) => {
       const found = view.cards.find((item) => item.id === id);
       if (!found) throw new Error(id);
@@ -481,6 +486,14 @@ describe.skipIf(!databaseUrl || !ownerUrl)('phase 6 dashboard', () => {
       ]);
       expect(tasksB.body.tasks.map((task: { title: string }) => task.title)).not.toContain('משימה סודית');
       expect(settingsB.body.products.map((product: { nameHe: string }) => product.nameHe)).not.toContain('מוצר סודי א');
+      const dashB = await request(runtimeApp).get('/api/dashboard').set('Cookie', cookieB);
+      expect(dashB.status).toBe(200);
+      expect(JSON.stringify(dashB.body)).not.toContain('דייר א');
+      expect(JSON.stringify(dashB.body)).not.toContain('לקוח סודי א');
+      const meB = await request(runtimeApp).get('/api/auth/me').set('Cookie', cookieB);
+      expect(meB.status).toBe(200);
+      expect(meB.body.phone).toBe(phoneB);
+      expect(meB.body.phone).not.toBe(phoneA);
     } finally {
       process.env.DATABASE_URL = originalDatabaseUrl;
       await closePool();

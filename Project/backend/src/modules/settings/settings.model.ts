@@ -308,7 +308,9 @@ export async function listDealKinds(db: Db): Promise<DealKindRow[]> {
   }>(
     db,
     `SELECT id, name_he, counts_as_raise, pays_scope, trailing_policy, clawback_applies
-     FROM deal_kinds ORDER BY name_he`,
+     FROM deal_kinds
+     WHERE active
+     ORDER BY name_he`,
   );
   return rows.map((row) => ({
     id: row.id,

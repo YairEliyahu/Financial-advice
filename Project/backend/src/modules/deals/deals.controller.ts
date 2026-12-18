@@ -1,3 +1,4 @@
+import { INHERITANCE_APPOINTMENT, INHERITANCE_TRANSFER } from '../../../../shared/appointment.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../../app/asyncHandler.js';
@@ -29,6 +30,8 @@ const previewObject = z.object({
   oneTimeAmount: money.optional(),
   monthlyDeposit: money.optional(),
   topUp: z.boolean().optional(),
+  issuanceFeePct: z.union([z.number().finite().nonnegative(), z.string().regex(/^\d+(\.\d{1,3})?$/)]).nullable().optional(),
+  inheritanceOrigin: z.enum([INHERITANCE_TRANSFER, INHERITANCE_APPOINTMENT]).nullable().optional(),
 });
 
 const previewSchema = previewObject
@@ -42,13 +45,41 @@ const dealExtras = {
   policyNumber: z.string().trim().max(80).optional(),
 };
 
+const recruitmentSource = z.enum(['גיוס אישי', 'גיוס שותפות']);
+
+const newClientSchema = z
+  .object({
+    fullName: z.string().trim().min(1).max(120),
+    idNumber: z.string().trim().min(4).max(20),
+    phone: z.union([z.string().trim().max(40), z.null()]).optional(),
+    acquisitionType: recruitmentSource.optional(),
+    source: recruitmentSource.optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.acquisitionType == null && value.source == null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'acquisition', path: ['acquisitionType'] });
+    }
+  })
+  .transform((value) => ({
+    fullName: value.fullName,
+    idNumber: value.idNumber,
+    phone: value.phone && value.phone.trim() !== '' ? value.phone.trim() : null,
+    acquisitionType: (value.acquisitionType ?? value.source)!,
+  }));
+
+function exactlyOneClient(value: { clientId?: string | undefined; newClient?: unknown }): boolean {
+  return (value.clientId != null) !== (value.newClient != null);
+}
+
 const createSchema = previewObject
   .extend({
-    clientId: z.string().uuid(),
+    clientId: z.string().uuid().optional(),
+    newClient: newClientSchema.optional(),
     followUpId: z.string().uuid().optional(),
     absorbImmediately: z.boolean().optional(),
     ...dealExtras,
   })
+  .refine(exactlyOneClient, { message: 'client' })
   .refine((value) => value.productId != null || value.productType != null, { message: 'product' })
   .refine((value) => value.expectedAmount != null || value.depositType != null, { message: 'amount' });
 
@@ -57,12 +88,15 @@ const batchItemSchema = previewObject
   .refine((value) => value.productId != null || value.productType != null, { message: 'product' })
   .refine((value) => value.expectedAmount != null || value.depositType != null, { message: 'amount' });
 
-const batchEnvelope = z.object({
-  clientId: z.string().uuid(),
-  followUpId: z.string().uuid().optional(),
-  absorbImmediately: z.boolean().optional(),
-  deals: z.array(z.unknown()).min(1).max(12),
-});
+const batchEnvelope = z
+  .object({
+    clientId: z.string().uuid().optional(),
+    newClient: newClientSchema.optional(),
+    followUpId: z.string().uuid().optional(),
+    absorbImmediately: z.boolean().optional(),
+    deals: z.array(z.unknown()).min(1).max(12),
+  })
+  .refine(exactlyOneClient, { message: 'client' });
 
 const absorbSchema = z.object({
   actualAmount: money.optional(),
@@ -99,6 +133,8 @@ const patchSchema = z
     reconciliationStatus: z.enum(['PENDING_REVIEW', 'MATCHED', 'DISCREPANCY']).optional(),
     note: z.string().trim().max(2000).nullable().optional(),
     actualAmount: money.optional(),
+    issuanceFeePct: z.union([z.number().finite().nonnegative(), z.string().regex(/^\d+(\.\d{1,3})?$/)]).nullable().optional(),
+    inheritanceOrigin: z.enum([INHERITANCE_TRANSFER, INHERITANCE_APPOINTMENT]).nullable().optional(),
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'empty' });
 
@@ -123,6 +159,8 @@ function quoteFrom(data: z.infer<typeof previewSchema>): dealsService.QuoteReque
     ...(data.oneTimeAmount != null ? { oneTimeAmount: data.oneTimeAmount } : {}),
     ...(data.monthlyDeposit != null ? { monthlyDeposit: data.monthlyDeposit } : {}),
     ...(data.topUp != null ? { topUp: data.topUp } : {}),
+    ...(data.issuanceFeePct != null ? { issuanceFeePct: data.issuanceFeePct } : {}),
+    ...(data.inheritanceOrigin !== undefined ? { inheritanceOrigin: data.inheritanceOrigin } : {}),
   };
 }
 
@@ -198,7 +236,8 @@ dealsRouter.post(
       auth.tenantId,
       {
         ...quoteFrom(parsed.data),
-        clientId: parsed.data.clientId,
+        ...(parsed.data.clientId != null ? { clientId: parsed.data.clientId } : {}),
+        ...(parsed.data.newClient != null ? { newClient: parsed.data.newClient } : {}),
         ...(parsed.data.note != null ? { note: parsed.data.note } : {}),
         ...(parsed.data.policyNumber != null ? { policyNumber: parsed.data.policyNumber } : {}),
       },
@@ -232,12 +271,12 @@ dealsRouter.post(
       deals.push(parsed.data);
     }
     const created = await dealsService.createDealsBatch(auth.tenantId, {
-      clientId: envelope.data.clientId,
+      ...(envelope.data.clientId != null ? { clientId: envelope.data.clientId } : {}),
+      ...(envelope.data.newClient != null ? { newClient: envelope.data.newClient } : {}),
       ...(envelope.data.followUpId ? { followUpId: envelope.data.followUpId } : {}),
       absorbImmediately: envelope.data.absorbImmediately === true,
       deals: deals.map((item) => ({
         ...quoteFrom(item),
-        clientId: envelope.data.clientId,
         ...(item.note != null ? { note: item.note } : {}),
         ...(item.policyNumber != null ? { policyNumber: item.policyNumber } : {}),
       })),
@@ -268,6 +307,7 @@ dealsRouter.patch(
       ...(data.productId != null ? { productId: data.productId } : {}),
       ...(data.variantId !== undefined ? { variantId: data.variantId } : {}),
       ...(data.dealKindId != null ? { dealKindId: data.dealKindId } : {}),
+      ...(data.inheritanceOrigin !== undefined ? { inheritanceOrigin: data.inheritanceOrigin } : {}),
     ...(data.investmentTrackId !== undefined ? { investmentTrackId: data.investmentTrackId } : {}),
       ...(data.assetId !== undefined ? { assetId: data.assetId } : {}),
       ...(data.dealDate != null ? { dealDate: data.dealDate } : {}),
@@ -280,6 +320,7 @@ dealsRouter.patch(
       ...(data.reconciliationStatus != null ? { reconciliationStatus: data.reconciliationStatus } : {}),
       ...(data.note !== undefined ? { note: data.note } : {}),
       ...(data.actualAmount != null ? { actualAmount: data.actualAmount } : {}),
+      ...(data.issuanceFeePct != null ? { issuanceFeePct: data.issuanceFeePct } : {}),
     });
     res.json({ deal });
   }),

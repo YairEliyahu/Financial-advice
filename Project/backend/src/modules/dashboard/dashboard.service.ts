@@ -7,6 +7,8 @@ import {
   totalRewardExplanation,
 } from '../../../../shared/explanations.js';
 import { queryRows, withTenantTransaction } from '../../db/transaction.js';
+import { memoKeys, memoized, runWithDashboardMemo } from './dashboard.memo.js';
+import { primeDashboard } from './dashboard.prime.js';
 import { roundMoney } from '../commission/commission.rules.js';
 import { PRODUCT_LABELS } from '../commission/catalog.js';
 import { formatAgorotWords, jsonMoneyToAgorot } from '../commission/money.js';
@@ -99,15 +101,22 @@ export async function dashboard(
   custom?: { from: string; to: string },
   trackId?: string | null,
 ) {
-  return withTenantTransaction(tenantId, async (db) => {
+  return withTenantTransaction(tenantId, (db) => runWithDashboardMemo(async () => {
+    await primeDashboard(db, {
+      year,
+      month,
+      range,
+      trackId: trackId ?? null,
+      ...(custom ? { custom } : {}),
+    });
     const deals = await dealsModel.listDeals(db);
     const targets = await agreementsModel.getTargets(db);
-    const tenantRows = await queryRows<{ name: string }>(
+    const tenantRows = await memoized(memoKeys.tenantName, () => queryRows<{ name: string }>(
       db,
       `SELECT name FROM tenants
        WHERE id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
        LIMIT 1`,
-    );
+    ));
     const today = jerusalemToday();
     const monthRange = monthBounds(year, month);
     const yearRange = yearBounds(year);
@@ -361,5 +370,5 @@ export async function dashboard(
         averageGross: averageScopeExplanation(shekels(monthRecruitment.averageGrossScope), monthRecruitment.dealCount),
       },
     };
-  });
+  }));
 }

@@ -209,6 +209,13 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('new-deal traili
     expect(kpi('newDealsTrailing')?.value).toBeCloseTo(recognizedTrailing, 2);
     expect(kpi('newDealsTrailing')?.value).toBeCloseTo(shekels(addedQuote) + shekels(topUpQuote), 2);
     expect(kpi('newDealsTrailing')?.expected?.value).toBeCloseTo(Number(submitted?.expected_monthly ?? NaN), 2);
+    const absorbedLines = kpi('newDealsTrailing')?.breakdown?.absorbed ?? [];
+    const pendingLines = kpi('newDealsTrailing')?.breakdown?.pending ?? [];
+    expect(absorbedLines.map((line) => line.id).sort()).toEqual([opened.id, topped.id].sort());
+    expect(absorbedLines.reduce((sum, line) => sum + line.amount, 0)).toBeCloseTo(recognizedTrailing, 2);
+    expect(absorbedLines.every((line) => line.formula && line.clientName === 'לקוח בדיקה')).toBe(true);
+    expect(pendingLines.map((line) => line.id)).toEqual([waiting.id]);
+    expect(pendingLines[0]?.amount).toBeCloseTo(Number(submitted?.expected_monthly ?? NaN), 2);
     expect(Number(submitted?.expected_monthly ?? 0)).toBeGreaterThan(0);
     expect(submitted?.status).toBe('SUBMITTED');
     expect(submitted?.scope).toBeNull();

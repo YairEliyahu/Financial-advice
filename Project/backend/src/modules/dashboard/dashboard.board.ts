@@ -2,6 +2,8 @@ import { partnerRewardExplanation, scopeForecastExplanation, trailingAddExplanat
 import { labels } from '../../../../shared/labels.js';
 import { agorotToNumeric, formatAgorotWords, jsonMoneyToAgorot } from '../commission/money.js';
 import { queryRows, type Db } from '../../db/transaction.js';
+import { dashboardMemoActive, memoKeys, memoized } from './dashboard.memo.js';
+import { loadQuoteBundle } from './dashboard.quote.js';
 import { toNumber } from '../../db/numbers.js';
 import { isProductType } from '../commission/catalog.js';
 import { estimateOn } from '../expected/expected.service.js';
@@ -10,7 +12,7 @@ import { forecastShekels, loadAnnualForecast } from '../forecast/forecast.js';
 import { salesFollowUpSummary } from '../followups/followups.service.js';
 import { recruitmentSummary } from '../targets/targets.service.js';
 import { summarizeDeals } from '../deals/deals.model.js';
-import { loadNewDealsTrailing, loadRaises, loadScopeNet } from './dashboard.income.js';
+import { loadNewDealsTrailing, loadNewDealsTrailingLines, loadRaises, loadScopeNet, type NewDealTrailingLine } from './dashboard.income.js';
 import {
   aumFigure,
   expectedScopeFigure,
@@ -46,6 +48,7 @@ export interface BoardKpi {
   subLabel: string | null;
   subValue: number | null;
   split: { absorbed: number; pending: number } | null;
+  breakdown: { absorbed: NewDealTrailingLine[]; pending: NewDealTrailingLine[] } | null;
 }
 
 export interface BoardSlice {
@@ -170,6 +173,7 @@ const ACTIVE_AT = `
 `;
 
 async function loadAum(db: Db, periodEnd: string, trackId: string | null = null): Promise<MoneyFigure> {
+  return memoized(memoKeys.aum(periodEnd, trackId), async () => {
   const rows = await queryRows<{ active: string; with_reading: string; total: string }>(
     db,
     `SELECT
@@ -194,10 +198,12 @@ async function loadAum(db: Db, periodEnd: string, trackId: string | null = null)
   const row = rows[0];
   if (!row) return aumFigure(0, 0, 0);
   return aumFigure(Number(row.active), Number(row.with_reading), shekels(String(row.total)));
+  });
 }
 
 /** Balances at companies outside the system (e.g. managed by the bank): client assets, never AUM. */
 async function loadOutside(db: Db, periodEnd: string): Promise<number> {
+  return memoized(memoKeys.outside(periodEnd), async () => {
   const rows = await queryRows<{ total: string }>(
     db,
     `SELECT COALESCE(SUM(latest.balance_agorot), 0)::numeric / 100 AS total
@@ -223,9 +229,11 @@ async function loadOutside(db: Db, periodEnd: string): Promise<number> {
     [periodEnd],
   );
   return shekels(String(rows[0]?.total ?? '0'));
+  });
 }
 
 async function loadRedemptions(db: Db, start: string, end: string): Promise<number> {
+  return memoized(memoKeys.redemptions(start, end), async () => {
   const rows = await queryRows<{ amount: string }>(
     db,
     `SELECT COALESCE(SUM(latest.balance_agorot), 0)::numeric / 100 AS amount
@@ -254,9 +262,11 @@ async function loadRedemptions(db: Db, start: string, end: string): Promise<numb
     [start, end],
   );
   return shekels(String(rows[0]?.amount ?? '0'));
+  });
 }
 
 async function loadClients(db: Db, start: string, end: string): Promise<{ active: number; fresh: number }> {
+  return memoized(memoKeys.clients(start, end), async () => {
   const rows = await queryRows<{ active: string; fresh: string }>(
     db,
     `SELECT
@@ -279,31 +289,20 @@ async function loadClients(db: Db, start: string, end: string): Promise<{ active
     [start, end],
   );
   return { active: Number(rows[0]?.active ?? 0), fresh: Number(rows[0]?.fresh ?? 0) };
+  });
 }
 
-async function loadExpectedScope(db: Db, start: string, end: string): Promise<MoneyFigure & { unquoted: number }> {
-  const rows = await queryRows<{
-    id: string;
-    company_id: string;
-    product_type: string;
-    deposit_kind: DepositKind;
-    expected_amount_agorot: string;
-    expected_date: string;
-    client_id: string;
-  }>(
-    db,
-    `SELECT e.id, e.company_id, e.product_type, e.deposit_kind,
-            e.expected_amount_agorot::text, e.expected_date::text, e.client_id
-     FROM expected_deals e
-     JOIN clients c ON c.id = e.client_id AND c.tenant_id = ${TENANT}
-     WHERE e.tenant_id = ${TENANT}
-       AND e.status IN ('expected', 'in_progress')
-       AND e.expected_date >= $1::date
-       AND e.expected_date < $2::date
-       AND c.archived_at IS NULL
-       AND c.merged_into_client_id IS NULL`,
-    [start, end],
-  );
+export interface ExpectedScopeRow {
+  id: string;
+  company_id: string;
+  product_type: string;
+  deposit_kind: DepositKind;
+  expected_amount_agorot: string;
+  expected_date: string;
+  client_id: string;
+}
+
+export async function buildExpectedScope(db: Db, rows: ExpectedScopeRow[]): Promise<MoneyFigure & { unquoted: number }> {
   let quoted = 0;
   let agorot = 0;
   for (const row of rows) {
@@ -314,7 +313,7 @@ async function loadExpectedScope(db: Db, start: string, end: string): Promise<Mo
         productType: row.product_type,
         depositKind: row.deposit_kind,
         amountShekels: agorotToNumeric(BigInt(row.expected_amount_agorot)),
-        expectedDate: row.expected_date,
+        expectedDate: row.expected_date.slice(0, 10),
         clientId: row.client_id,
       });
       if (estimate.scopeNetAgorot == null) continue;
@@ -325,6 +324,31 @@ async function loadExpectedScope(db: Db, start: string, end: string): Promise<Mo
     }
   }
   return { ...expectedScopeFigure(rows.length, quoted, agorot / 100), unquoted: rows.length - quoted };
+}
+
+async function loadExpectedScope(db: Db, start: string, end: string): Promise<MoneyFigure & { unquoted: number }> {
+  return memoized(memoKeys.expected(start, end), async () => {
+    if (dashboardMemoActive()) {
+      const bundle = await loadQuoteBundle(db);
+      const rows = bundle.expected.filter((row) => row.expected_date >= start && row.expected_date < end);
+      return buildExpectedScope(db, rows);
+    }
+    const rows = await queryRows<ExpectedScopeRow>(
+      db,
+      `SELECT e.id, e.company_id, e.product_type, e.deposit_kind,
+              e.expected_amount_agorot::text, e.expected_date::text, e.client_id
+       FROM expected_deals e
+       JOIN clients c ON c.id = e.client_id AND c.tenant_id = ${TENANT}
+       WHERE e.tenant_id = ${TENANT}
+         AND e.status IN ('expected', 'in_progress')
+         AND e.expected_date >= $1::date
+         AND e.expected_date < $2::date
+         AND c.archived_at IS NULL
+         AND c.merged_into_client_id IS NULL`,
+      [start, end],
+    );
+    return buildExpectedScope(db, rows);
+  });
 }
 
 async function loadFacts(db: Db, start: string, end: string, trackId: string | null = null): Promise<PeriodFacts> {
@@ -396,6 +420,7 @@ function kpi(input: {
   subLabel?: string | null;
   subValue?: number | null;
   split?: BoardKpi['split'];
+  breakdown?: BoardKpi['breakdown'];
 }): BoardKpi {
   const current = input.figure.missing ? null : input.figure.value;
   return {
@@ -413,6 +438,7 @@ function kpi(input: {
     subLabel: input.subLabel ?? null,
     subValue: input.subValue ?? null,
     split: input.split ?? null,
+    breakdown: input.breakdown ?? null,
   };
 }
 
@@ -442,6 +468,7 @@ export async function loadBoard(
   const ytd = { start: `${input.year}-01-01`, end: anchor.end };
   const trackId = input.trackId ?? null;
   const current = await loadFacts(db, input.bounds.start, input.bounds.end, trackId);
+  const trailingLines = await loadNewDealsTrailingLines(db, input.bounds.start, input.bounds.end);
   const prior = await loadFacts(db, input.previous.start, input.previous.end, trackId);
   const ytdRaises = await loadRaises(db, ytd.start, ytd.end);
   const priorYtd = await loadRaises(db, `${input.year - 1}-01-01`, monthBounds(input.year - 1, input.month).end);
@@ -454,19 +481,19 @@ export async function loadBoard(
   const monthFacts = input.bounds.start === anchor.start && input.bounds.end === anchor.end
     ? current
     : await loadFacts(db, anchor.start, anchor.end, trackId);
-  const revenueRows = await queryRows<{ target: string }>(
+  const revenueRows = await memoized(memoKeys.revenue(anchor.start), () => queryRows<{ target: string }>(
     db,
     `SELECT target_agorot::text AS target
      FROM monthly_revenue_targets
      WHERE month = $1::date AND tenant_id = ${TENANT}`,
     [anchor.start],
-  );
+  ));
   const revenueTarget = Number(revenueRows[0]?.target ?? 0) / 100;
   const href = dealsHref(input.bounds);
   const singleMonth = href.startsWith('/deals?month=');
   const raisesLabel = singleMonth ? 'גיוסים החודש' : 'גיוסים';
   const trailingTip = `הכנסה חודשית מנפרעים לפי יתרת כל הנכסים הפעילים, כולל גיוסים חדשים שנקלטו. עמלת נפרעים מציגה רק את החלק של הגיוסים החדשים בתקופה, והוא כבר כלול כאן. ברוטו ${words(current.trailingGross)}, נטו ${words(current.trailingNet)}. לשנה ${words(current.trailingAnnual)}.`;
-  const updated = await queryRows<{ ts: Date | null }>(
+  const updated = await memoized(memoKeys.updated, () => queryRows<{ ts: Date | null }>(
     db,
     `SELECT max(ts) AS ts FROM (
        SELECT max(updated_at) AS ts FROM deals WHERE tenant_id = ${TENANT}
@@ -477,13 +504,13 @@ export async function loadBoard(
        UNION ALL
        SELECT max(updated_at) FROM expected_deals WHERE tenant_id = ${TENANT}
      ) marks`,
-  );
-  const quietRows = await queryRows<{ quiet_contact_days: number }>(
+  ));
+  const quietRows = await memoized(memoKeys.quietDays, () => queryRows<{ quiet_contact_days: number }>(
     db,
     `SELECT quiet_contact_days FROM tenants WHERE id = ${TENANT}`,
-  );
+  ));
   const quietDays = quietRows[0]?.quiet_contact_days ?? 90;
-  const openExpected = await queryRows<{ status: string; count: string; amount: string }>(
+  const openExpected = await memoized(memoKeys.openExpected, () => queryRows<{ status: string; count: string; amount: string }>(
     db,
     `SELECT e.status, count(*)::text AS count, COALESCE(SUM(e.expected_amount_agorot), 0)::text AS amount
      FROM expected_deals e
@@ -493,8 +520,8 @@ export async function loadBoard(
        AND c.archived_at IS NULL
        AND c.merged_into_client_id IS NULL
      GROUP BY e.status`,
-  );
-  const submitted = await queryRows<{ count: string; amount: string }>(
+  ));
+  const submitted = await memoized(memoKeys.submitted, () => queryRows<{ count: string; amount: string }>(
     db,
     `SELECT count(*)::text AS count, COALESCE(SUM(d.expected_amount), 0)::text AS amount
      FROM deals d
@@ -503,8 +530,8 @@ export async function loadBoard(
        AND d.deal_status = 'SUBMITTED'
        AND c.archived_at IS NULL
        AND c.merged_into_client_id IS NULL`,
-  );
-  const waiting = await queryRows<{ count: string }>(
+  ));
+  const waiting = await memoized(memoKeys.waiting, () => queryRows<{ count: string }>(
     db,
     `SELECT count(*)::text AS count
      FROM deals d
@@ -513,8 +540,8 @@ export async function loadBoard(
        AND d.deal_status = 'ABSORBED'
        AND d.reconciliation_status = 'PENDING_REVIEW'
        AND c.archived_at IS NULL`,
-  );
-  const closing = await queryRows<{ count: string; amount: string }>(
+  ));
+  const closing = await memoized(memoKeys.closing(input.bounds.start, input.bounds.end), () => queryRows<{ count: string; amount: string }>(
     db,
     `SELECT count(*)::text AS count, COALESCE(SUM(e.expected_amount_agorot), 0)::text AS amount
      FROM expected_deals e
@@ -525,12 +552,12 @@ export async function loadBoard(
        AND e.expected_date < $2::date
        AND c.archived_at IS NULL`,
     [input.bounds.start, input.bounds.end],
-  );
+  ));
   const statusCount = new Map(openExpected.map((row) => [row.status, Number(row.count)]));
   const potentialAgorot = openExpected.reduce((sum, row) => sum + Number(row.amount), 0);
   const submittedAmount = shekels(submitted[0]?.amount ?? '0');
   const potential = potentialAgorot / 100 + submittedAmount;
-  const tasks = await queryRows<{
+  const tasks = await memoized(memoKeys.tasks(input.today), () => queryRows<{
     id: string;
     title: string;
     client_id: string | null;
@@ -551,7 +578,7 @@ export async function loadBoard(
      ORDER BY t.due_on, t.created_at
      LIMIT 40`,
     [input.today],
-  );
+  ));
   const linkTask = (row: { id: string; title: string; client_id: string | null; client_name: string | null; portfolio_quarter: string | null }) => ({
     id: row.id,
     title: row.title,
@@ -559,7 +586,8 @@ export async function loadBoard(
     href: row.client_id ? `/clients?client=${row.client_id}` : '/import',
   });
   const todayRows = tasks.filter((row) => row.due_on === input.today);
-  const quiet = await queryRows<{ id: string; full_name: string; last_contact: string | null }>(
+  const quiet = await memoized(memoKeys.quietClients(input.today, quietDays), () =>
+    queryRows<{ id: string; full_name: string; last_contact: string | null }>(
     db,
     `SELECT c.id, c.full_name,
             GREATEST(
@@ -600,7 +628,7 @@ export async function loadBoard(
      ORDER BY last_contact NULLS FIRST, c.full_name
      LIMIT 8`,
     [input.today, quietDays],
-  );
+  ));
   const months = trailingMonthKeys(input.bounds.end);
   const income = [];
   const gathering = [];
@@ -617,7 +645,7 @@ export async function loadBoard(
     });
     gathering.push({ month, raises, redemptions });
   }
-  const history = await queryRows<{ as_of: string; total: string }>(
+  const history = await memoized(memoKeys.history(input.bounds.end, trackId), () => queryRows<{ as_of: string; total: string }>(
     db,
     `WITH cuts AS (
        SELECT DISTINCT b.as_of
@@ -651,9 +679,9 @@ export async function loadBoard(
      FROM cuts
      ORDER BY cuts.as_of`,
     [input.bounds.end, trackId],
-  );
+  ));
   const byProduct = slices(
-    await queryRows<{ id: string; name: string; amount: string }>(
+    await memoized(memoKeys.byProduct(input.bounds.end, trackId), () => queryRows<{ id: string; name: string; amount: string }>(
       db,
       `SELECT p.id::text AS id, p.name_he AS name, COALESCE(SUM(latest.balance_agorot), 0)::text AS amount
        FROM client_assets a
@@ -670,10 +698,10 @@ export async function loadBoard(
          AND ($2::uuid IS NULL OR a.investment_track_id = $2::uuid)
        GROUP BY p.id, p.name_he`,
       [input.bounds.end, trackId],
-    ),
+    )),
   );
   const byInstitution = slices(
-    await queryRows<{ id: string; name: string; amount: string }>(
+    await memoized(memoKeys.byInstitution(input.bounds.end, trackId), () => queryRows<{ id: string; name: string; amount: string }>(
       db,
       `SELECT m.id::text AS id, m.name_he AS name, COALESCE(SUM(latest.balance_agorot), 0)::text AS amount
        FROM client_assets a
@@ -690,10 +718,10 @@ export async function loadBoard(
          AND ($2::uuid IS NULL OR a.investment_track_id = $2::uuid)
        GROUP BY m.id, m.name_he`,
       [input.bounds.end, trackId],
-    ),
+    )),
   );
   const byTrack = slices(
-    await queryRows<{ id: string; name: string; amount: string }>(
+    await memoized(memoKeys.byTrack(input.bounds.end), () => queryRows<{ id: string; name: string; amount: string }>(
       db,
       `SELECT COALESCE(it.id::text, 'none') AS id,
               COALESCE(it.name_he, 'ללא מסלול') AS name,
@@ -711,12 +739,12 @@ export async function loadBoard(
        WHERE ${ACTIVE_AT}
        GROUP BY it.id, it.name_he`,
       [input.bounds.end],
-    ),
+    )),
   );
-  const tracks = await queryRows<{ id: string; name: string }>(
+  const tracks = await memoized(memoKeys.tracks, () => queryRows<{ id: string; name: string }>(
     db,
     `SELECT id::text AS id, name_he AS name FROM investment_tracks WHERE active ORDER BY sort_order, name_he`,
-  );
+  ));
   const revenueDefined = revenueTarget > 0;
   const revenuePercent = revenueDefined ? Math.round((monthFacts.income / revenueTarget) * 1000) / 10 : 0;
   const netNote = current.redemptions === 0 ? 'אין פדיונות בתקופה, ולכן הגיוס הנטו שווה לגיוסים.' : null;
@@ -825,6 +853,10 @@ export async function loadBoard(
           explanation: current.expectedNewDealsTrailing.unquoted > 0 && current.expectedNewDealsTrailing.missing
             ? `${current.expectedNewDealsTrailing.unquoted} עסקאות ללא הצעת מחיר`
             : `צפוי: עסקאות שממתינות לביצוע בתקופה, עמלת נפרעים נטו ${words(current.expectedNewDealsTrailing.value)}. לא סוכם עם בפועל.`,
+        },
+        breakdown: {
+          absorbed: trailingLines.filter((line) => line.bucket === 'absorbed'),
+          pending: trailingLines.filter((line) => line.bucket === 'pending'),
         },
       }),
       kpi({

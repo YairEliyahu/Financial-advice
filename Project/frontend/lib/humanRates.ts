@@ -1,3 +1,20 @@
+/** Up to 4 decimal places, trailing zeros removed. */
+export function formatPercentPoints(value: string): string {
+  const trimmed = value.trim();
+  if (!/^-?\d+(\.\d+)?$/.test(trimmed)) return trimmed;
+  const negative = trimmed.startsWith('-');
+  const unsigned = negative ? trimmed.slice(1) : trimmed;
+  const [whole, fraction = ''] = unsigned.split('.');
+  const digits = `${fraction}00000`.slice(0, 5);
+  let rounded = BigInt(`${whole || '0'}${digits.slice(0, 4)}`);
+  if ((digits[4] ?? '0') >= '5') rounded += BigInt(1);
+  const text = rounded.toString().padStart(5, '0');
+  const head = text.slice(0, -4).replace(/^0+(?=\d)/, '');
+  const tail = text.slice(-4).replace(/0+$/, '');
+  const body = tail ? `${head}.${tail}` : head;
+  return `${negative ? '-' : ''}${body}`;
+}
+
 export function percentPoints(decimal: number | string | null | undefined): string {
   if (decimal == null || decimal === '') return '';
   const value = typeof decimal === 'number' ? decimal : Number(decimal);

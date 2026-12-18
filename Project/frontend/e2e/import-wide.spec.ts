@@ -135,18 +135,19 @@ test('advisor imports the wide client book with new gatherings, monthly deposits
   await expect(mapping).toContainText('קופת גמל');
   await expect(mapping).toContainText('קרן השתלמות');
   await expect(mapping).not.toContainText('גמל והשתלמות');
-  await expect(mapping).toContainText('יתווסף לקטלוג');
+  await expect(mapping).toContainText('מוצר מנוהל ← מוצר מובנה');
+  await expect(mapping).not.toContainText('יתווסף לקטלוג');
 
   await expect(page.getByText('הפניקס · קופת גמל')).toBeVisible();
   await expect(page.getByText('הפניקס · קרן השתלמות')).toBeVisible();
   await expect(page.getByTestId('outside-total')).toContainText('נכסים מחוץ למערכת 50,000');
-  await expect(page.getByText('מנוהל בבנק (מחוץ למערכת) · מוצר מנוהל')).toBeVisible();
+  await expect(page.getByText('מנוהל בבנק (מחוץ למערכת) · מוצר מובנה')).toBeVisible();
 
   // Client 1 says כן for every product; rows with no scope rule (a brand-new company, a one-time deposit
   // the agreement does not price) are blocked with the deal flow's own message.
   const gathering = (title: string) => page.getByRole('checkbox', { name: `גיוס חדש: ${title}` });
   await expect(gathering('הפניקס · קופת גמל')).toBeChecked();
-  await expect(gathering('איילון · מוצר מנוהל')).toBeChecked();
+  await expect(gathering('איילון · מוצר מובנה')).toBeChecked();
   await expect(page.getByLabel('תאריך עסקה: הפניקס · קופת גמל')).toHaveValue('2026-03-01');
   // Client 3 has no signing date.
   await expect(page.getByText('חסר תאריך חתימה לגיוס חדש').first()).toBeVisible();
@@ -154,17 +155,17 @@ test('advisor imports the wide client book with new gatherings, monthly deposits
   await expect(page.getByRole('button', { name: 'אשר ייבוא' })).toBeDisabled();
   await page.screenshot({ path: path.join('test-results', `import-wide-errors-${info.project.name}.png`), fullPage: true });
 
-  await gathering('איילון · מוצר מנוהל').click();
-  await expect(gathering('איילון · מוצר מנוהל')).not.toBeChecked();
+  await gathering('איילון · מוצר מובנה').click();
+  await expect(gathering('איילון · מוצר מובנה')).not.toBeChecked();
   await gathering('אלטשולר שחם · גמל להשקעה').click();
   await expect(gathering('אלטשולר שחם · גמל להשקעה')).not.toBeChecked();
   await page.getByLabel('תאריך עסקה: כלל · קופת גמל').fill('2026-11-01');
   await expect(page.getByText('חסר תאריך חתימה לגיוס חדש')).toHaveCount(0);
 
   // Client 2 says לא; the advisor turns the pension on and the monthly deposit comes from its column.
-  await expect(gathering('כלל · קרן פנסיה')).not.toBeChecked();
-  await gathering('כלל · קרן פנסיה').click();
-  await expect(page.getByLabel('הפקדה חודשית (₪): כלל · קרן פנסיה')).toHaveValue('1500');
+  await expect(gathering('כלל · פנסיה')).not.toBeChecked();
+  await gathering('כלל · פנסיה').click();
+  await expect(page.getByLabel('הפקדה חודשית (₪): כלל · פנסיה')).toHaveValue('1500');
   await expect(page.getByText('762.71').first()).toBeVisible();
 
   await expect(page.getByTestId('gathering-total')).toContainText('עמלות היקף מגיוס חדש');

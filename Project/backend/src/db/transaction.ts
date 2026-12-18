@@ -1,6 +1,30 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import pg from 'pg';
 import type { PoolClient } from 'pg';
 import { getPool } from './pool.js';
+
+const queryCounter = new AsyncLocalStorage<{ n: number }>();
+
+export async function withQueryCount<T>(fn: () => Promise<T>): Promise<{ result: T; queries: number }> {
+  const bucket = { n: 0 };
+  const result = await queryCounter.run(bucket, fn);
+  return { result, queries: bucket.n };
+}
+
+function noteTenantQuery(input: unknown): void {
+  const bucket = queryCounter.getStore();
+  if (!bucket) return;
+  const text =
+    typeof input === 'string'
+      ? input
+      : input && typeof input === 'object' && 'text' in input
+        ? String((input as { text: unknown }).text)
+        : '';
+  const trimmed = text.trim();
+  if (/^(BEGIN|COMMIT|ROLLBACK)\b/i.test(trimmed)) return;
+  if (/^SELECT\s+set_config\s*\(/i.test(trimmed)) return;
+  bucket.n += 1;
+}
 
 const { Pool } = pg;
 
@@ -33,6 +57,11 @@ export async function closeOwnerPool(): Promise<void> {
 
 export async function withTransaction<T>(fn: (db: Db) => Promise<T>): Promise<T> {
   const client = await getPool().connect();
+  const native = client.query.bind(client);
+  (client as { query: (...args: unknown[]) => Promise<unknown> }).query = (...args: unknown[]) => {
+    noteTenantQuery(args[0]);
+    return native(...(args as Parameters<PoolClient['query']>)) as unknown as Promise<unknown>;
+  };
   try {
     await client.query('BEGIN');
     const result = await fn(client);

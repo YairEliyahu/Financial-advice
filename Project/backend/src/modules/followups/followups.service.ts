@@ -1,6 +1,7 @@
 import { DomainError } from '../../domain/errors.js';
 import { queryRows, withTenantTransaction, type Db } from '../../db/transaction.js';
 import { shekelsToAgorot } from '../commission/money.js';
+import { memoKeys, memoized } from '../dashboard/dashboard.memo.js';
 
 const TENANT = `NULLIF(current_setting('app.tenant_id', true), '')::uuid`;
 
@@ -155,6 +156,7 @@ export async function salesFollowUpSummary(db: Db): Promise<{
   lostCount: number;
   potential: number;
 }> {
+  return memoized(memoKeys.followups, async () => {
   const rows = await queryRows<{ visible: string; open_count: string; lost_count: string; potential: string }>(
     db,
     `SELECT COUNT(*) FILTER (WHERE archived_at IS NULL)::text AS visible,
@@ -171,6 +173,7 @@ export async function salesFollowUpSummary(db: Db): Promise<{
     lostCount: Number(row?.lost_count ?? 0),
     potential: Number(row?.potential ?? 0) / 100,
   };
+  });
 }
 
 function followUpSql(where: string): string {

@@ -14,7 +14,7 @@ import { useDealKinds, useInstitutions, useInvestmentTracks, useProducts, useSou
 import { useAppMutation } from '../../hooks/useAppMutation';
 import { api, ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
-import { percentPoints, percentPointsToDecimal, rateInputToStored, showRate } from '../../lib/humanRates';
+import { formatPercentPoints, percentPoints, percentPointsToDecimal, rateInputToStored, showRate } from '../../lib/humanRates';
 import { fromCanonicalAnnualGross, toCanonicalAnnualGross, type RateBasis, type RatePeriod } from '../../../shared/rateBasis';
 
 interface Product {
@@ -118,6 +118,14 @@ interface QuoteResult {
 
 const kinds: CommissionKind[] = ['scope', 'ongoing_deposits', 'trailing'];
 
+function rateViewKey(rate: { productId: string; variantId: string | null; institutionTypeId: string | null; institutionId: string | null; kind: string }): string {
+  return [rate.productId, rate.variantId ?? '', rate.institutionTypeId ?? '', rate.institutionId ?? '', rate.kind].join('|');
+}
+
+function pointsFor(canonical: string, period: RatePeriod, basis: RateBasis, vatRate: string, hqRate: string): string {
+  return formatPercentPoints(fromCanonicalAnnualGross({ canonical, period, basis, vatRate, hqRate }));
+}
+
 export default function SettingsPage() {
   return <Shell>{() => <SettingsBody />}</Shell>;
 }
@@ -155,6 +163,7 @@ function SettingsBody() {
   const [dealDate, setDealDate] = useState('2024-06-01');
   const [shekels, setShekels] = useState('1000000');
   const [tab, setTab] = useState<'decisions' | 'catalog' | 'rates' | 'quote' | 'versions' | 'feedback'>('decisions');
+  const [rateViews, setRateViews] = useState<Record<string, { period: RatePeriod; basis: RateBasis; notice: string | null }>>({});
   useEffect(() => {
     if (window.location.hash === '#rates') setTab('rates');
   }, []);
@@ -327,7 +336,7 @@ function SettingsBody() {
       {tab === 'catalog' ? (
       <article className="card">
         <h2>{labels.catalog}</h2>
-        <CatalogList title={labels.products} rows={products.map((product) => ({ ...product, detail: String(product.ruleCount) }))} pending={saveSettings.isPending} onAdd={(name) => addNamed('/api/settings/products', name)} />
+        <CatalogList title={labels.products} rows={products.filter((product) => product.nameHe !== 'מוצר מנוהל').map((product) => ({ ...product, detail: String(product.ruleCount) }))} pending={saveSettings.isPending} onAdd={(name) => addNamed('/api/settings/products', name)} />
         <CatalogList title={labels.institutions} rows={institutions.map((item) => ({ id: item.id, nameHe: item.nameHe, detail: item.institutionTypeName ?? labels.waiting }))} pending={saveSettings.isPending} onAdd={(name) => addNamed('/api/settings/institutions', name)} />
         <p className="meta">{labels.institutionTypes}: {types.map((type) => type.nameHe).join(', ')}</p>
         <CatalogList title={labels.sources} rows={sources} pending={saveSettings.isPending} onAdd={(name) => addNamed('/api/settings/sources', name)} />
@@ -341,6 +350,11 @@ function SettingsBody() {
       {tab === 'rates' ? (
       <article className="card">
         <h2>{labels.rates} <HelpTip text={labels.companyRateHelp} /></h2>
+        {detail && !detail.rates.some((rate) => rate.productName === 'מוצר מובנה' && rate.kind === 'scope') ? (
+          <p>
+            {labels.structuredScopeNote} <HelpTip text={labels.structuredIssuanceHelp} />
+          </p>
+        ) : null}
         <div className="table-scroll">
           <table className="data-table">
             <thead>
@@ -352,7 +366,7 @@ function SettingsBody() {
               </tr>
             </thead>
             <tbody>
-              {detail?.rates.map((rate) => (
+              {detail?.rates.filter((rate) => !(rate.productName === 'מוצר מובנה' && rate.kind === 'trailing')).map((rate) => (
                 <tr key={rate.id}>
                   <td data-label={labels.products}>
                     {rate.productName}
@@ -361,10 +375,19 @@ function SettingsBody() {
                   <td data-label="סוג עמלה">{rate.kindLabel}</td>
                   <td data-label={labels.institutions}>{rate.institutionName ?? rate.institutionTypeName ?? 'כללי'}</td>
                   <td data-label={labels.rates}>
+                    {rate.productName === 'מוצר מובנה' && rate.kind === 'scope' ? (
+                      <p>
+                        {labels.structuredScopeNote} <HelpTip text={labels.structuredIssuanceHelp} />
+                      </p>
+                    ) : (
                     <RateEditor
                       rate={rate}
                       vatRate={detail.version.vatRate}
                       hqRate={detail.version.hqOverheadRate}
+                      period={rateViews[rateViewKey(rate)]?.period ?? 'monthly'}
+                      basis={rateViews[rateViewKey(rate)]?.basis ?? 'net'}
+                      notice={rateViews[rateViewKey(rate)]?.notice ?? null}
+                      onView={(next) => setRateViews((current) => ({ ...current, [rateViewKey(rate)]: { period: next.period, basis: next.basis, notice: next.notice } }))}
                       onSave={async (next) => {
                         await saveSettings.mutateAsync({
                           path: '/api/settings/rates',
@@ -378,6 +401,7 @@ function SettingsBody() {
                         });
                       }}
                     />
+                    )}
                   </td>
                 </tr>
               ))}
@@ -411,7 +435,7 @@ function SettingsBody() {
             <div>
               <label htmlFor="quote-product">{labels.products}</label>
               <select id="quote-product" value={productId} onChange={(event) => setProductId(event.target.value)}>
-                {products.map((product) => (
+                {products.filter((product) => product.nameHe !== 'מוצר מנוהל').map((product) => (
                   <option key={product.id} value={product.id}>{product.nameHe}</option>
                 ))}
               </select>
@@ -745,22 +769,29 @@ function RateEditor({
   rate,
   vatRate,
   hqRate,
+  period,
+  basis,
+  notice,
+  onView,
   onSave,
   onDelete,
 }: {
   rate: RateRow;
   vatRate: string;
   hqRate: string;
+  period: RatePeriod;
+  basis: RateBasis;
+  notice: string | null;
+  onView: (next: { period: RatePeriod; basis: RateBasis; notice: string | null }) => void;
   onSave: (body: object) => Promise<void>;
   onDelete: () => Promise<void>;
 }) {
   const trailing = rate.kind === 'trailing';
-  const [period, setPeriod] = useState<RatePeriod>('monthly');
-  const [basis, setBasis] = useState<RateBasis>('net');
   const [rateType, setRateType] = useState(rate.rateType);
+  const [typed, setTyped] = useState(false);
   const [value, setValue] = useState(
     trailing && rate.rateType === 'percent' && rate.rateValue
-      ? fromCanonicalAnnualGross({ canonical: rate.rateValue, period: 'monthly', basis: 'net', vatRate, hqRate })
+      ? pointsFor(rate.rateValue, period, basis, vatRate, hqRate)
       : rate.rateType === 'percent'
         ? percentPoints(rate.rateValue)
         : (rate.rateValue ?? ''),
@@ -770,6 +801,10 @@ function RateEditor({
   const [frequency, setFrequency] = useState(rate.paymentFrequency);
   const [error, setError] = useState<string | null>(null);
   const gate = useFormPending();
+  useEffect(() => {
+    if (typed || !trailing || rateType !== 'percent' || !rate.rateValue) return;
+    setValue(pointsFor(rate.rateValue, period, basis, vatRate, hqRate));
+  }, [typed, trailing, rateType, rate.rateValue, period, basis, vatRate, hqRate]);
   return (
     <form
       className="actions rate-entry"
@@ -777,6 +812,12 @@ function RateEditor({
         event.preventDefault();
         void gate.run(async () => {
         try {
+          const canonical =
+            trailing && rateType === 'percent'
+              ? typed || !rate.rateValue
+                ? toCanonicalAnnualGross({ percentPoints: value, period, basis, vatRate, hqRate })
+                : rate.rateValue
+              : rateInputToStored(rateType, value);
           await onSave({
             ruleId: rate.id,
             productId: rate.productId,
@@ -785,33 +826,43 @@ function RateEditor({
             institutionId: rate.institutionId,
             kind: rate.kind,
             rateType,
-            rateValue:
-              trailing && rateType === 'percent'
-                ? toCanonicalAnnualGross({ percentPoints: value, period, basis, vatRate, hqRate })
-                : rateInputToStored(rateType, value),
+            rateValue: canonical,
             capShekels: cap.trim() === '' ? null : cap.replace(/,/g, ''),
             calculationBase: base || null,
             paymentFrequency: frequency,
             requiresManualAmount: rate.requiresManualAmount,
           });
+          setTyped(false);
+          if (trailing && rateType === 'percent' && typeof canonical === 'string') {
+            const shown = pointsFor(canonical, period, basis, vatRate, hqRate);
+            const monthlyNet = pointsFor(canonical, 'monthly', 'net', vatRate, hqRate);
+            const periodLabel = period === 'annual' ? 'שנתי' : 'חודשי';
+            const basisLabel = basis === 'gross' ? 'ברוטו' : 'נטו';
+            onView({ period, basis, notice: `נשמר: ${shown}% ${periodLabel} ${basisLabel} (= ${monthlyNet}% חודשי נטו)` });
+            setValue(shown);
+          }
         } catch (caught) {
           setError(caught instanceof Error ? caught.message : 'התעריף לא תקין');
         }
         });
       }}
     >
-      <span>
-        {trailing && rate.rateType === 'percent' && rate.rateValue
-          ? `${fromCanonicalAnnualGross({ canonical: rate.rateValue, period, basis, vatRate, hqRate })}%`
-          : showRate(rate.rateType, rate.rateValue)}
-      </span>
+      <span>{trailing && rateType === 'percent' ? `${value}%` : showRate(rate.rateType, rate.rateValue)}</span>
       {trailing && rateType === 'percent' ? (
         <>
-          <select aria-label={labels.ratePeriod} value={period} onChange={(event) => setPeriod(event.target.value as RatePeriod)}>
+          <select
+            aria-label={labels.ratePeriod}
+            value={period}
+            onChange={(event) => onView({ period: event.target.value as RatePeriod, basis, notice: null })}
+          >
             <option value="monthly">{labels.periodMonthly}</option>
             <option value="annual">{labels.periodAnnual}</option>
           </select>
-          <select aria-label={labels.rateBasis} value={basis} onChange={(event) => setBasis(event.target.value as RateBasis)}>
+          <select
+            aria-label={labels.rateBasis}
+            value={basis}
+            onChange={(event) => onView({ period, basis: event.target.value as RateBasis, notice: null })}
+          >
             <option value="net">{labels.basisNet}</option>
             <option value="gross">{labels.basisGross}</option>
           </select>
@@ -824,7 +875,14 @@ function RateEditor({
         <option value="fixed">₪ קבוע</option>
         <option value="none">ללא תעריף</option>
       </select>
-      <input aria-label={rate.institutionName ?? rate.productName} value={value} onChange={(event) => setValue(event.target.value)} />
+      <input
+        aria-label={rate.institutionName ?? rate.productName}
+        value={value}
+        onChange={(event) => {
+          setTyped(true);
+          setValue(event.target.value);
+        }}
+      />
       {rateType === 'percent' ? <span className="muted">%</span> : null}
       <input aria-label="תקרה" value={cap} onChange={(event) => setCap(event.target.value)} placeholder="תקרה" />
       <select aria-label="בסיס" value={base} onChange={(event) => setBase(event.target.value)}>
@@ -842,6 +900,7 @@ function RateEditor({
       <PendingButton className="btn btn-secondary" type="submit" pending={gate.pending}>{labels.save}</PendingButton>
       <PendingButton className="btn btn-ghost" type="button" pending={gate.pending} onClick={() => void gate.run(() => onDelete().catch((caught: Error) => setError(caught.message)))}>מחיקה</PendingButton>
       {rate.pendingConfirmation ? <span>{labels.pendingConfirmation}</span> : null}
+      {notice ? <p role="status">{notice}</p> : null}
       {error ? <p className="error">{error}</p> : null}
     </form>
   );
@@ -906,7 +965,7 @@ function AddRate({
         <div>
           <label htmlFor="new-rate-product">{labels.products}</label>
           <select id="new-rate-product" value={productId} onChange={(event) => setProductId(event.target.value)}>
-            {products.map((product) => <option key={product.id} value={product.id}>{product.nameHe}</option>)}
+            {products.filter((product) => product.nameHe !== 'מוצר מנוהל').map((product) => <option key={product.id} value={product.id}>{product.nameHe}</option>)}
           </select>
         </div>
         <div>

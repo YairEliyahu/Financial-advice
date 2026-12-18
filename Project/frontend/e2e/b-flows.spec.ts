@@ -222,7 +222,7 @@ test('a call due today appears on the today list and marks last contact', async 
 
 test('dashboard cards open the filtered lists and an empty month is zero', async ({ page }) => {
   await page.goto('/dashboard?month=1999-01');
-  for (const name of ['גיוסים החודש', 'גיוסים מתחילת השנה', 'גיוס נטו', 'עמלת היקף', 'תחזית שנתית']) {
+  for (const name of ['גיוסים מתחילת השנה', 'גיוס נטו', 'עמלת היקף']) {
     await expect(page.getByRole('link', { name })).toContainText('0');
   }
   const netCard = page.locator('article.kpi', { has: page.getByRole('link', { name: 'גיוס נטו' }) });
@@ -231,11 +231,9 @@ test('dashboard cards open the filtered lists and an empty month is zero', async
   const cards: Array<{ name: string; url: RegExp; proof: string }> = [
     { name: 'נכסים בניהול', url: /\/clients$/, proof: 'לקוח בדיקה 1' },
     { name: 'לקוחות', url: /\/clients$/, proof: 'לקוח בדיקה 1' },
-    { name: 'גיוסים החודש', url: /\/deals\?month=1999-01$/, proof: 'אין עסקאות בטווח הזה' },
     { name: 'גיוסים מתחילת השנה', url: /\/deals\?year=1999$/, proof: 'אין עסקאות בטווח הזה' },
     { name: 'גיוס נטו', url: /\/deals\?month=1999-01$/, proof: 'אין עסקאות בטווח הזה' },
     { name: 'עמלת היקף', url: /\/deals\?month=1999-01$/, proof: 'אין עסקאות בטווח הזה' },
-    { name: 'תחזית שנתית', url: /\/forecast\?year=1999$/, proof: 'תחזית שנתית לחשבונית' },
     { name: 'משימות להיום', url: /\/tasks\?due=today$/, proof: 'משימות להיום' },
   ];
   for (const card of cards) {

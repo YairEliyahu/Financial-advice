@@ -29,6 +29,13 @@ test('dashboard shows imported new-gathering scope and trailing', async ({ page 
   await expect(trailingTile).toContainText(formatDashboardIls(saved.trailing));
   await expect(newTrailingTile).toContainText(formatDashboardIls(saved.newDealsTrailing));
   await expect(newTrailingTile).toContainText('ממתין בעסקאות');
+  await newTrailingTile.getByRole('button', { name: 'פירוט חישוב עמלת נפרעים' }).click();
+  const breakdown = page.getByRole('dialog', { name: 'עמלת נפרעים' });
+  await expect(breakdown).toContainText('נקלט החודש');
+  await expect(breakdown).toContainText('סה״כ');
+  await expect(breakdown).toContainText('הסכום בכרטיס הוא סכום השורות האלה');
+  await expect(breakdown).toContainText('הסכום הזה לא נוסף לנקלט');
+  await page.keyboard.press('Escape');
   await newTrailingTile.getByRole('button', { name: 'איך זה מחושב' }).first().click();
   await expect(page.getByRole('dialog')).toContainText(
     'עמלת הנפרעים החודשית נטו מגיוסים חדשים שנקלטו בתקופה הנבחרת. סכום זה כבר כלול אוטומטית גם ב\'הכנסה חודשית מנפרעים\'.',

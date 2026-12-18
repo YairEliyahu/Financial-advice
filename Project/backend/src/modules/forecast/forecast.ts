@@ -3,6 +3,7 @@ import { annualForecastExplanation } from '../../../../shared/explanations.js';
 import { queryRows, type Db } from '../../db/transaction.js';
 import { formatAgorot, formatAgorotWords, parseDecimal, roundDiv } from '../commission/money.js';
 import { jerusalemYearMonth, monthBounds, yearBounds } from '../dashboard/dates.js';
+import { memoKeys, memoized } from '../dashboard/dashboard.memo.js';
 import { loadTrailingInstitutions } from '../dashboard/trailingBook.js';
 
 export interface ForecastMoney {
@@ -90,7 +91,7 @@ export async function loadAnnualForecast(db: Db, year: number): Promise<AnnualFo
   const bounds = yearBounds(year);
   const snapshot = trailingSnapshotBounds(year);
   const trailing = await loadTrailingInstitutions(db, snapshot.start, snapshot.end);
-  const scopeRows = await queryRows<ScopeRow>(
+  const scopeRows = await memoized(memoKeys.forecastScope(year), () => queryRows<ScopeRow>(
       db,
       `SELECT
          m.id::text AS institution_id,
@@ -107,7 +108,13 @@ export async function loadAnnualForecast(db: Db, year: number): Promise<AnnualFo
          AND c.archive_reason IS DISTINCT FROM 'mistake'
        JOIN manufacturers m ON m.id = d.manufacturer_id
          AND m.tenant_id = ${TENANT}
-         AND NOT m.outside_system
+         AND (
+           NOT m.outside_system
+           OR EXISTS (
+             SELECT 1 FROM products structured_product
+             WHERE structured_product.id = d.product_id AND structured_product.name_he = 'מוצר מובנה'
+           )
+         )
        LEFT JOIN LATERAL (
          SELECT SUM(cl.net_agorot)::bigint AS net_agorot
          FROM commission_lines cl
@@ -122,8 +129,8 @@ export async function loadAnnualForecast(db: Db, year: number): Promise<AnnualFo
          AND d.absorbed_on < $2::date
        GROUP BY m.id, m.name_he`,
       [bounds.start, bounds.end],
-    );
-  const vatRows = await queryRows<VatRow>(
+    ));
+  const vatRows = await memoized(memoKeys.forecastVat, () => queryRows<VatRow>(
       db,
       `SELECT vat_rate::text AS vat_rate
        FROM agreement_versions
@@ -131,7 +138,7 @@ export async function loadAnnualForecast(db: Db, year: number): Promise<AnnualFo
          AND valid_to IS NULL
        ORDER BY valid_from DESC
        LIMIT 1`,
-    );
+    ));
 
   const vatRate = vatRows[0]?.vat_rate && vatRows[0].vat_rate.trim() !== '' ? vatRows[0].vat_rate : '0.18';
   const byId = new Map<string, { name: string; scopeNet: bigint; trailingNet: bigint; hasBalance: boolean }>();

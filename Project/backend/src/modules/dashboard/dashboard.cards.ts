@@ -9,6 +9,7 @@ import {
   todayTasksExplanation,
 } from '../../../../shared/explanations.js';
 import { queryRows, type Db } from '../../db/transaction.js';
+import { memoKeys, memoized } from './dashboard.memo.js';
 import { formatAgorotWords, jsonMoneyToAgorot } from '../commission/money.js';
 import { toNumber } from '../../db/numbers.js';
 import { forecastShekels, loadAnnualForecast } from '../forecast/forecast.js';
@@ -62,7 +63,9 @@ export async function loadCards(
   input: { year: number; month: number; monthStart: string; monthEnd: string; yearStart: string; yearEnd: string; today: string; monthLabel: string },
 ): Promise<DashboardCard[]> {
   const monthKey = `${input.year}-${String(input.month).padStart(2, '0')}`;
-  const rows = await queryRows<CardRow>(
+  const rows = await memoized(
+    memoKeys.cards(input.monthStart, input.monthEnd, input.yearStart, input.yearEnd, input.today),
+    () => queryRows<CardRow>(
     db,
     `SELECT
        (
@@ -135,7 +138,7 @@ export async function loadCards(
            AND t.due_on <= $5::date
        )::text AS tasks_today`,
     [input.monthStart, input.monthEnd, input.yearStart, input.yearEnd, input.today],
-  );
+  ));
   const row = rows[0];
   if (!row) {
     throw new Error('DASHBOARD_CARDS_EMPTY');

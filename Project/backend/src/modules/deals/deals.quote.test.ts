@@ -1083,7 +1083,7 @@ describe('phase 4 deal quotes', () => {
     );
     expect(houseQuote.countsAsRaise).toBe(false);
     expect(houseQuote.figures.scopeGrossAgorot).toBeNull();
-    expect(houseQuote.figures.trailingMonthlyNetAgorot).toBeNull();
+    expect(houseQuote.figures.trailingMonthlyNetAgorot).toBe('0');
     expect(houseQuote.ready).toBe(true);
 
     const insurer = buildDealQuote(
@@ -1102,12 +1102,85 @@ describe('phase 4 deal quotes', () => {
     expect(insurer.countsAsRaise).toBe(false);
   });
 
-  it('shows an undefined rate for a structured product and flags an open pension deposit base', () => {
-    const structured = buildDealQuote(
-      request({ productId: 'structured', productName: 'מוצר מובנה', institutionId: 'menora', rules: [] }),
+  it('prices the six appointment modes with no scope, no raise, and no clawback', () => {
+    const matrix: Array<{
+      policy: 'standard' | 'insurer_only';
+      manufacturer: 'INVESTMENT_HOUSE' | 'INSURANCE';
+      trailing: boolean;
+    }> = [
+      { policy: 'insurer_only', manufacturer: 'INVESTMENT_HOUSE', trailing: false },
+      { policy: 'insurer_only', manufacturer: 'INSURANCE', trailing: true },
+      { policy: 'standard', manufacturer: 'INVESTMENT_HOUSE', trailing: true },
+      { policy: 'standard', manufacturer: 'INSURANCE', trailing: true },
+      { policy: 'insurer_only', manufacturer: 'INVESTMENT_HOUSE', trailing: false },
+      { policy: 'insurer_only', manufacturer: 'INSURANCE', trailing: true },
+    ];
+    for (const item of matrix) {
+      const quote = buildDealQuote(
+        request({
+          productId: savings,
+          productName: 'חיסכון',
+          institutionId: item.manufacturer === 'INSURANCE' ? phoenix : altshuler,
+          institutionTypeId: item.manufacturer === 'INSURANCE' ? insurance : house,
+          countsAsRaise: false,
+          deposit: {
+            type: 'one_time',
+            oneTimeAgorot: shekelsToAgorot('1000000'),
+            monthlyAgorot: null,
+          },
+          commissionPolicy: {
+            paysScope: false,
+            trailingPolicy: item.policy,
+            manufacturerType: item.manufacturer,
+            clawbackApplies: false,
+            note: 'מינוי סוכן: אין עמלת היקף',
+          },
+        }),
+      );
+      expect(quote.countsAsRaise).toBe(false);
+      expect(quote.clawbackApplies).toBe(false);
+      expect(quote.legacy.grossScope).toBe('0.00');
+      expect(quote.legacy.netScope).toBe('0.00');
+      expect(quote.appointmentRule).toContain('אין עמלת היקף');
+      const trailing = quote.figures.trailingMonthlyNetAgorot;
+      if (item.trailing) expect(Number(trailing)).toBeGreaterThan(0);
+      else expect(trailing === '0' || trailing == null).toBe(true);
+    }
+  });
+
+  it('prices a structured product from half the issuance fee and keeps trailing at zero', () => {
+    const cases = [
+      { fee: '4.25', net: '8103.81', gross: '21250.00' },
+      { fee: '3.50', net: '6673.73', gross: '17500.00' },
+      { fee: '3.00', net: '5720.34', gross: '15000.00' },
+    ];
+    for (const item of cases) {
+      const quote = buildDealQuote(
+        request({
+          productId: 'structured',
+          productName: 'מוצר מובנה',
+          institutionId: 'menora',
+          rules: [],
+          issuanceFeePct: item.fee,
+          aumAgorot: shekelsToAgorot('1000000'),
+        }),
+      );
+      expect(quote.ready).toBe(true);
+      expect(quote.legacy.grossScope).toBe(item.gross);
+      expect(quote.legacy.netScope).toBe(item.net);
+      expect(quote.legacy.netMonthly).toBe('0.00');
+      expect(quote.legacy.grossMonthly).toBe('0.00');
+      expect(quote.lines.map((line) => line.text).join('\n')).toContain('עמלת הנפקה');
+      expect(quote.lines.map((line) => line.text).join('\n')).toContain('0 ₪');
+    }
+    const missing = buildDealQuote(request({ productId: 'structured', productName: 'מוצר מובנה', institutionId: 'menora', rules: [] }));
+    expect(missing.ready).toBe(false);
+    expect(missing.message).toBe('עמלת הנפקה מינימלית למוצר מובנה היא 3%');
+    const low = buildDealQuote(
+      request({ productId: 'structured', productName: 'מוצר מובנה', institutionId: 'menora', rules: [], issuanceFeePct: '2.99' }),
     );
-    expect(structured.ready).toBe(true);
-    expect(structured.lines.some((line) => line.text === labels.rateUndefined)).toBe(true);
+    expect(low.ready).toBe(false);
+    expect(low.message).toBe('עמלת הנפקה מינימלית למוצר מובנה היא 3%');
 
     const pensionOngoing = buildDealQuote(
       request({

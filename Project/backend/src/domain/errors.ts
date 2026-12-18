@@ -8,6 +8,17 @@ export class DomainError extends Error {
   }
 }
 
+/** A new deal tried to create a client whose ID number is already in this tenant. */
+export class DuplicateIdNumberError extends DomainError {
+  readonly existingClient: { id: string; fullName: string };
+
+  constructor(existingClient: { id: string; fullName: string }) {
+    super('DUPLICATE_ID_NUMBER', 'כבר קיים לקוח עם תעודת זהות זו');
+    this.name = 'DuplicateIdNumberError';
+    this.existingClient = existingClient;
+  }
+}
+
 /** One product in a multi-deal save failed. The transaction is rolled back. */
 export class BatchItemError extends Error {
   readonly block: number;

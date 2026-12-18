@@ -2,11 +2,13 @@
 
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { labels } from '../../shared/labels';
-import { useHoldings, useInstitutions, useInvestmentTracks, useProducts } from '../hooks/useAppData';
+import { useDealKinds, useHoldings, useInstitutions, useInvestmentTracks, useProducts } from '../hooks/useAppData';
 import { api } from '../lib/api';
 import { jerusalemToday, shekelsToAgorot } from '../lib/format';
 import type { ClientAsset } from '../lib/types';
+import { DealKindFields } from './DealKindFields';
 import { DateField } from './DateField';
+import { APPOINTMENT_KIND, FOUR_SEASONS_KIND, isAppointmentKind } from '../../shared/appointment';
 import { HelpTip } from './HelpTip';
 import { ProductRemovalDialog } from './ProductRemoval';
 
@@ -24,6 +26,9 @@ export interface ProductDraft {
   oneTime: string;
   joinedOn: string;
   newGathering: boolean;
+  powerOfAttorney: boolean;
+  dealKindId: string;
+  inheritanceOrigin: string;
   locked: boolean;
   openedOn: string;
 }
@@ -62,6 +67,9 @@ export function draftFromAsset(asset: ClientAsset): ProductDraft {
     oneTime: agorotInput(asset.current?.oneTimeDepositAgorot),
     joinedOn: asset.openedOn,
     newGathering: false,
+    powerOfAttorney: asset.powerOfAttorney === true,
+    dealKindId: asset.dealKindId ?? '',
+    inheritanceOrigin: asset.inheritanceOrigin ?? '',
     locked: true,
     openedOn: asset.openedOn,
   };
@@ -79,6 +87,9 @@ export function emptyDraft(): ProductDraft {
     oneTime: '',
     joinedOn: '',
     newGathering: false,
+    powerOfAttorney: false,
+    dealKindId: '',
+    inheritanceOrigin: '',
     locked: false,
     openedOn: jerusalemToday(),
   };
@@ -99,7 +110,10 @@ export function productsPayload(rows: ProductDraft[]) {
       monthlyDepositAgorot: monthly,
       oneTimeDepositAgorot: oneTime,
       joinedOn: row.joinedOn || null,
-      newGathering: row.locked ? false : row.newGathering,
+      newGathering: row.locked || row.powerOfAttorney ? false : row.newGathering,
+      powerOfAttorney: row.powerOfAttorney,
+      ...(row.dealKindId ? { dealKindId: row.dealKindId } : {}),
+      ...(row.inheritanceOrigin ? { inheritanceOrigin: row.inheritanceOrigin } : {}),
     };
   });
 }
@@ -111,6 +125,7 @@ function ProductRow({
   institutions,
   products,
   tracks,
+  kinds,
   onChange,
   onRemove,
 }: {
@@ -120,10 +135,12 @@ function ProductRow({
   institutions: Array<{ id: string; nameHe: string }>;
   products: Array<{ id: string; nameHe: string; active: boolean; allowsInvestmentTrack?: boolean }>;
   tracks: Array<{ id: string; nameHe: string }>;
+  kinds: Array<{ id: string; nameHe: string }>;
   onChange: (next: ProductDraft) => void;
   onRemove: () => void;
 }) {
   const base = useId();
+  const [open, setOpen] = useState(true);
   const [preview, setPreview] = useState<Preview | null>(null);
   const product = products.find((item) => item.id === row.productId);
   const risks = product?.nameHe.trim() === 'סיכונים';
@@ -156,25 +173,54 @@ function ProductRow({
           monthlyDepositAgorot: monthly,
           oneTimeDepositAgorot: oneTime,
           joinedOn: row.joinedOn || null,
-          newGathering: row.locked ? false : row.newGathering,
+          newGathering: row.locked || row.powerOfAttorney ? false : row.newGathering,
+          powerOfAttorney: row.powerOfAttorney,
+          ...(row.dealKindId ? { dealKindId: row.dealKindId } : {}),
+          ...(row.inheritanceOrigin ? { inheritanceOrigin: row.inheritanceOrigin } : {}),
         }),
       })
         .then((payload) => setPreview(payload.preview))
         .catch(() => setPreview(null));
     }, 250);
     return () => window.clearTimeout(handle);
-  }, [row.institutionId, row.productId, row.balance, row.monthly, row.oneTime, row.joinedOn, row.newGathering, row.assetId, row.locked]);
+  }, [row.institutionId, row.productId, row.balance, row.monthly, row.oneTime, row.joinedOn, row.newGathering, row.powerOfAttorney, row.assetId, row.locked, row.dealKindId, row.inheritanceOrigin]);
 
+  const companyName = institutions.find((item) => item.id === row.institutionId)?.nameHe;
+  const summary = [product?.nameHe, companyName].filter(Boolean).join(' · ');
   return (
-    <article className="product-row" aria-label={`מוצר ${index + 1}`}>
+    <article className={open ? 'product-row' : 'product-row is-collapsed'} aria-label={`מוצר ${index + 1}`}>
       <div className="product-row-head">
-        <strong>
-          {text.section} {index + 1}
-        </strong>
+        <button
+          className="product-accordion"
+          type="button"
+          aria-expanded={open}
+          aria-controls={`${base}-body`}
+          aria-label={`${open ? text.collapseProduct : text.expandProduct} ${index + 1}`}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <span className="product-accordion-title">
+            <strong>
+              {text.section} {index + 1}
+            </strong>
+            {summary ? <span className="muted">{summary}</span> : null}
+            {row.powerOfAttorney ? (
+              <span className="chip poa" data-testid="power-of-attorney-badge">
+                {text.powerOfAttorney}
+              </span>
+            ) : null}
+            {kinds.find((kind) => kind.id === row.dealKindId)?.nameHe ? (
+              <span className="chip" data-testid="deal-kind-badge">
+                {kinds.find((kind) => kind.id === row.dealKindId)?.nameHe}
+                {row.inheritanceOrigin ? ` · ${row.inheritanceOrigin}` : ''}
+              </span>
+            ) : null}
+          </span>
+        </button>
         <button className="btn btn-ghost icon-btn" type="button" aria-label={text.remove} onClick={onRemove}>
           ✕
         </button>
       </div>
+      <div className="product-row-body" id={`${base}-body`} hidden={!open}>
       <label htmlFor={`${base}-company`}>{text.company}</label>
       <select
         id={`${base}-company`}
@@ -244,6 +290,25 @@ function ProductRow({
       />
       <label htmlFor={`${base}-joined`}>{text.joined}</label>
       <DateField id={`${base}-joined`} max={jerusalemToday()} value={row.joinedOn} onChange={(joinedOn) => onChange({ ...row, joinedOn })} />
+      <DealKindFields
+        kinds={kinds}
+        dealKindId={row.dealKindId}
+        inheritanceOrigin={row.inheritanceOrigin}
+        requiredKind={false}
+        onDealKindId={(dealKindId) => {
+          const name = kinds.find((kind) => kind.id === dealKindId)?.nameHe;
+          const appointment = name === APPOINTMENT_KIND || name === FOUR_SEASONS_KIND;
+          onChange({
+            ...row,
+            dealKindId,
+            inheritanceOrigin: name === FOUR_SEASONS_KIND ? row.inheritanceOrigin : '',
+            ...(appointment ? { newGathering: false, powerOfAttorney: false } : {}),
+          });
+        }}
+        onInheritanceOrigin={(inheritanceOrigin) => onChange({ ...row, inheritanceOrigin })}
+        kindId={`${base}-kind`}
+        originName={`${base}-inheritance`}
+      />
       <div className="switch-row">
         <button
           type="button"
@@ -251,12 +316,29 @@ function ProductRow({
           className={row.newGathering ? 'switch on' : 'switch'}
           aria-checked={row.newGathering}
           aria-label={text.gathering}
-          disabled={row.locked}
-          onClick={() => onChange({ ...row, newGathering: !row.newGathering })}
+          disabled={row.locked || row.powerOfAttorney || isAppointmentKind(kinds.find((kind) => kind.id === row.dealKindId)?.nameHe)}
+          onClick={() => onChange({ ...row, newGathering: !row.newGathering, powerOfAttorney: false })}
         >
           <span />
         </button>
         <span>{row.newGathering ? text.gathering : text.existing}</span>
+      </div>
+      <div className="switch-row">
+        <button
+          type="button"
+          role="switch"
+          className={row.powerOfAttorney ? 'switch on' : 'switch'}
+          aria-checked={row.powerOfAttorney}
+          aria-label={text.powerOfAttorney}
+          onClick={() => onChange({ ...row, powerOfAttorney: !row.powerOfAttorney, newGathering: false })}
+        >
+          <span />
+        </button>
+        <span>
+          {text.powerOfAttorney}
+          <HelpTip text={text.powerOfAttorneyHelp} label="הסבר על ייפוי כוח" />
+        </span>
+        {row.powerOfAttorney ? <span className="chip poa">{text.powerOfAttorney}</span> : null}
       </div>
       {preview ? (
         <div className="product-preview">
@@ -275,6 +357,7 @@ function ProductRow({
         </div>
       ) : null}
       {error ? <p className="error">{error}</p> : null}
+      </div>
     </article>
   );
 }
@@ -291,6 +374,7 @@ export function ClientProducts({
   errors: ProductRowError[];
 }) {
   const catalog = useProducts();
+  const kindQuery = useDealKinds();
   const institutions = useInstitutions();
   const trackQuery = useInvestmentTracks();
   const holdings = useHoldings(clientId ?? '');
@@ -298,6 +382,7 @@ export function ClientProducts({
   const seeded = useRef(false);
   const products = (catalog.data?.products ?? []) as Array<{ id: string; nameHe: string; active: boolean; allowsInvestmentTrack?: boolean }>;
   const tracks = (trackQuery.data?.tracks ?? []).filter((track) => track.active);
+  const kinds = (kindQuery.data?.dealKinds ?? []) as Array<{ id: string; nameHe: string }>;
   const companies = (institutions.data?.institutions ?? []) as Array<{ id: string; nameHe: string }>;
 
   useEffect(() => {
@@ -325,6 +410,7 @@ export function ClientProducts({
           institutions={companies}
           products={products}
           tracks={tracks}
+          kinds={kinds}
           onChange={(next) => onChange(rows.map((item) => (item.key === row.key ? next : item)))}
           onRemove={() => {
             if (row.assetId) setRemoving(row);

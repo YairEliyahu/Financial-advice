@@ -62,6 +62,10 @@ export interface ClientAsset {
   investmentTrackName: string | null;
   policyNumber: string | null;
   depositKind: 'new_money' | 'transfer' | 'standing_new_money' | 'standing_transfer' | null;
+  powerOfAttorney: boolean;
+  dealKindId?: string | null;
+  dealKindName?: string | null;
+  inheritanceOrigin?: string | null;
   hasDeal: boolean;
   managedByMe: boolean;
   outsideSystem?: boolean;
@@ -205,6 +209,7 @@ export interface Deal {
   variantLabel: string | null;
   dealKindId: string | null;
   dealKindLabel: string | null;
+  inheritanceOrigin: string | null;
   countsAsRaise: boolean | null;
   raiseLabel: string | null;
   legacy: boolean;
@@ -259,6 +264,20 @@ export interface BoardKpi {
   subLabel: string | null;
   subValue: number | null;
   split: { absorbed: number; pending: number } | null;
+  breakdown: {
+    absorbed: TrailingBreakdownLine[];
+    pending: TrailingBreakdownLine[];
+  } | null;
+}
+
+export interface TrailingBreakdownLine {
+  id: string;
+  clientName: string;
+  productName: string | null;
+  bucket: 'absorbed' | 'pending';
+  onDate: string;
+  amount: number;
+  formula: string | null;
 }
 
 export interface BoardSlice {

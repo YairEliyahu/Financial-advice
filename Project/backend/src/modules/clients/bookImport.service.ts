@@ -7,7 +7,7 @@ import { syncPortfolioTask } from '../balances/balances.model.js';
 import { jerusalemToday } from '../dashboard/dates.js';
 import { quoteTrailingNetAgorot } from '../dashboard/trailingBook.js';
 import { createClientAssetOn, replaceBalanceOn, updateClientAssetOn } from '../assets/assets.service.js';
-import { findAsset, findOpenAssetByIdentity, listReadings, patchImportedAsset, setAssetPolicy } from '../assets/assets.model.js';
+import { findAsset, findOpenAssetByIdentity, listReadings, patchImportedAsset, setAssetAppointment, setAssetPolicy, setPowerOfAttorney } from '../assets/assets.model.js';
 import { latestReading } from '../assets/assets.rules.js';
 import { absorbDealOn, createDealOn, type QuoteRequest } from '../deals/deals.service.js';
 import * as settingsModel from '../settings/settings.model.js';
@@ -311,12 +311,14 @@ async function salaryFor(
     const balance = BigInt(product.balanceAgorot ?? 0);
     if (balance <= 0n) continue;
     const company = product.institutionName ?? '';
-    const managedProduct = product.outsideSystem === true || product.productName === 'מוצר מנוהל';
+    const managedProduct =
+      product.outsideSystem === true || product.productName === 'מוצר מובנה' || product.productName === 'מוצר מנוהל';
     if (managedProduct) {
       if (isPendingId(product.productId) || isPendingId(product.institutionId)) {
         rememberGap(warnings, company, product.productName);
         continue;
       }
+      if (product.productName === 'מוצר מובנה' || product.productName === 'מוצר מנוהל') continue;
       const net = await quoteTrailingNetAgorot(db, {
         productId: product.productId,
         institutionId: product.institutionId,
@@ -683,6 +685,9 @@ async function updateNamedProduct(db: Db, tenantId: string, clientId: string, pr
     });
   }
   await setAssetPolicy(db, assetId, product.policyNumber);
+  if (typeof product.powerOfAttorney === 'boolean') {
+    await setPowerOfAttorney(db, assetId, product.powerOfAttorney);
+  }
   const opening = openingOf(product, asOf);
   if (!opening) return;
   const readings = await listReadings(db, [assetId]);
@@ -706,6 +711,9 @@ export async function saveClientProduct(
   const asOf = options.balanceAsOf ?? today;
   if (options.assetId) {
     await updateNamedProduct(db, tenantId, clientId, product, options.assetId, asOf);
+    if (product.dealKindId) {
+      await setAssetAppointment(db, options.assetId, product.dealKindId, product.inheritanceOrigin ?? null);
+    }
     return { deals: 0, assetId: options.assetId };
   }
   const opening = openingOf(product, asOf);
@@ -725,6 +733,7 @@ export async function saveClientProduct(
       ...(product.investmentTrackId ? { investmentTrackId: product.investmentTrackId } : {}),
       policyNumber: product.policyNumber,
       depositKind: product.depositKind ?? null,
+      ...(product.powerOfAttorney === true ? { powerOfAttorney: true } : {}),
       managedByMe: !product.outsideSystem,
       openedOn: product.openedOn,
       opening,
@@ -739,8 +748,14 @@ export async function saveClientProduct(
       });
     }
     if (opening) await replaceBalanceOn(db, tenantId, assetId, opening);
+    if (typeof product.powerOfAttorney === 'boolean') {
+      await setPowerOfAttorney(db, assetId, product.powerOfAttorney);
+    }
   }
-  if (!options.deferDeals && shouldCreateDeal(undefined, product.status === 'new' && product.newRecruitment)) {
+  if (assetId && product.dealKindId) {
+    await setAssetAppointment(db, assetId, product.dealKindId, product.inheritanceOrigin ?? null);
+  }
+  if (!options.deferDeals && shouldCreateDeal(undefined, product.status === 'new' && product.newRecruitment && product.powerOfAttorney !== true)) {
     const deposit = gatheringDepositOf(product);
     if (!deposit) throw new DomainError('DEPOSIT_REQUIRED', 'גיוס חדש דורש סכום הפקדה');
     await createDealOn(db, tenantId, {
@@ -751,6 +766,8 @@ export async function saveClientProduct(
       assetId,
       dealDate: product.openedOn,
       ...deposit,
+      ...(product.dealKindId ? { dealKindId: product.dealKindId } : {}),
+      ...(product.inheritanceOrigin ? { inheritanceOrigin: product.inheritanceOrigin } : {}),
     });
     return { deals: 1, assetId };
   }

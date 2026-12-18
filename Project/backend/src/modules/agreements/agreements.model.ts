@@ -1,5 +1,6 @@
 import { asDateString, asNullableDateString, toNullableNumber, toNumber } from '../../db/numbers.js';
 import { queryRows, type Db } from '../../db/transaction.js';
+import { memoKeys, memoized } from '../dashboard/dashboard.memo.js';
 import {
   isCalculationBase,
   isManufacturerType,
@@ -150,6 +151,7 @@ export async function listRules(db: Db, agreementVersionId: string): Promise<Com
 }
 
 export async function getTargets(db: Db): Promise<TenantTargets> {
+  return memoized(memoKeys.targets, async () => {
   const rows = await queryRows<TargetRow>(
     db,
     `SELECT monthly_recruitment_target, annual_recruitment_target FROM tenants
@@ -163,6 +165,7 @@ export async function getTargets(db: Db): Promise<TenantTargets> {
     monthlyRecruitmentTarget: toNumber(row.monthly_recruitment_target),
     annualRecruitmentTarget: toNumber(row.annual_recruitment_target),
   };
+  });
 }
 
 export async function updateTargets(db: Db, targets: TenantTargets): Promise<TenantTargets> {

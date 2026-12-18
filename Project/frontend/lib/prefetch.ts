@@ -14,6 +14,7 @@ import {
   fetchTasks,
   fetchVersions,
 } from './endpoints';
+import { DASHBOARD_STALE_TIME } from './queryClient';
 import { queryKeys } from './queryKeys';
 
 const clientFilter = { page: 1, pageSize: 25, sort: 'name' as const };
@@ -23,6 +24,7 @@ export function prefetchHref(queryClient: QueryClient, href: string): void {
     void queryClient.prefetchQuery({
       queryKey: queryKeys.dashboard({ range: 'month' }),
       queryFn: () => fetchDashboard({ range: 'month' }),
+      staleTime: DASHBOARD_STALE_TIME,
     });
     void queryClient.prefetchQuery({
       queryKey: queryKeys.portfolio({ dimension: 'company' }),
@@ -58,7 +60,11 @@ export function prefetchHref(queryClient: QueryClient, href: string): void {
     const month = currentMonthKey();
     void queryClient.prefetchQuery({ queryKey: queryKeys.targets(month), queryFn: () => fetchTargets(month) });
   } else if (href === '/forecast') {
-    void queryClient.prefetchQuery({ queryKey: queryKeys.forecast(''), queryFn: () => fetchForecast() });
+    void queryClient.prefetchQuery({
+      queryKey: queryKeys.forecast(''),
+      queryFn: () => fetchForecast(),
+      staleTime: DASHBOARD_STALE_TIME,
+    });
   } else if (href === '/agreement') {
     void queryClient.prefetchQuery({ queryKey: queryKeys.rules('agreement'), queryFn: fetchAgreement });
     void queryClient.prefetchQuery({ queryKey: queryKeys.companies('manufacturers'), queryFn: fetchManufacturers });

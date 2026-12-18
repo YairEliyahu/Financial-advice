@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
+import { DealKindFields } from '../../components/DealKindFields';
 import { DepositKindFields, type DepositChoice } from '../../components/DepositKindFields';
 import { HelpTip } from '../../components/HelpTip';
 import { api } from '../../lib/api';
@@ -17,18 +18,32 @@ export interface ProductDraft {
   variantId: string;
   investmentTrackId: string;
   dealKindId: string;
+  inheritanceOrigin: string;
   depositKind: DepositChoice;
   expectedAmount: string;
   monthlyDeposit: string;
   calculationBaseAmount: string;
   manualAmount: string;
   policyNumber: string;
+  issuanceFeePct: string;
   note: string;
 }
 
 interface InstitutionOption {
   id: string;
   nameHe: string;
+  institutionTypeName?: string | null;
+  outsideSystem?: boolean;
+}
+
+export function isBankInstitution(institution: { nameHe: string; institutionTypeName?: string | null; outsideSystem?: boolean }): boolean {
+  return institution.outsideSystem === true || (institution.institutionTypeName ?? '').includes('בנק') || institution.nameHe.includes('בנק');
+}
+
+export function issuanceFeeError(value: string): string | null {
+  const trimmed = value.trim();
+  if (!/^\d+(\.\d+)?$/.test(trimmed) || Number(trimmed) < 3) return labels.issuanceFeeMessage;
+  return null;
 }
 
 interface CatalogProduct {
@@ -63,12 +78,14 @@ export function blankProduct(input?: { amount?: string; kind?: DepositChoice; de
     variantId: '',
     investmentTrackId: '',
     dealKindId: input?.dealKindId ?? '',
+    inheritanceOrigin: '',
     depositKind: input?.kind ?? (input?.amount ? 'one_time' : 'both'),
     expectedAmount: input?.amount ?? '',
     monthlyDeposit: '',
     calculationBaseAmount: '',
     manualAmount: '',
     policyNumber: '',
+    issuanceFeePct: '',
     note: '',
   };
 }
@@ -86,19 +103,20 @@ export function depositBody(kind: DepositChoice, oneTime: string, monthly: strin
   };
 }
 
-export function dealPayload(block: ProductDraft, dealDate: string): Record<string, unknown> {
+export function dealPayload(block: ProductDraft, dealDate: string, structured = false): Record<string, unknown> {
   return {
     manufacturerId: block.manufacturerId,
     productId: block.productId,
     variantId: block.variantId || null,
     investmentTrackId: block.investmentTrackId || null,
     dealKindId: block.dealKindId,
+    ...(block.inheritanceOrigin ? { inheritanceOrigin: block.inheritanceOrigin } : {}),
     dealDate,
-    ...depositBody(block.depositKind, block.expectedAmount, block.monthlyDeposit),
+    ...depositBody(structured ? 'one_time' : block.depositKind, block.expectedAmount, structured ? '' : block.monthlyDeposit),
     ...(block.calculationBaseAmount !== '' ? { calculationBaseAmount: block.calculationBaseAmount } : {}),
     ...(block.manualAmount !== '' ? { manualAmount: block.manualAmount } : {}),
     ...(block.target === 'existing' && block.existingAssetId ? { assetId: block.existingAssetId, topUp: true } : {}),
-    ...(block.policyNumber.trim() ? { policyNumber: block.policyNumber.trim() } : {}),
+    ...(structured ? { issuanceFeePct: block.issuanceFeePct.trim() } : block.policyNumber.trim() ? { policyNumber: block.policyNumber.trim() } : {}),
     ...(block.note.trim() ? { note: block.note.trim() } : {}),
   };
 }
@@ -154,9 +172,11 @@ export function ProductBlock({
   const productVariants = variants.filter((variant) => variant.productId === block.productId);
   const locked = block.target === 'existing';
   const id = (name: string) => fieldId(index, name);
+  const productName = products.find((product) => product.id === block.productId)?.nameHe ?? '';
+  const structured = productName === 'מוצר מובנה';
 
   useEffect(() => {
-    const quoted = depositBody(block.depositKind, block.expectedAmount, block.monthlyDeposit);
+    const quoted = depositBody(structured ? 'one_time' : block.depositKind, block.expectedAmount, structured ? '' : block.monthlyDeposit);
     if (!block.manufacturerId || !block.productId || Object.keys(quoted).length === 0 || !block.dealKindId) {
       setPreview(null);
       onPreviewRef.current(null);
@@ -169,6 +189,7 @@ export function ProductBlock({
         variantId: block.variantId || null,
         investmentTrackId: block.investmentTrackId || null,
         dealKindId: block.dealKindId,
+        ...(block.inheritanceOrigin ? { inheritanceOrigin: block.inheritanceOrigin } : {}),
         dealDate,
         clientId: clientId || undefined,
         ...quoted,
@@ -176,6 +197,7 @@ export function ProductBlock({
       };
       if (block.calculationBaseAmount !== '') body.calculationBaseAmount = block.calculationBaseAmount;
       if (block.manualAmount !== '') body.manualAmount = block.manualAmount;
+      if (productName === 'מוצר מובנה' && block.issuanceFeePct.trim() !== '') body.issuanceFeePct = block.issuanceFeePct.trim();
       api<Preview>('/api/commission/preview', { method: 'POST', body: JSON.stringify(body) })
         .then((next) => {
           setPreview(next);
@@ -194,19 +216,36 @@ export function ProductBlock({
     block.variantId,
     block.investmentTrackId,
     block.dealKindId,
+    block.inheritanceOrigin,
     block.depositKind,
     block.expectedAmount,
     block.monthlyDeposit,
     block.calculationBaseAmount,
     block.manualAmount,
+    block.issuanceFeePct,
     block.target,
     block.existingAssetId,
     dealDate,
     clientId,
+    structured,
   ]);
 
-  const productName = products.find((product) => product.id === block.productId)?.nameHe ?? '';
   const pension = productName === 'פנסיה' || productName === 'קרן פנסיה';
+  const institutionChoices = structured ? manufacturers.filter((item) => isBankInstitution(item)) : manufacturers;
+  const feeError = structured && block.issuanceFeePct.trim() !== '' ? issuanceFeeError(block.issuanceFeePct) : null;
+
+  useEffect(() => {
+    if (!structured) return;
+    const patch: Partial<ProductDraft> = {};
+    if (block.depositKind !== 'one_time') patch.depositKind = 'one_time';
+    if (block.policyNumber) patch.policyNumber = '';
+    const current = manufacturers.find((item) => item.id === block.manufacturerId);
+    if (!current || !isBankInstitution(current)) {
+      const bank = manufacturers.find((item) => item.nameHe.startsWith('מנוהל בבנק')) ?? manufacturers.find((item) => isBankInstitution(item));
+      if (bank) patch.manufacturerId = bank.id;
+    }
+    if (Object.keys(patch).length > 0) onChange(patch);
+  }, [structured, block.depositKind, block.policyNumber, block.manufacturerId, manufacturers, onChange]);
   const missingScopeRule = Boolean(preview && !preview.ready && preview.message && /אין כלל|אין תעריף/.test(preview.message));
   const manualPension = Boolean(preview?.showManualAmount && pension);
 
@@ -284,16 +323,15 @@ export function ProductBlock({
             ) : null}
           </div>
         ) : null}
-        <div>
-          <label htmlFor={id('dealKind')}>{labels.dealKind}</label>
-          <select id={id('dealKind')} value={block.dealKindId} onChange={(event) => onChange({ dealKindId: event.target.value })} required>
-            {kinds.map((kind) => (
-              <option key={kind.id} value={kind.id}>
-                {kind.nameHe}
-              </option>
-            ))}
-          </select>
-        </div>
+        <DealKindFields
+          kinds={kinds}
+          dealKindId={block.dealKindId}
+          inheritanceOrigin={block.inheritanceOrigin}
+          onDealKindId={(dealKindId) => onChange({ dealKindId, inheritanceOrigin: '' })}
+          onInheritanceOrigin={(inheritanceOrigin) => onChange({ inheritanceOrigin })}
+          kindId={id('dealKind')}
+          originName={id('inheritanceOrigin')}
+        />
         <div>
           <label htmlFor={id('manufacturerId')}>{labels.institution}</label>
           <select
@@ -304,7 +342,7 @@ export function ProductBlock({
             disabled={locked}
           >
             <option value="">בחירה</option>
-            {manufacturers.map((manufacturer) => (
+            {(structured ? institutionChoices : manufacturers).map((manufacturer) => (
               <option key={manufacturer.id} value={manufacturer.id}>
                 {manufacturer.nameHe}
               </option>
@@ -321,7 +359,7 @@ export function ProductBlock({
             disabled={locked}
           >
             <option value="">בחירה</option>
-            {products.map((product) => (
+            {products.filter((product) => product.nameHe !== 'מוצר מנוהל').map((product) => (
               <option key={product.id} value={product.id}>
                 {product.nameHe}
               </option>
@@ -366,19 +404,45 @@ export function ProductBlock({
           </div>
         ) : null}
         <DepositKindFields
-          kind={block.depositKind}
-          onKind={(kind) => onChange({ depositKind: kind })}
+          kind={structured ? 'one_time' : block.depositKind}
+          onKind={(kind) => {
+            if (!structured) onChange({ depositKind: kind });
+          }}
           oneTime={block.expectedAmount}
           monthly={block.monthlyDeposit}
           onOneTime={(expectedAmount) => onChange({ expectedAmount })}
           onMonthly={(monthlyDeposit) => onChange({ monthlyDeposit })}
           oneTimeId={id('expectedAmount')}
           monthlyId={id('monthlyDeposit')}
+          locked={structured}
         />
-        <div>
-          <label htmlFor={id('policyNumber')}>{labels.policyNumber}</label>
-          <input id={id('policyNumber')} value={block.policyNumber} maxLength={80} onChange={(event) => onChange({ policyNumber: event.target.value })} />
-        </div>
+        {structured ? (
+          <div>
+            <label htmlFor={id('issuanceFee')}>
+              {labels.issuanceFee} <HelpTip text={labels.structuredIssuanceHelp} />
+            </label>
+            <input
+              id={id('issuanceFee')}
+              value={block.issuanceFeePct}
+              inputMode="decimal"
+              min="3"
+              step="0.01"
+              required
+              aria-label={labels.issuanceFee}
+              onChange={(event) => onChange({ issuanceFeePct: event.target.value })}
+            />
+            {feeError ? (
+              <p className="error" data-testid="issuance-fee-error">
+                {feeError}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <div>
+            <label htmlFor={id('policyNumber')}>{labels.policyNumber}</label>
+            <input id={id('policyNumber')} value={block.policyNumber} maxLength={80} onChange={(event) => onChange({ policyNumber: event.target.value })} />
+          </div>
+        )}
         <div>
           <label htmlFor={id('dealNote')}>{labels.dealNote}</label>
           <input id={id('dealNote')} value={block.note} maxLength={2000} onChange={(event) => onChange({ note: event.target.value })} />

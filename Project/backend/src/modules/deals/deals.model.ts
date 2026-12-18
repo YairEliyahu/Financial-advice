@@ -1,5 +1,6 @@
 import { asDateString, asNullableDateString, toNullableNumber, toNumber } from '../../db/numbers.js';
 import { queryRows, type Db } from '../../db/transaction.js';
+import { memoKeys, memoized } from '../dashboard/dashboard.memo.js';
 import { likePattern } from '../pagination.js';
 import {
   isCalculationBase,
@@ -49,6 +50,7 @@ export interface DealRecord {
   variantId: string | null;
   dealKindId: string | null;
   dealKindName: string | null;
+  inheritanceOrigin: string | null;
   countsAsRaise: boolean | null;
   assetId: string | null;
   productName: string | null;
@@ -101,6 +103,7 @@ interface DealRow {
   variant_id: string | null;
   deal_kind_id: string | null;
   deal_kind_name: string | null;
+  inheritance_origin: string | null;
   counts_as_raise: boolean | null;
   asset_id: string | null;
   product_name: string | null;
@@ -122,7 +125,7 @@ const DEAL_SELECT = `
          d.recognized_annual_pace_gross, d.recognized_annual_pace_net,
          d.enters_aum, d.show_separate_base, d.requires_manual_amount, d.calculation_base,
          d.agreement_version_id, d.deal_status, d.reconciliation_status, d.note,
-         d.product_id, d.variant_id, d.deal_kind_id, d.asset_id, d.received_agorot,
+         d.product_id, d.variant_id, d.deal_kind_id, d.inheritance_origin, d.asset_id, d.received_agorot,
          d.calculation_snapshot,
          dk.name_he AS deal_kind_name, dk.counts_as_raise,
          p.name_he AS product_name, v.name_he AS variant_name
@@ -179,6 +182,7 @@ function mapDeal(row: DealRow): DealRecord {
     variantId: row.variant_id,
     dealKindId: row.deal_kind_id,
     dealKindName: row.deal_kind_name,
+    inheritanceOrigin: row.inheritance_origin,
     countsAsRaise: row.counts_as_raise,
     assetId: row.asset_id,
     productName: row.product_name,
@@ -250,11 +254,6 @@ function dealFilterSql(
 
 export async function listDealsPage(db: Db, filter: DealListFilter): Promise<{ deals: DealRecord[]; total: number }> {
   const { whereSql, params } = dealFilterSql(filter, { status: true });
-  const totals = await queryRows<{ count: number }>(
-    db,
-    `SELECT count(*)::int AS count FROM (${DEAL_SELECT} WHERE ${whereSql}) listed`,
-    params,
-  );
   const listParams = [...params];
   let limitSql = '';
   if (filter.limit != null) {
@@ -267,11 +266,27 @@ export async function listDealsPage(db: Db, filter: DealListFilter): Promise<{ d
      ORDER BY (d.reconciliation_status = 'DISCREPANCY') DESC, d.deal_date DESC, d.created_at DESC, d.id DESC${limitSql}`,
     listParams,
   );
-  return { deals: rows.map(mapDeal), total: totals[0]?.count ?? 0 };
+  const deals = rows.map(mapDeal);
+  if (filter.limit == null) return { deals, total: deals.length };
+  const totals = await queryRows<{ count: number }>(
+    db,
+    `SELECT count(*)::int AS count FROM (${DEAL_SELECT} WHERE ${whereSql}) listed`,
+    params,
+  );
+  return { deals, total: totals[0]?.count ?? 0 };
 }
 
 /** Counts ignore the status tab so the tabs and the pending strip describe the whole filtered book, not one page. */
 export async function summarizeDeals(
+  db: Db,
+  filter: { range?: { start: string; end: string }; q?: string; manufacturerId?: string },
+): Promise<DealIntakeSummary> {
+  const load = () => summarizeDealsQuery(db, filter);
+  if (!filter.range || filter.q || filter.manufacturerId) return load();
+  return memoized(memoKeys.intake(filter.range.start, filter.range.end), load);
+}
+
+async function summarizeDealsQuery(
   db: Db,
   filter: { range?: { start: string; end: string }; q?: string; manufacturerId?: string },
 ): Promise<DealIntakeSummary> {
@@ -309,8 +324,10 @@ export async function summarizeDeals(
 }
 
 export async function listDeals(db: Db, range?: { start: string; end: string }): Promise<DealRecord[]> {
-  const page = await listDealsPage(db, { ...(range ? { range } : {}), limit: null, offset: 0 });
-  return page.deals;
+  return memoized(memoKeys.deals(range?.start, range?.end), async () => {
+    const page = await listDealsPage(db, { ...(range ? { range } : {}), limit: null, offset: 0 });
+    return page.deals;
+  });
 }
 
 export async function findDealForUpdate(db: Db, dealId: string): Promise<DealRecord | null> {
@@ -636,6 +653,7 @@ export interface Phase4Columns {
   dealKindId: string | null;
   assetId: string | null;
   investmentTrackId?: string | null;
+  inheritanceOrigin?: string | null;
   calculationSnapshot: unknown;
 }
 
@@ -647,7 +665,8 @@ export async function savePhase4(db: Db, dealId: string, input: Phase4Columns): 
        deal_kind_id = $4,
        asset_id = $5,
        investment_track_id = COALESCE($6, investment_track_id),
-       calculation_snapshot = $7::jsonb,
+       inheritance_origin = $7,
+       calculation_snapshot = $8::jsonb,
        updated_at = now()
      WHERE id = $1`,
     [
@@ -657,6 +676,7 @@ export async function savePhase4(db: Db, dealId: string, input: Phase4Columns): 
       input.dealKindId,
       input.assetId,
       input.investmentTrackId ?? null,
+      input.inheritanceOrigin ?? null,
       JSON.stringify(input.calculationSnapshot),
     ],
   );

@@ -5,6 +5,7 @@ import {
 import { labels } from '../../../../shared/labels.js';
 import { DomainError } from '../../domain/errors.js';
 import { queryRows, withTenantTransaction, type Db } from '../../db/transaction.js';
+import { memoKeys, memoized } from '../dashboard/dashboard.memo.js';
 import { isProductType, listProducts, PRODUCT_LABELS, type ProductType } from '../commission/catalog.js';
 import { agorotToNumeric, formatAgorotWords, shekelsToAgorot } from '../commission/money.js';
 import { hebrewMonthLabel, jerusalemToday, monthBounds } from '../dashboard/dates.js';
@@ -135,7 +136,7 @@ function metric(name: string, actual: number, target: number, pipeline: number, 
 }
 
 async function slices(db: Db, start: string, end: string): Promise<{ actuals: ActualSlice[]; pipeline: PipelineSlice[] }> {
-  const actuals = await queryRows<ActualDb>(
+  const actuals = await memoized(memoKeys.recruitActuals(start, end), () => queryRows<ActualDb>(
     db,
     `SELECT
        d.product_type,
@@ -154,8 +155,8 @@ async function slices(db: Db, start: string, end: string): Promise<{ actuals: Ac
        AND d.absorbed_on >= $1::date
        AND d.absorbed_on < $2::date`,
     [start, end],
-  );
-  const open = await queryRows<PipelineDb>(
+  ));
+  const open = await memoized(memoKeys.recruitOpen(start, end), () => queryRows<PipelineDb>(
     db,
     `SELECT
        e.product_type,
@@ -173,7 +174,7 @@ async function slices(db: Db, start: string, end: string): Promise<{ actuals: Ac
        AND e.expected_date >= $1::date
        AND e.expected_date < $2::date`,
     [start, end],
-  );
+  ));
   const pipeline: PipelineSlice[] = [];
   for (const row of open) {
     let commissionAgorot = 0;

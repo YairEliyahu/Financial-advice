@@ -48,5 +48,15 @@ describe('client form products', () => {
         newGathering: true,
       }),
     ).toBeNull();
+    expect(
+      formProductMessage({
+        productName: 'חיסכון',
+        balanceAgorot: 100,
+        monthlyAgorot: null,
+        oneTimeAgorot: null,
+        newGathering: true,
+        powerOfAttorney: true,
+      }),
+    ).toBeNull();
   });
 });

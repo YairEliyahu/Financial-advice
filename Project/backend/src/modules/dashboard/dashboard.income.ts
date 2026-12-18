@@ -1,5 +1,6 @@
 import { queryRows, type Db } from '../../db/transaction.js';
 import { toNumber } from '../../db/numbers.js';
+import { memoKeys, memoized } from './dashboard.memo.js';
 
 const TENANT = `NULLIF(current_setting('app.tenant_id', true), '')::uuid`;
 
@@ -20,6 +21,7 @@ export async function loadScopeNet(
   start: string,
   end: string,
 ): Promise<{ scopeNet: number; clawback: number }> {
+  return memoized(memoKeys.scope(start, end), async () => {
   const rows = await queryRows<{ scope_month: string; clawback_month: string }>(
     db,
     `SELECT
@@ -65,6 +67,17 @@ export async function loadScopeNet(
   const row = rows[0];
   if (!row) return { scopeNet: 0, clawback: 0 };
   return { scopeNet: toNumber(row.scope_month), clawback: toNumber(row.clawback_month) };
+  });
+}
+
+export interface NewDealTrailingLine {
+  id: string;
+  clientName: string;
+  productName: string | null;
+  bucket: 'absorbed' | 'pending';
+  onDate: string;
+  amount: number;
+  formula: string | null;
 }
 
 /**
@@ -78,6 +91,7 @@ export async function loadNewDealsTrailing(
   start: string,
   end: string,
 ): Promise<{ trailingNet: number; expectedCount: number; expectedQuoted: number; expectedTrailing: number }> {
+  return memoized(memoKeys.newDeals(start, end), async () => {
   const rows = await queryRows<{
     recognized: string;
     expected_count: string;
@@ -152,9 +166,83 @@ export async function loadNewDealsTrailing(
     expectedQuoted: Number(row.expected_quoted),
     expectedTrailing: toNumber(row.expected_sum),
   };
+  });
+}
+
+/** Non-zero rows behind עמלת נפרעים, so the card can show how the two totals are reached. */
+export async function loadNewDealsTrailingLines(db: Db, start: string, end: string): Promise<NewDealTrailingLine[]> {
+  return memoized(memoKeys.lines(start, end), async () => {
+  const rows = await queryRows<{
+    id: string;
+    client_name: string;
+    product_name: string | null;
+    bucket: 'absorbed' | 'pending';
+    on_date: string;
+    amount: string;
+    formula: string | null;
+  }>(
+    db,
+    `SELECT id, client_name, product_name, bucket, on_date, amount, formula
+     FROM (
+       SELECT d.id::text AS id,
+              c.full_name AS client_name,
+              p.name_he AS product_name,
+              'absorbed' AS bucket,
+              d.absorbed_on::text AS on_date,
+              d.recognized_net_monthly_ongoing::text AS amount,
+              d.calculation_snapshot->'explanations'->>'trailingNet' AS formula
+       FROM deals d
+       JOIN clients c ON c.id = d.client_id AND c.tenant_id = ${TENANT}
+       JOIN manufacturers m ON m.id = d.manufacturer_id AND m.tenant_id = ${TENANT}
+       LEFT JOIN products p ON p.id = d.product_id AND p.tenant_id = ${TENANT}
+       WHERE d.tenant_id = ${TENANT}
+         AND d.deal_status = 'ABSORBED'
+         AND d.absorbed_on >= $1::date
+         AND d.absorbed_on < $2::date
+         AND d.recognized_net_monthly_ongoing IS NOT NULL
+         AND d.recognized_net_monthly_ongoing <> 0
+         AND c.archive_reason IS DISTINCT FROM 'mistake'
+         AND NOT m.outside_system
+       UNION ALL
+       SELECT d.id::text,
+              c.full_name,
+              p.name_he,
+              'pending',
+              d.deal_date::text,
+              d.expected_net_monthly_ongoing::text,
+              d.calculation_snapshot->'explanations'->>'trailingNet'
+       FROM deals d
+       JOIN clients c ON c.id = d.client_id AND c.tenant_id = ${TENANT}
+       JOIN manufacturers m ON m.id = d.manufacturer_id AND m.tenant_id = ${TENANT}
+       LEFT JOIN products p ON p.id = d.product_id AND p.tenant_id = ${TENANT}
+       WHERE d.tenant_id = ${TENANT}
+         AND d.deal_status = 'SUBMITTED'
+         AND d.deal_date >= $1::date
+         AND d.deal_date < $2::date
+         AND d.expected_net_monthly_ongoing IS NOT NULL
+         AND d.expected_net_monthly_ongoing <> 0
+         AND c.archived_at IS NULL
+         AND c.merged_into_client_id IS NULL
+         AND c.archive_reason IS DISTINCT FROM 'mistake'
+         AND NOT m.outside_system
+     ) lines
+     ORDER BY amount::numeric DESC, client_name, id`,
+    [start, end],
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    clientName: row.client_name,
+    productName: row.product_name,
+    bucket: row.bucket,
+    onDate: row.on_date.slice(0, 10),
+    amount: toNumber(row.amount),
+    formula: row.formula,
+  }));
+  });
 }
 
 export async function loadRaises(db: Db, start: string, end: string): Promise<number> {
+  return memoized(memoKeys.raises(start, end), async () => {
   const rows = await queryRows<{ amount: string }>(
     db,
     `SELECT COALESCE(SUM(picked.amount), 0)::text AS amount
@@ -175,4 +263,5 @@ export async function loadRaises(db: Db, start: string, end: string): Promise<nu
     [start, end],
   );
   return toNumber(rows[0]?.amount ?? '0');
+  });
 }

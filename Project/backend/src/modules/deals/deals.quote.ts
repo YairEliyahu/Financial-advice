@@ -86,9 +86,14 @@ export interface DealQuoteRequest {
     paysScope: boolean;
     trailingPolicy: 'standard' | 'none' | 'insurer_only';
     manufacturerType: 'INVESTMENT_HOUSE' | 'INSURANCE' | null;
+    note?: string | null;
+    clawbackApplies?: boolean;
+    inheritanceOrigin?: string | null;
   };
   deposit?: DealDeposit | null;
   monthlyVariantId?: string | null;
+  /** Percent points, for example 4.25. Required for מוצר מובנה and must be at least 3. */
+  issuanceFeePct?: string | number | null;
   versions: SettingsVersion[];
   rules: SettingsRateRule[];
   splits: SettingsSplitRule[];
@@ -143,6 +148,9 @@ export interface DealQuote {
     annualNet: string;
   };
   deposit: StoredDeposit | null;
+  appointmentRule: string | null;
+  inheritanceOrigin: string | null;
+  clawbackApplies: boolean;
 }
 
 const SEPARATE = new Set(['annual_deposits', 'premium', 'deposit']);
@@ -386,6 +394,95 @@ function zeroLegacy() {
   };
 }
 
+export const STRUCTURED_PRODUCT_NAME = 'מוצר מובנה';
+export const ISSUANCE_FEE_MESSAGE = 'עמלת הנפקה מינימלית למוצר מובנה היא 3%';
+
+export function issuanceFeeProblem(value: string | number | null | undefined): string | null {
+  if (value == null || String(value).trim() === '') return ISSUANCE_FEE_MESSAGE;
+  const text = String(value).trim();
+  if (!/^\d+(\.\d+)?$/.test(text)) return ISSUANCE_FEE_MESSAGE;
+  const fee = parseDecimal(text);
+  if (fee.num < 3n * fee.den) return ISSUANCE_FEE_MESSAGE;
+  return null;
+}
+
+function partnershipGrossAgorot(baseAgorot: bigint, feePoints: string): bigint {
+  const fee = parseDecimal(feePoints);
+  return roundDiv(baseAgorot * fee.num, fee.den * 200n);
+}
+
+function structuredQuote(
+  input: DealQuoteRequest,
+  version: SettingsVersion,
+  baseResult: (partial: Partial<DealQuote>) => DealQuote,
+): DealQuote {
+  const deposit = input.deposit ?? null;
+  if (deposit && deposit.type !== 'one_time') {
+    const message = 'מוצר מובנה הוא הפקדה חד-פעמית בלבד';
+    return baseResult({
+      blocked: true,
+      ready: false,
+      message,
+      lines: [{ text: message }],
+      deposit: storeDeposit(deposit),
+    });
+  }
+  const problem = issuanceFeeProblem(input.issuanceFeePct);
+  if (problem || input.issuanceFeePct == null) {
+    return baseResult({
+      blocked: true,
+      ready: false,
+      message: problem ?? ISSUANCE_FEE_MESSAGE,
+      lines: [{ text: problem ?? ISSUANCE_FEE_MESSAGE }],
+      deposit: storeDeposit(deposit),
+    });
+  }
+  const fee = String(input.issuanceFeePct).trim();
+  const base = deposit?.oneTimeAgorot ?? input.aumAgorot;
+  const gross = partnershipGrossAgorot(base, fee);
+  const split = splitRateFor(version.id, input.productId, input.splits);
+  const hq = parseDecimal(version.hqOverheadRate);
+  const splitDecimal = parseDecimal(split);
+  const net = scopeNetAgorot(gross, hq, splitDecimal, parseDecimal(version.vatRate));
+  const figures = emptyFigures();
+  figures.scopeGrossAgorot = gross.toString();
+  figures.scopeNetAgorot = net.toString();
+  figures.afterHqAgorot = afterHqAgorot(gross, hq).toString();
+  figures.afterSplitAgorot = afterSplitAgorot(gross, hq, splitDecimal).toString();
+  figures.agencyShareAgorot = agencyShareAgorot(gross, hq, splitDecimal).toString();
+  figures.trailingAnnualGrossAgorot = '0';
+  figures.trailingAnnualNetAgorot = '0';
+  figures.trailingMonthlyGrossAgorot = '0';
+  figures.trailingMonthlyNetAgorot = '0';
+  const lines: QuoteLine[] = [
+    ...depositLines(deposit),
+    { text: `עמלת הנפקה: ${fee}%` },
+    { text: `חלק השותפות 50% מעמלת ההנפקה: ${formatAgorot(gross)} ₪` },
+    ...scopeWaterfallLines(gross, version.hqOverheadRate, split, version.vatRate),
+    { text: 'ניכוי מטה, חלק שותף ומע״מ כבר כלולים בנטו' },
+    { text: 'שכר בסיס (נפרעים): 0 ₪' },
+  ];
+  return baseResult({
+    ready: true,
+    blocked: false,
+    manualRequired: false,
+    message: null,
+    calculationBase: 'aum',
+    lines,
+    figures,
+    legacy: {
+      grossScope: agorotToNumeric(gross),
+      netScope: agorotToNumeric(net),
+      grossMonthly: '0.00',
+      netMonthly: '0.00',
+      annualGross: '0.00',
+      annualNet: '0.00',
+    },
+    deposit: storeDeposit(deposit ?? { type: 'one_time', oneTimeAgorot: base, monthlyAgorot: null }),
+    ruleIds: { scope: null, trailing: null, ongoing: null, successFee: null },
+  });
+}
+
 export function buildDealQuote(input: DealQuoteRequest): DealQuote {
   const version = input.versions
     .filter((item) => item.validFrom <= input.dealDate && (item.validTo == null || item.validTo >= input.dealDate))
@@ -412,6 +509,9 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
       explanations: emptyExplanations(),
       legacy: zeroLegacy(),
       deposit: storeDeposit(input.deposit),
+      appointmentRule: null,
+      inheritanceOrigin: input.commissionPolicy?.inheritanceOrigin ?? null,
+      clawbackApplies: input.commissionPolicy?.clawbackApplies ?? true,
       ...partial,
     };
     merged.explanations = version
@@ -425,10 +525,25 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
           monthConfigured: paymentMonth(input.decisions, version.id) != null,
         })
       : emptyExplanations();
+    const note = input.commissionPolicy?.note ?? null;
+    if (note) {
+      if (!merged.lines.some((line) => line.text === note)) merged.lines.push({ text: note });
+      merged.appointmentRule = note;
+      merged.explanations = {
+        ...merged.explanations,
+        scope: merged.explanations.scope ?? note,
+        trailingMonthly: merged.explanations.trailingMonthly ? `${note} ${merged.explanations.trailingMonthly}` : note,
+        trailingAnnual: merged.explanations.trailingAnnual ?? note,
+        trailingNet: merged.explanations.trailingNet ?? note,
+      };
+    }
     return merged;
   };
   if (!version) {
     return baseResult({ blocked: true, message: labels.noRule });
+  }
+  if (input.productName === STRUCTURED_PRODUCT_NAME) {
+    return structuredQuote(input, version, baseResult);
   }
 
   const kinds = ['scope', 'trailing', 'ongoing_deposits', 'success_fee'] as const;
@@ -452,14 +567,15 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     trailingPolicy: 'standard' as const,
     manufacturerType: null,
   };
-  if (!policy.paysScope) matched.scope = null;
-  if (
+  const trailingSuppressed =
     policy.trailingPolicy === 'none' ||
     (policy.trailingPolicy === 'insurer_only' &&
-      (policy.manufacturerType !== 'INSURANCE' || !INSURER_TRAILING_PRODUCTS.has(input.productName)))
-  ) {
-    matched.trailing = null;
-  }
+      (policy.manufacturerType !== 'INSURANCE' || !INSURER_TRAILING_PRODUCTS.has(input.productName)));
+  const applyCommissionPolicy = (): void => {
+    if (!policy.paysScope) matched.scope = null;
+    if (trailingSuppressed) matched.trailing = null;
+  };
+  applyCommissionPolicy();
 
   const deposit = input.deposit ?? null;
   if (deposit) {
@@ -485,6 +601,7 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
         );
       }
     }
+    applyCommissionPolicy();
     if (deposit.type === 'one_time') {
       matched.ongoing_deposits = null;
     } else if (!matched.ongoing_deposits && input.variantId == null && monthlyVariantId) {
@@ -543,7 +660,9 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
       ? input.separateBaseAgorot
       : input.aumAgorot;
   const scopeQuote =
-    scopeBase == null ? skippedQuote() : quoteKind('scope', scopeBase, matched.scope?.variantId ?? input.variantId);
+    !policy.paysScope || scopeBase == null
+      ? skippedQuote()
+      : quoteKind('scope', scopeBase, matched.scope?.variantId ?? input.variantId);
   const manualRequired = scopeBase != null && (scopeQuote.manualRequired || (risks && scopeQuote.noRule));
   if (manualRequired && input.manualGrossAgorot == null) {
     return baseResult({
@@ -708,18 +827,23 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
 
   const hasMoney = scopeGross != null || figures.trailingAnnualGrossAgorot != null || figures.ongoingAnnualGrossAgorot != null;
   if (!hasMoney && !policy.paysScope) {
-    lines.push({ text: labels.agentAppointmentNote });
+    const note = policy.note ?? labels.agentAppointmentNote;
+    figures.trailingAnnualGrossAgorot = '0';
+    figures.trailingAnnualNetAgorot = '0';
+    figures.trailingMonthlyGrossAgorot = '0';
+    figures.trailingMonthlyNetAgorot = '0';
+    lines.push({ text: note });
     return baseResult({
       ready: true,
       blocked: false,
       manualRequired: false,
       showSeparateBase,
-      message: labels.agentAppointmentNote,
+      message: note,
       lines,
       figures,
       ruleIds: {
         scope: null,
-        trailing: trailingQuote?.ruleId ?? null,
+        trailing: null,
         ongoing: ongoingQuote?.ruleId ?? null,
         successFee: null,
       },
@@ -851,8 +975,9 @@ export function planClientLeft(input: {
     institutionId: item.institutionId ?? null,
   }));
   const scoped = tiers.some((tier) => tier.productScope != null);
-  const productScope = input.productName ? productScopeForName(input.productName) : null;
-  const eligible = input.productName == null ? true : !scoped || productScope != null;
+  const structured = input.productName === STRUCTURED_PRODUCT_NAME;
+  const productScope = structured ? 'savings' : input.productName ? productScopeForName(input.productName) : null;
+  const eligible = structured || (input.productName == null ? true : !scoped || productScope != null);
   const percent = selectClawbackPercent({
     enabled: input.enabled !== false,
     eligible,
@@ -906,8 +1031,13 @@ export interface CalculationSnapshot {
   productId: string;
   variantId: string | null;
   deposit: StoredDeposit | null;
+  /** Issuance fee percent points for מוצר מובנה. Partnership scope is half of this fee. */
+  issuanceFeePct?: string | null;
   /** True when this deal adds money to a holding that already existed. */
   topUp?: boolean;
+  appointmentRule?: string | null;
+  inheritanceOrigin?: string | null;
+  clawbackApplies?: boolean;
 }
 
 export function intakeQuoteDate(dealDate: string): string {
@@ -935,6 +1065,9 @@ export function snapshotFrom(
     productId,
     variantId,
     deposit: quote.deposit,
+    appointmentRule: quote.appointmentRule,
+    inheritanceOrigin: quote.inheritanceOrigin,
+    clawbackApplies: quote.clawbackApplies,
   };
 }
 

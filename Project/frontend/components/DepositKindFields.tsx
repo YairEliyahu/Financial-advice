@@ -16,6 +16,7 @@ export function DepositKindFields({
   monthlyId,
   allowBoth = true,
   required = false,
+  locked = false,
 }: {
   kind: DepositChoice;
   onKind: (kind: DepositChoice) => void;
@@ -27,6 +28,7 @@ export function DepositKindFields({
   monthlyId: string;
   allowBoth?: boolean;
   required?: boolean;
+  locked?: boolean;
 }) {
   const choices: Array<{ id: DepositChoice; label: string }> = [
     { id: 'monthly', label: labels.deposits.choiceMonthly },
@@ -47,7 +49,10 @@ export function DepositKindFields({
             type="button"
             className={kind === choice.id ? 'active' : undefined}
             aria-pressed={kind === choice.id}
-            onClick={() => onKind(choice.id)}
+            disabled={locked && choice.id !== kind}
+            onClick={() => {
+              if (!locked) onKind(choice.id);
+            }}
           >
             {choice.label}
           </button>

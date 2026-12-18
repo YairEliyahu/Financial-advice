@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { sessionExpiresAt } from '../../app/cookies.js';
-import { withTenantTransaction } from '../../db/transaction.js';
 import * as authModel from './auth.model.js';
 import { hashPassword, normalizePhone, verifyPassword } from './password.js';
 
@@ -38,17 +37,9 @@ export async function logout(sessionId: string): Promise<void> {
 }
 
 export async function currentUser(sessionId: string): Promise<{ userId: string; phone: string } | null> {
-  const session = await authModel.findValidSession(sessionId);
-  if (!session) {
-    return null;
-  }
-  return withTenantTransaction(session.tenantId, async (db) => {
-    const user = await authModel.findUserInTenant(db, session.userId);
-    if (!user) {
-      return null;
-    }
-    return { userId: user.id, phone: user.phone };
-  });
+  const session = await authModel.findSessionUser(sessionId);
+  if (!session) return null;
+  return { userId: session.userId, phone: session.phone };
 }
 
 export async function authenticate(sessionId: string): Promise<authModel.SessionRecord | null> {

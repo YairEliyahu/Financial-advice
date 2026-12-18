@@ -32,7 +32,7 @@ import {
   type DealListFilter,
   type PortfolioFilter,
 } from '../lib/endpoints';
-import { REFERENCE_STALE_TIME } from '../lib/queryClient';
+import { DASHBOARD_STALE_TIME, REFERENCE_STALE_TIME } from '../lib/queryClient';
 import { queryKeys } from '../lib/queryKeys';
 
 const paged = { placeholderData: keepPreviousData } as const;
@@ -112,6 +112,7 @@ export function useDashboard(filter: { range: string; month?: string; from?: str
   return useQuery({
     queryKey: queryKeys.dashboard(filter),
     queryFn: () => fetchDashboard(filter),
+    staleTime: DASHBOARD_STALE_TIME,
     ...paged,
   });
 }
@@ -149,6 +150,7 @@ export function useForecast(year: string) {
   return useQuery({
     queryKey: queryKeys.forecast(year),
     queryFn: () => fetchForecast(year || undefined),
+    staleTime: DASHBOARD_STALE_TIME,
     enabled: year === '' || year.length === 4,
   });
 }

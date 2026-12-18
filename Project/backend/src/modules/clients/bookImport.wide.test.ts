@@ -27,6 +27,7 @@ const defaultCatalog: CatalogName[] = [
   { id: 'prod-savings', nameHe: 'חיסכון', active: true },
   { id: 'prod-pension', nameHe: 'פנסיה', active: true },
   { id: 'prod-portfolio', nameHe: 'ניהול תיקים', active: true },
+  { id: 'prod-structured', nameHe: 'מוצר מובנה', active: true },
 ];
 
 const first: WideClient = {
@@ -183,18 +184,18 @@ describe('wide client book import', () => {
       assessment.products.map((product) => [product.clientKey, product.institutionName, product.productName, product.balanceAgorot, product.depositKind]),
     ).toEqual([
       ['name:בדוי אלמוני', 'מיטב', 'גמל והשתלמות', 12_000_000, null],
-      ['name:בדוי אלמוני', 'אלטשולר שחם', 'מוצר מנוהל', 3_000_000, null],
+      ['name:בדוי אלמוני', 'אלטשולר שחם', 'מוצר מובנה', 3_000_000, null],
       ['name:בדוי אלמוני', 'הראל', 'חיסכון', 4_500_050, 'standing_transfer'],
       ['name:דמה', 'הראל', 'פנסיה', 0, null],
     ]);
     expect(assessment.products.every((product) => product.newRecruitment === false && product.policyNumber === null)).toBe(true);
     expect(assessment.products[0]?.openedOn).toBe('2024-03-01');
     expect(assessment.products[3]?.openedOn).toBe(today);
-    expect(assessment.products.find((product) => product.productName === 'מוצר מנוהל')?.productId).toBe(pendingId('product', 'מוצר מנוהל'));
+    expect(assessment.products.find((product) => product.productName === 'מוצר מובנה')?.productId).toBe('prod-structured');
     expect(assessment.aumAgorot).toBe(19_500_050n);
     expect(mapping).toEqual([
       { label: 'קופת גמל', catalogName: 'גמל והשתלמות', added: false },
-      { label: 'מוצר מנוהל', catalogName: 'מוצר מנוהל', added: true },
+      { label: 'מוצר מנוהל', catalogName: 'מוצר מובנה', added: false },
       { label: 'פוליסת חיסכון', catalogName: 'חיסכון', added: false },
       { label: 'קרן פנסיה', catalogName: 'פנסיה', added: false },
     ]);
@@ -269,14 +270,14 @@ describe('wide client book import', () => {
     const split: CatalogName[] = [
       { id: 'prod-gemel', nameHe: 'גמל', active: true },
       { id: 'prod-study', nameHe: 'השתלמות', active: true },
-      { id: 'prod-managed', nameHe: 'מוצר מנוהל', active: true },
+      { id: 'prod-structured', nameHe: 'מוצר מובנה', active: true },
       ...defaultCatalog,
     ];
     const { mapping } = mapWideProducts(['קופת גמל', 'קרן השתלמות', 'מוצר מנוהל', 'ניהול תיקים'], split);
     expect(mapping).toEqual([
       { label: 'קופת גמל', catalogName: 'גמל', added: false },
       { label: 'קרן השתלמות', catalogName: 'השתלמות', added: false },
-      { label: 'מוצר מנוהל', catalogName: 'מוצר מנוהל', added: false },
+      { label: 'מוצר מנוהל', catalogName: 'מוצר מובנה', added: false },
       { label: 'ניהול תיקים', catalogName: 'ניהול תיקים', added: false },
     ]);
     const bare = mapWideProducts(['ניהול תיקים', 'קרן פנסיה'], [{ id: 'x', nameHe: 'חיסכון', active: true }]);

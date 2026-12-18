@@ -122,6 +122,7 @@ export default defineConfig({
         NEXT_PUBLIC_API_URL: apiOrigin,
         BACKEND_API_URL: apiOrigin,
         PLAYWRIGHT: '1',
+        NEXT_DIST_DIR: '.next-e2e',
       }),
     },
   ],

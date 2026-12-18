@@ -375,8 +375,15 @@ function AssetCard({
             {asset.investmentTrackName ? ` · ${asset.investmentTrackName}` : ''}
           </p>
         </div>
-        <span className={asset.status === 'active' ? 'chip ok' : asset.status === 'transferred' ? 'chip transferred' : 'chip'}>
-          {asset.statusLabel}
+        <span className="asset-flags">
+          {asset.powerOfAttorney ? (
+            <span className="chip poa" data-testid="power-of-attorney-badge">
+              {labels.clientProducts.powerOfAttorney}
+            </span>
+          ) : null}
+          <span className={asset.status === 'active' ? 'chip ok' : asset.status === 'transferred' ? 'chip transferred' : 'chip'}>
+            {asset.statusLabel}
+          </span>
         </span>
       </header>
       <p className="asset-balance">{asset.current?.balanceLabel ?? (asset.amountOptional ? text.noAmount : text.noUpdate)}</p>

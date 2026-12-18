@@ -1,6 +1,7 @@
 import type { WaterfallRates } from '../commission/commission.rules.js';
 import { parseDecimal, percentGrossAgorot, roundDiv, trailingPocketAgorot } from '../commission/money.js';
 import { queryRows, type Db } from '../../db/transaction.js';
+import { memoKeys, memoized, primeMemo } from './dashboard.memo.js';
 
 export interface TrailingHolding {
   balanceAgorot: bigint;
@@ -18,6 +19,29 @@ export interface TrailingBook {
 export function monthlyTrailingGrossAgorot(balanceAgorot: bigint, annualRate: string): bigint {
   return roundDiv(percentGrossAgorot(balanceAgorot, annualRate, null), 12n);
 }
+
+/** ייפוי כוח pays trailing only at an insurer, matching מינוי סוכן. */
+
+const APPOINTMENT_RATE_SQL = `
+  CASE
+    WHEN dk.trailing_policy = 'none' THEN '0'
+    WHEN dk.name_he = 'מינוי סוכן (ארבע עונות)' AND a.inheritance_origin = 'ירושה – ניוד' THEN rule.rate_value::text
+    WHEN dk.name_he = 'מינוי סוכן (ארבע עונות)'
+      AND a.inheritance_origin = 'ירושה – מינוי סוכן'
+      AND m.manufacturer_type = 'INSURANCE' THEN rule.rate_value::text
+    WHEN dk.name_he = 'מינוי סוכן (ארבע עונות)' THEN '0'
+    WHEN dk.trailing_policy = 'insurer_only' AND m.manufacturer_type IS DISTINCT FROM 'INSURANCE' THEN '0'
+    ELSE rule.rate_value::text
+  END`;
+export function powerOfAttorneyTrailingApplies(manufacturerType: string | null | undefined): boolean {
+  return manufacturerType === 'INSURANCE';
+}
+
+const POWER_OF_ATTORNEY_TRAILING_SQL = `
+    AND (
+      a.is_power_of_attorney = false
+      OR m.manufacturer_type = 'INSURANCE'
+    )`;
 
 export function holdingTrailingNetAgorot(holding: TrailingHolding): number | null {
   if (!holding.annualRate) return null;
@@ -105,7 +129,7 @@ const HOLDING_SQL = `
   )
   SELECT
     COALESCE(latest.balance_agorot, 0)::text AS balance_agorot,
-    rule.rate_value::text AS rate_value,
+    ${APPOINTMENT_RATE_SQL} AS rate_value,
     version.vat_rate,
     version.hq_overhead_rate,
     COALESCE(split.rate::text, version.partner_split_rate, '0.50') AS split_rate
@@ -115,6 +139,8 @@ const HOLDING_SQL = `
     AND c.archive_reason IS DISTINCT FROM 'mistake'
     AND (c.archived_at IS NULL OR c.archive_reason = 'left')
   JOIN manufacturers m ON m.id = a.institution_id
+  JOIN products prod ON prod.id = a.product_id AND prod.name_he NOT IN ('מוצר מובנה', 'מוצר מנוהל')
+  LEFT JOIN deal_kinds dk ON dk.id = a.deal_kind_id
   LEFT JOIN version ON true
   LEFT JOIN LATERAL (
     SELECT b.balance_agorot
@@ -160,12 +186,32 @@ const HOLDING_SQL = `
   WHERE a.managed_by_me
     AND a.opened_on < $1::date
     AND (a.closed_on IS NULL OR a.closed_on >= $2::date)
+    ${POWER_OF_ATTORNEY_TRAILING_SQL}
 `;
 
 export async function quoteTrailingNetAgorot(
   db: Db,
-  input: { productId: string; institutionId: string; balanceAgorot: bigint },
+  input: {
+    productId: string;
+    institutionId: string;
+    balanceAgorot: bigint;
+    powerOfAttorney?: boolean;
+    trailingPolicy?: 'standard' | 'none' | 'insurer_only';
+  },
 ): Promise<number | null> {
+  const makers = await queryRows<{ manufacturer_type: string | null }>(
+    db,
+    `SELECT manufacturer_type FROM manufacturers WHERE id = $1`,
+    [input.institutionId],
+  );
+  const manufacturerType = makers[0]?.manufacturer_type ?? null;
+  if (input.powerOfAttorney && !powerOfAttorneyTrailingApplies(manufacturerType)) return 0;
+  if (
+    input.trailingPolicy === 'none' ||
+    (input.trailingPolicy === 'insurer_only' && manufacturerType !== 'INSURANCE')
+  ) {
+    return 0;
+  }
   const rows = await queryRows<HoldingRow>(
     db,
     `WITH version AS (
@@ -217,7 +263,11 @@ export async function quoteTrailingNetAgorot(
        ORDER BY CASE WHEN s.product_id = $1::uuid THEN 0 ELSE 1 END
        LIMIT 1
      ) split ON true
-     WHERE m.id = $2::uuid`,
+     WHERE m.id = $2::uuid
+       AND NOT EXISTS (
+         SELECT 1 FROM products p
+         WHERE p.id = $1::uuid AND p.name_he IN ('מוצר מובנה', 'מוצר מנוהל')
+       )`,
     [input.productId, input.institutionId, input.balanceAgorot.toString()],
   );
   const holding = holdingsFromRows(rows)[0];
@@ -226,8 +276,10 @@ export async function quoteTrailingNetAgorot(
 }
 
 export async function loadTrailingHoldings(db: Db, monthStart: string, monthEnd: string): Promise<TrailingHolding[]> {
-  const rows = await queryRows<HoldingRow>(db, HOLDING_SQL, [monthEnd, monthStart]);
-  return holdingsFromRows(rows);
+  return memoized(memoKeys.holdings(monthStart, monthEnd), async () => {
+    const rows = await queryRows<HoldingRow>(db, HOLDING_SQL, [monthEnd, monthStart]);
+    return holdingsFromRows(rows);
+  });
 }
 
 const INSTITUTION_HOLDING_SQL = `
@@ -244,7 +296,7 @@ const INSTITUTION_HOLDING_SQL = `
     m.id::text AS institution_id,
     m.name_he AS institution_name,
     COALESCE(latest.balance_agorot, 0)::text AS balance_agorot,
-    rule.rate_value::text AS rate_value,
+    ${APPOINTMENT_RATE_SQL} AS rate_value,
     version.vat_rate,
     version.hq_overhead_rate,
     COALESCE(split.rate::text, version.partner_split_rate, '0.50') AS split_rate
@@ -257,6 +309,8 @@ const INSTITUTION_HOLDING_SQL = `
   JOIN manufacturers m ON m.id = a.institution_id
     AND m.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
     AND NOT m.outside_system
+  JOIN products prod ON prod.id = a.product_id AND prod.name_he NOT IN ('מוצר מובנה', 'מוצר מנוהל')
+  LEFT JOIN deal_kinds dk ON dk.id = a.deal_kind_id
   LEFT JOIN version ON true
   LEFT JOIN LATERAL (
     SELECT b.balance_agorot
@@ -304,6 +358,7 @@ const INSTITUTION_HOLDING_SQL = `
     AND a.managed_by_me
     AND a.opened_on < $1::date
     AND (a.closed_on IS NULL OR a.closed_on >= $2::date)
+    ${POWER_OF_ATTORNEY_TRAILING_SQL}
 `;
 
 function monthlyNetAgorot(holding: TrailingHolding): bigint | null {
@@ -317,8 +372,7 @@ function monthlyNetAgorot(holding: TrailingHolding): bigint | null {
 }
 
 /** Managed book grouped by institution. Same holding rules as loadTrailingBook, without bank / outside-system assets. */
-export async function loadTrailingInstitutions(db: Db, monthStart: string, monthEnd: string): Promise<TrailingInstitution[]> {
-  const rows = await queryRows<InstitutionHoldingRow>(db, INSTITUTION_HOLDING_SQL, [monthEnd, monthStart]);
+function institutionsFromRows(rows: readonly InstitutionHoldingRow[]): TrailingInstitution[] {
   const grouped = new Map<string, TrailingInstitution>();
   for (const row of rows) {
     const holding = holdingsFromRows([row])[0];
@@ -335,6 +389,86 @@ export async function loadTrailingInstitutions(db: Db, monthStart: string, month
     grouped.set(row.institution_id, current);
   }
   return [...grouped.values()];
+}
+
+export async function loadTrailingInstitutions(db: Db, monthStart: string, monthEnd: string): Promise<TrailingInstitution[]> {
+  return memoized(memoKeys.institutions(monthStart, monthEnd), async () => {
+    const rows = await queryRows<InstitutionHoldingRow>(db, INSTITUTION_HOLDING_SQL, [monthEnd, monthStart]);
+    return institutionsFromRows(rows);
+  });
+}
+
+function bindCut(sql: string): string {
+  return sql.replaceAll('$1::date', 'cuts.month_end').replaceAll('$2::date', 'cuts.month_start');
+}
+
+/** One round trip for every trailing month the dashboard will summarize. */
+export async function primeTrailingCuts(
+  db: Db,
+  cuts: Array<{ monthStart: string; monthEnd: string }>,
+): Promise<void> {
+  const pending = cuts.filter(
+    (cut) => cut.monthStart < cut.monthEnd,
+  );
+  const unique = [...new Map(pending.map((cut) => [`${cut.monthStart}|${cut.monthEnd}`, cut])).values()];
+  for (const cut of unique) {
+    primeMemo(memoKeys.holdings(cut.monthStart, cut.monthEnd), []);
+    primeMemo(memoKeys.institutions(cut.monthStart, cut.monthEnd), []);
+  }
+  if (unique.length === 0) return;
+  const rows = await queryRows<{
+    kind: 'book' | 'inst';
+    month_start: string;
+    month_end: string;
+    balance_agorot: string;
+    rate_value: string | null;
+    vat_rate: string | null;
+    hq_overhead_rate: string | null;
+    split_rate: string | null;
+    institution_id: string | null;
+    institution_name: string | null;
+  }>(
+    db,
+    `WITH cuts AS (
+       SELECT month_start, month_end
+       FROM unnest($1::date[], $2::date[]) AS t(month_start, month_end)
+     )
+     SELECT 'book'::text AS kind, cuts.month_start::text AS month_start, cuts.month_end::text AS month_end,
+            book.balance_agorot, book.rate_value, book.vat_rate, book.hq_overhead_rate, book.split_rate,
+            NULL::text AS institution_id, NULL::text AS institution_name
+     FROM cuts
+     CROSS JOIN LATERAL (
+       SELECT * FROM (${bindCut(HOLDING_SQL)}) holding
+     ) book
+     UNION ALL
+     SELECT 'inst'::text, cuts.month_start::text, cuts.month_end::text,
+            inst.balance_agorot, inst.rate_value, inst.vat_rate, inst.hq_overhead_rate, inst.split_rate,
+            inst.institution_id, inst.institution_name
+     FROM cuts
+     CROSS JOIN LATERAL (
+       SELECT * FROM (${bindCut(INSTITUTION_HOLDING_SQL)}) institution
+     ) inst`,
+    [unique.map((cut) => cut.monthStart), unique.map((cut) => cut.monthEnd)],
+  );
+  const books = new Map<string, HoldingRow[]>();
+  const institutions = new Map<string, InstitutionHoldingRow[]>();
+  for (const row of rows) {
+    const key = `${row.month_start}|${row.month_end}`;
+    if (row.kind === 'book') {
+      const list = books.get(key) ?? [];
+      list.push(row);
+      books.set(key, list);
+    } else if (row.institution_id && row.institution_name) {
+      const list = institutions.get(key) ?? [];
+      list.push({ ...row, institution_id: row.institution_id, institution_name: row.institution_name });
+      institutions.set(key, list);
+    }
+  }
+  for (const cut of unique) {
+    const key = `${cut.monthStart}|${cut.monthEnd}`;
+    primeMemo(memoKeys.holdings(cut.monthStart, cut.monthEnd), holdingsFromRows(books.get(key) ?? []));
+    primeMemo(memoKeys.institutions(cut.monthStart, cut.monthEnd), institutionsFromRows(institutions.get(key) ?? []));
+  }
 }
 
 function previousMonthStart(monthStart: string): string {

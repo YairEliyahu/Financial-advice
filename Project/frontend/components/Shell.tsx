@@ -130,19 +130,11 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
     prefetchHref(queryClient, href);
   }
 
-  if (!session) {
-    return (
-      <main className="workspace-inner">
-        <LoadingIndicator />
-      </main>
-    );
-  }
-
   return (
     <FeedbackProvider>
       <div className="shell">
         <aside className="sidebar">
-          <BrandMark phone={session.phone} />
+          <BrandMark phone={session?.phone} />
           <button className="btn btn-ghost command-trigger" type="button" aria-label={labels.command.label} onClick={() => setCommandOpen(true)}>
             <Search aria-hidden="true" size={18} strokeWidth={1.75} />
             <span className="command-trigger-label">{labels.command.label}</span>
@@ -190,7 +182,7 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
                 </button>
               </div>
             </header>
-            {children(session)}
+            {session ? children(session) : <LoadingIndicator />}
           </div>
         </div>
         <nav className="bottom-nav" aria-label="ניווט">

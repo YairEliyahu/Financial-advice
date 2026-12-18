@@ -283,10 +283,12 @@ async function rateOnToday(db: Parameters<typeof settingsModel.findRateById>[0],
   const source = await settingsModel.findRateById(db, ruleId);
   if (!source) throw new DomainError('SETTINGS_NOT_FOUND');
   const placed = await ensureTodayVersion(db, tenantId);
-  if (!placed.opened) return { versionId: placed.version.id, ruleId: source.id, opened: false };
+  if (source.versionId === placed.version.id) {
+    return { versionId: placed.version.id, ruleId: source.id, opened: placed.opened };
+  }
   const copied = await settingsModel.findCopiedRate(db, placed.version.id, source);
-  if (!copied) throw new DomainError('SETTINGS_NOT_FOUND');
-  return { versionId: placed.version.id, ruleId: copied.id, opened: true };
+  if (!copied) throw new DomainError('SETTINGS_NOT_FOUND', 'התעריף לא נמצא בגרסת ההסכם של היום');
+  return { versionId: placed.version.id, ruleId: copied.id, opened: placed.opened };
 }
 
 export async function replaceRate(tenantId: string, versionId: string, ruleId: string, rateValue: string) {
@@ -314,6 +316,13 @@ export async function replaceRate(tenantId: string, versionId: string, ruleId: s
 
 export async function saveRate(tenantId: string, ruleId: string | null, input: settingsModel.RateWrite) {
   return withTenantTransaction(tenantId, async (db) => {
+    if (input.kind === 'trailing') {
+      const products = await settingsModel.listProducts(db);
+      const product = products.find((item) => item.id === input.productId);
+      if (product?.nameHe === 'מוצר מובנה') {
+        throw new DomainError('STRUCTURED_TRAILING', 'למוצר מובנה אין שכר בסיס. עמלת ההיקף מחושבת מעמלת ההנפקה.');
+      }
+    }
     if (ruleId == null) {
       const placed = await ensureTodayVersion(db, tenantId);
       await settingsModel.insertRate(db, tenantId, placed.version.id, input);

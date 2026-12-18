@@ -24,6 +24,9 @@ if (testDatabaseUrl) {
   const outsideSystemSql = await readFile(path.join(migrationsDir, '027_outside_system_institution.sql'), 'utf8');
   const nextActionSql = await readFile(path.join(migrationsDir, '029_client_next_action.sql'), 'utf8');
   const contactSql = await readFile(path.join(migrationsDir, '030_client_contact_activity.sql'), 'utf8');
+  const structuredSql = await readFile(path.join(migrationsDir, '031_structured_product_cleanup.sql'), 'utf8');
+  const powerOfAttorneySql = await readFile(path.join(migrationsDir, '032_power_of_attorney.sql'), 'utf8');
+  const appointmentKindsSql = await readFile(path.join(migrationsDir, '034_agent_appointment_kinds.sql'), 'utf8');
   const pool = new pg.Pool({ connectionString: testDatabaseUrl, connectionTimeoutMillis: 2000 });
   try {
     const client = await pool.connect();
@@ -131,6 +134,27 @@ if (testDatabaseUrl) {
          ) AS ok`,
       );
       if (!contactKind.rows[0]?.ok) await client.query(contactSql);
+      const issuanceFee = await client.query<{ ok: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'deals' AND column_name = 'issuance_fee_pct'
+         ) AS ok`,
+      );
+      if (!issuanceFee.rows[0]?.ok) await client.query(structuredSql);
+      const powerOfAttorney = await client.query<{ ok: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'client_assets' AND column_name = 'is_power_of_attorney'
+         ) AS ok`,
+      );
+      if (!powerOfAttorney.rows[0]?.ok) await client.query(powerOfAttorneySql);
+      const appointmentKinds = await client.query<{ ok: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'client_assets' AND column_name = 'deal_kind_id'
+         ) AS ok`,
+      );
+      if (!appointmentKinds.rows[0]?.ok) await client.query(appointmentKindsSql);
       await client.query('SELECT pg_advisory_unlock(842010)');
     } catch (error) {
       await client.query('SELECT pg_advisory_unlock(842010)').catch(() => undefined);

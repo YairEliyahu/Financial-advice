@@ -73,10 +73,10 @@ test.describe('responsive screens', () => {
     test(`dashboard ${width}`, async ({ page }, info) => {
       await seedDashboardHoldings();
       await openScreen(page, '/dashboard', width);
-      await expect(page.getByRole('link', { name: 'גיוסים החודש' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'גיוסים מתחילת השנה' })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'נכסים לפי מוסד' })).toBeVisible();
       if (width === 1440 || width === 390) {
-        const tile = page.locator('article.metric-tile', { has: page.getByRole('heading', { name: 'תחזית שנתית' }) });
+        const tile = page.locator('article.metric-tile', { has: page.getByRole('heading', { name: 'עמלת היקף' }) });
         const help = tile.getByRole('button', { name: 'איך זה מחושב' });
         if (info.project.name === 'iphone') {
           await help.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
@@ -84,8 +84,8 @@ test.describe('responsive screens', () => {
         } else {
           await help.click();
         }
-        await expect(page.getByRole('dialog')).toContainText('התיק המנוהל');
-        await expect(page.getByRole('dialog')).toContainText('עמלת היקף');
+        await expect(page.getByRole('dialog')).toContainText('בפועל');
+        await expect(page.getByRole('dialog')).toContainText('קלאוובק');
         const value = tile.locator('.metric-value');
         await expect(value).toBeVisible();
         const wrapped = await value.evaluate((node) => {
@@ -124,10 +124,9 @@ test.describe('responsive screens', () => {
     test(`dashboard empty month ${width}`, async ({ page }, info) => {
       await seedDashboardHoldings();
       await openScreen(page, '/dashboard?month=1999-01', width);
-      await expect(page.getByRole('link', { name: 'גיוסים החודש' })).toContainText('0');
+      await expect(page.getByRole('link', { name: 'גיוסים מתחילת השנה' })).toContainText('0');
       await expect(page.getByRole('link', { name: 'גיוס נטו' })).toContainText('0');
       await expect(page.getByRole('link', { name: 'עמלת היקף' })).toContainText('0');
-      await expect(page.getByRole('link', { name: 'תחזית שנתית' })).toContainText('0');
       await expect(page.getByRole('heading', { name: 'נכסים לפי מוסד' })).toBeVisible();
       await audit(page, info.project.name === 'iphone');
       if ((info.project.name === 'desktop' && width === 1440) || (info.project.name === 'iphone' && width === 390)) {

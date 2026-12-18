@@ -12,6 +12,7 @@ export const createAssetSchema = z.object({
   trackName: z.string().trim().max(120).nullable().optional(),
   investmentTrackId: z.string().uuid().nullable().optional(),
   managedByMe: z.boolean().optional(),
+  powerOfAttorney: z.boolean().optional(),
   openedOn: isoDate,
   asOf: isoDate.optional(),
   balanceAgorot: agorot.nullable().optional(),
@@ -28,6 +29,7 @@ export const updateAssetSchema = z
     trackName: z.string().trim().max(120).nullable().optional(),
     investmentTrackId: z.string().uuid().nullable().optional(),
     managedByMe: z.boolean().optional(),
+    powerOfAttorney: z.boolean().optional(),
     openedOn: isoDate.optional(),
     status: z.enum(['active', 'transferred']).optional(),
   })

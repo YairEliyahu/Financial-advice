@@ -16,6 +16,10 @@ export interface AssetRow {
   investmentTrackName: string | null;
   policyNumber: string | null;
   depositKind: DepositKind | null;
+  powerOfAttorney: boolean;
+  dealKindId: string | null;
+  dealKindName: string | null;
+  inheritanceOrigin: string | null;
   hasDeal: boolean;
   managedByMe: boolean;
   outsideSystem: boolean;
@@ -43,6 +47,10 @@ interface AssetSqlRow {
   investment_track_name: string | null;
   policy_number: string | null;
   deposit_kind: DepositKind | null;
+  is_power_of_attorney: boolean;
+  deal_kind_id: string | null;
+  deal_kind_name: string | null;
+  inheritance_origin: string | null;
   has_deal: boolean;
   managed_by_me: boolean;
   outside_system: boolean;
@@ -66,13 +74,15 @@ const ASSET_SELECT = `
          a.variant_id, v.name_he AS variant_name,
          a.institution_id, m.name_he AS institution_name,
          a.track_name, a.investment_track_id, it.name_he AS investment_track_name,
-         a.policy_number, a.deposit_kind, a.managed_by_me, m.outside_system, a.status, a.opened_on, a.closed_on,
+         a.policy_number, a.deposit_kind, a.is_power_of_attorney, a.deal_kind_id, dk.name_he AS deal_kind_name,
+         a.inheritance_origin, a.managed_by_me, m.outside_system, a.status, a.opened_on, a.closed_on,
          EXISTS (SELECT 1 FROM deals d WHERE d.asset_id = a.id) AS has_deal
   FROM client_assets a
   JOIN products p ON p.id = a.product_id
   JOIN manufacturers m ON m.id = a.institution_id
   LEFT JOIN product_variants v ON v.id = a.variant_id
   LEFT JOIN investment_tracks it ON it.id = a.investment_track_id
+  LEFT JOIN deal_kinds dk ON dk.id = a.deal_kind_id
 `;
 
 function agorot(value: string | null): number | null {
@@ -104,6 +114,10 @@ function mapAsset(row: AssetSqlRow): AssetRow {
     investmentTrackName: row.investment_track_name,
     policyNumber: row.policy_number,
     depositKind: row.deposit_kind,
+    powerOfAttorney: row.is_power_of_attorney === true,
+    dealKindId: row.deal_kind_id,
+    dealKindName: row.deal_kind_name,
+    inheritanceOrigin: row.inheritance_origin,
     hasDeal: row.has_deal,
     managedByMe: row.managed_by_me,
     outsideSystem: row.outside_system,
@@ -176,6 +190,9 @@ export async function insertAsset(
     investmentTrackId?: string | null;
     policyNumber?: string | null;
     depositKind?: DepositKind | null;
+    powerOfAttorney?: boolean;
+    dealKindId?: string | null;
+    inheritanceOrigin?: string | null;
     managedByMe: boolean;
     openedOn: string;
   },
@@ -184,8 +201,8 @@ export async function insertAsset(
     db,
     `INSERT INTO client_assets (
        tenant_id, client_id, product_id, variant_id, institution_id, track_name, investment_track_id, policy_number, managed_by_me, opened_on,
-       deposit_kind
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       deposit_kind, is_power_of_attorney, deal_kind_id, inheritance_origin
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
      RETURNING id`,
     [
       tenantId,
@@ -199,6 +216,9 @@ export async function insertAsset(
       asset.managedByMe,
       asset.openedOn,
       asset.depositKind ?? null,
+      asset.powerOfAttorney === true,
+      asset.dealKindId ?? null,
+      asset.inheritanceOrigin ?? null,
     ],
   );
   const row = rows[0];
@@ -306,6 +326,22 @@ export async function findOpenAssetByIdentity(
 
 export async function setAssetPolicy(db: Db, id: string, policyNumber: string | null): Promise<void> {
   await db.query(`UPDATE client_assets SET policy_number = $2 WHERE id = $1`, [id, policyNumber]);
+}
+
+export async function setPowerOfAttorney(db: Db, id: string, powerOfAttorney: boolean): Promise<void> {
+  await db.query(`UPDATE client_assets SET is_power_of_attorney = $2 WHERE id = $1`, [id, powerOfAttorney]);
+}
+
+export async function setAssetAppointment(
+  db: Db,
+  id: string,
+  dealKindId: string | null,
+  inheritanceOrigin: string | null,
+): Promise<void> {
+  await db.query(
+    `UPDATE client_assets SET deal_kind_id = $2, inheritance_origin = $3 WHERE id = $1`,
+    [id, dealKindId, inheritanceOrigin],
+  );
 }
 
 export async function forgetAsset(db: Db, assetId: string): Promise<boolean> {

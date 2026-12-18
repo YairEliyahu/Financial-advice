@@ -13,8 +13,9 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { legacyExplanation } from '../../../shared/explanations';
 import { labels, productName } from '../../../shared/labels';
 import { DepositKindFields, type DepositChoice } from '../../components/DepositKindFields';
-import { blankProduct, dealPayload, depositBody, ProductBlock, type ProductDraft } from './product-block';
+import { blankProduct, dealPayload, depositBody, issuanceFeeError, isBankInstitution, ProductBlock, type ProductDraft } from './product-block';
 import { Drawer } from '../../components/Drawer';
+import { DealKindFields } from '../../components/DealKindFields';
 import { HelpTip } from '../../components/HelpTip';
 import { PendingButton } from '../../components/PendingButton';
 import { Shell } from '../../components/Shell';
@@ -25,6 +26,8 @@ import type { Client, Deal, Preview } from '../../lib/types';
 interface InstitutionOption {
   id: string;
   nameHe: string;
+  institutionTypeName?: string | null;
+  outsideSystem?: boolean;
 }
 
 interface CatalogProduct {
@@ -49,6 +52,127 @@ interface DealKindOption {
 function kindFromDeal(deal: Deal): DepositChoice {
   if (deal.depositType === 'monthly' || deal.depositType === 'one_time' || deal.depositType === 'both') return deal.depositType;
   return 'one_time';
+}
+
+function sameName(left: string, right: string): boolean {
+  return left.trim().replace(/\s+/g, ' ') === right.trim().replace(/\s+/g, ' ');
+}
+
+function ClientChoice({
+  clients,
+  mode,
+  clientId,
+  query,
+  fullName,
+  idNumber,
+  phone,
+  acquisition,
+  duplicate,
+  onMode,
+  onClientId,
+  onQuery,
+  onFullName,
+  onIdNumber,
+  onPhone,
+  onAcquisition,
+  onUseExisting,
+  onStartNew,
+}: {
+  clients: Client[];
+  mode: 'existing' | 'new';
+  clientId: string;
+  query: string;
+  fullName: string;
+  idNumber: string;
+  phone: string;
+  acquisition: 'גיוס אישי' | 'גיוס שותפות' | '';
+  duplicate: { id: string; fullName: string; reason: 'id' | 'name' | 'phone' } | null;
+  onMode: (mode: 'existing' | 'new') => void;
+  onClientId: (id: string) => void;
+  onQuery: (value: string) => void;
+  onFullName: (value: string) => void;
+  onIdNumber: (value: string) => void;
+  onPhone: (value: string) => void;
+  onAcquisition: (value: 'גיוס אישי' | 'גיוס שותפות') => void;
+  onUseExisting: (id: string) => void;
+  onStartNew: (name: string) => void;
+}) {
+  const typed = query.trim();
+  const exact = typed.length > 0 && clients.some((client) => sameName(client.fullName, typed));
+  const visible = clients.filter((client) => client.id === clientId || typed === '' || client.fullName.includes(typed));
+  const duplicateText =
+    duplicate?.reason === 'name'
+      ? 'כבר קיים לקוח עם השם הזה'
+      : duplicate?.reason === 'phone'
+        ? 'כבר קיים לקוח עם מספר הטלפון הזה'
+        : 'כבר קיים לקוח עם תעודת זהות זו';
+  return (
+    <div className="client-picker">
+      <span id="client-mode-label">לקוח</span>
+      <div className="segmented" role="group" aria-labelledby="client-mode-label" data-testid="client-mode">
+        <button type="button" className={mode === 'existing' ? 'active' : undefined} aria-pressed={mode === 'existing'} onClick={() => onMode('existing')}>
+          לקוח קיים
+        </button>
+        <button type="button" className={mode === 'new' ? 'active' : undefined} aria-pressed={mode === 'new'} onClick={() => onMode('new')}>
+          + לקוח חדש
+        </button>
+      </div>
+      {mode === 'existing' ? (
+        <>
+          <label htmlFor="client-search-deal">חיפוש לקוח</label>
+          <input id="client-search-deal" value={query} onChange={(event) => onQuery(event.target.value)} autoComplete="off" />
+          {typed.length >= 2 && !exact ? (
+            <button className="btn btn-ghost quick-create" type="button" data-testid="create-named-client" onClick={() => onStartNew(typed)}>
+              {`+ צור לקוח חדש "${typed}"`}
+            </button>
+          ) : null}
+          <label htmlFor="clientId">לקוח</label>
+          <select id="clientId" value={clientId} onChange={(event) => onClientId(event.target.value)} required>
+            <option value="">בחירה</option>
+            {visible.map((client) => (
+              <option key={client.id} value={client.id}>
+                {client.fullName}
+              </option>
+            ))}
+          </select>
+        </>
+      ) : (
+        <div className="new-client-fields">
+          <div>
+            <label htmlFor="new-client-name">שם מלא</label>
+            <input id="new-client-name" value={fullName} onChange={(event) => onFullName(event.target.value)} required />
+          </div>
+          <div>
+            <label htmlFor="new-client-id">ת.ז</label>
+            <input id="new-client-id" value={idNumber} onChange={(event) => onIdNumber(event.target.value)} inputMode="numeric" required />
+          </div>
+          <div>
+            <label htmlFor="new-client-phone">טלפון</label>
+            <input id="new-client-phone" value={phone} onChange={(event) => onPhone(event.target.value)} inputMode="tel" />
+          </div>
+          <div>
+            <span id="acquisition-label">סוג גיוס</span>
+            <div className="segmented" role="group" aria-labelledby="acquisition-label" data-testid="acquisition-type">
+              <button type="button" className={acquisition === 'גיוס אישי' ? 'active' : undefined} aria-pressed={acquisition === 'גיוס אישי'} onClick={() => onAcquisition('גיוס אישי')}>
+                גיוס אישי
+              </button>
+              <button type="button" className={acquisition === 'גיוס שותפות' ? 'active' : undefined} aria-pressed={acquisition === 'גיוס שותפות'} onClick={() => onAcquisition('גיוס שותפות')}>
+                גיוס שותפות
+              </button>
+            </div>
+          </div>
+          {duplicate ? (
+            <p className="duplicate-note" data-testid="duplicate-client-notice" style={{ gridColumn: '1 / -1' }}>
+              {duplicateText}
+              <button className="btn btn-secondary" type="button" onClick={() => onUseExisting(duplicate.id)}>
+                בחירת הלקוח הקיים
+              </button>
+            </p>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function DealsPage() {
@@ -94,6 +218,13 @@ function DealsBody({ today }: { today: string }) {
   const presetAmount = search.get('amount') ?? '';
   const followUpId = search.get('followUp') ?? '';
   const [clientId, setClientId] = useState(presetClient);
+  const [clientMode, setClientMode] = useState<'existing' | 'new'>('existing');
+  const [clientQuery, setClientQuery] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newIdNumber, setNewIdNumber] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [acquisition, setAcquisition] = useState<'גיוס אישי' | 'גיוס שותפות' | ''>('');
+  const [duplicate, setDuplicate] = useState<{ id: string; fullName: string; reason: 'id' | 'name' | 'phone' } | null>(null);
   const [intake, setIntake] = useState<'pending' | 'absorbed'>('pending');
   const holdings = useHoldings(clientId);
   const existingAssets = (holdings.data?.assets ?? []).filter((asset) => asset.status === 'active' && asset.outsideSystem !== true);
@@ -111,6 +242,46 @@ function DealsBody({ today }: { today: string }) {
   useEffect(() => {
     setBlocks((current) => current.map((block) => ({ ...block, target: 'new', existingAssetId: '' })));
   }, [clientId]);
+
+  useEffect(() => {
+    if (clientMode !== 'new') {
+      setDuplicate(null);
+      return;
+    }
+    const name = newName.trim().replace(/\s+/g, ' ');
+    const phoneDigits = newPhone.replace(/\D/g, '');
+    const byName = name.length >= 2 ? clients.find((client) => client.fullName.trim().replace(/\s+/g, ' ') === name) : undefined;
+    if (byName) {
+      setDuplicate({ id: byName.id, fullName: byName.fullName, reason: 'name' });
+      return;
+    }
+    const byPhone = phoneDigits.length >= 7 ? clients.find((client) => (client.phone ?? '').replace(/\D/g, '') === phoneDigits) : undefined;
+    if (byPhone) {
+      setDuplicate({ id: byPhone.id, fullName: byPhone.fullName, reason: 'phone' });
+      return;
+    }
+    const digits = newIdNumber.replace(/\D/g, '');
+    if (digits.length < 5) {
+      setDuplicate(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void api<{ clients: Client[] }>(`/api/clients?q=${encodeURIComponent(digits)}&pageSize=5`)
+        .then((page) => {
+          if (cancelled) return;
+          const hit = page.clients.find((client) => client.id) ?? null;
+          setDuplicate(hit ? { id: hit.id, fullName: hit.fullName, reason: 'id' } : null);
+        })
+        .catch(() => {
+          if (!cancelled) setDuplicate(null);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [clientMode, newName, newIdNumber, newPhone, clients]);
 
   useEffect(() => {
     const fresh = kinds.find((kind) => kind.nameHe === 'כסף חדש')?.id || kinds[0]?.id || '';
@@ -158,15 +329,42 @@ function DealsBody({ today }: { today: string }) {
     event.preventDefault();
     if (create.isPending) return;
     setError(null);
-    const items = blocks.map((block) => dealPayload(block, dealDate));
+    for (const block of blocks) {
+      const name = products.find((product) => product.id === block.productId)?.nameHe;
+      if (name === 'מוצר מובנה') {
+        const problem = issuanceFeeError(block.issuanceFeePct);
+        if (problem) {
+          setError(problem);
+          return;
+        }
+      }
+    }
+    if (clientMode === 'new' && (!newName.trim() || !newIdNumber.trim() || !acquisition)) {
+      setError('מלאו שם מלא, תעודת זהות וסוג גיוס');
+      return;
+    }
+    const items = blocks.map((block) =>
+      dealPayload(block, dealDate, products.find((product) => product.id === block.productId)?.nameHe === 'מוצר מובנה'),
+    );
     const absorbImmediately = intake === 'absorbed';
+    const clientBody =
+      clientMode === 'new'
+        ? {
+            newClient: {
+              fullName: newName.trim(),
+              idNumber: newIdNumber.trim(),
+              phone: newPhone.trim() || null,
+              acquisitionType: acquisition,
+            },
+          }
+        : { clientId };
     try {
       if (items.length === 1) {
         await create.mutateAsync({
-          clientId,
+          clientId: clientMode === 'existing' ? clientId : '',
           batch: false,
           payload: {
-            clientId,
+            ...clientBody,
             ...items[0],
             absorbImmediately,
             ...(followUpId ? { followUpId } : {}),
@@ -174,10 +372,10 @@ function DealsBody({ today }: { today: string }) {
         });
       } else {
         await create.mutateAsync({
-          clientId,
+          clientId: clientMode === 'existing' ? clientId : '',
           batch: true,
           payload: {
-            clientId,
+            ...clientBody,
             absorbImmediately,
             ...(followUpId ? { followUpId } : {}),
             deals: items,
@@ -189,9 +387,35 @@ function DealsBody({ today }: { today: string }) {
       setBlocks([blankProduct({ dealKindId: kindId })]);
       setPreviews({});
       setNextKey(2);
+      if (clientMode === 'new') {
+        setClientMode('existing');
+        setClientId('');
+        setNewName('');
+        setNewIdNumber('');
+        setNewPhone('');
+        setAcquisition('');
+        setDuplicate(null);
+      }
     } catch (caught) {
+      if (caught instanceof ApiError && caught.client) {
+        setDuplicate({ id: caught.client.id, fullName: caught.client.fullName, reason: 'id' });
+      }
       setError(caught instanceof ApiError ? caught.message : 'שמירת העסקה נכשלה');
     }
+  }
+
+  function useExistingClient(id: string) {
+    setClientMode('existing');
+    setClientId(id);
+    setClientQuery('');
+    setDuplicate(null);
+  }
+
+  function startNewClient(name: string) {
+    setClientMode('new');
+    setClientId('');
+    setNewName(name.trim());
+    setClientQuery('');
   }
 
   return (
@@ -213,17 +437,29 @@ function DealsBody({ today }: { today: string }) {
               <label htmlFor="dealDate">תאריך</label>
               <input id="dealDate" type="date" value={dealDate} onChange={(event) => setDealDate(event.target.value)} required />
             </div>
-            <div>
-              <label htmlFor="clientId">לקוח</label>
-              <select id="clientId" value={clientId} onChange={(event) => setClientId(event.target.value)} required>
-                <option value="">בחירה</option>
-                {clients.map((client) => (
-                  <option key={client.id} value={client.id}>
-                    {client.fullName}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <ClientChoice
+              clients={clients}
+              mode={clientMode}
+              clientId={clientId}
+              query={clientQuery}
+              fullName={newName}
+              idNumber={newIdNumber}
+              phone={newPhone}
+              acquisition={acquisition}
+              duplicate={duplicate}
+              onMode={(mode) => {
+                setClientMode(mode);
+                if (mode === 'new') setClientId('');
+              }}
+              onClientId={setClientId}
+              onQuery={setClientQuery}
+              onFullName={setNewName}
+              onIdNumber={setNewIdNumber}
+              onPhone={setNewPhone}
+              onAcquisition={setAcquisition}
+              onUseExisting={useExistingClient}
+              onStartNew={startNewClient}
+            />
             <div className="intake-toggle">
               <span id="intake-label">{labels.intake.choice}</span>
               <div className="segmented" role="group" aria-labelledby="intake-label" data-testid="intake-toggle">
@@ -543,6 +779,7 @@ function DealCard({
         {deal.manufacturerName} · {deal.productLabel}
         {deal.variantLabel ? ` · ${deal.variantLabel}` : ''}
         {deal.dealKindLabel ? ` · ${deal.dealKindLabel}` : ''}
+        {deal.inheritanceOrigin ? ` · ${deal.inheritanceOrigin}` : ''}
         {deal.depositTypeLabel ? (
           <strong>
             {deal.depositTypeLabel}
@@ -686,6 +923,7 @@ function EditDeal({
   const [productId, setProductId] = useState(deal.productId ?? '');
   const [variantId, setVariantId] = useState(deal.variantId ?? '');
   const [dealKindId, setDealKindId] = useState(deal.dealKindId ?? '');
+  const [inheritanceOrigin, setInheritanceOrigin] = useState(deal.inheritanceOrigin ?? '');
   const [dealDate, setDealDate] = useState(deal.dealDate);
   const [depositKind, setDepositKind] = useState<DepositChoice>(kindFromDeal(deal));
   const [expectedAmount, setExpectedAmount] = useState(deal.depositType ? (deal.oneTimeAmount != null ? String(deal.oneTimeAmount) : '') : String(deal.expectedAmount));
@@ -695,6 +933,7 @@ function EditDeal({
   const [actualAmount, setActualAmount] = useState(deal.actualAmount != null ? String(deal.actualAmount) : '');
   const [status, setStatus] = useState(deal.reconciliationStatus);
   const [note, setNote] = useState(deal.note ?? '');
+  const [issuanceFeePct, setIssuanceFeePct] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const saveEdit = useAppMutation(
@@ -705,6 +944,9 @@ function EditDeal({
   const quoteDate = submitted ? dealDate : (deal.absorbedOn ?? deal.dealDate);
   const quoteAmount = submitted ? expectedAmount : actualAmount;
   const productVariants = variants.filter((variant) => variant.productId === productId);
+  const productName = products.find((product) => product.id === productId)?.nameHe ?? deal.productLabel;
+  const structured = productName === 'מוצר מובנה';
+  const institutionChoices = structured ? manufacturers.filter((item) => isBankInstitution(item)) : manufacturers;
 
   const legacyUntouched =
     deal.legacy &&
@@ -713,6 +955,7 @@ function EditDeal({
     productId === (deal.productId ?? '') &&
     variantId === (deal.variantId ?? '') &&
     dealKindId === (deal.dealKindId ?? '') &&
+    inheritanceOrigin === (deal.inheritanceOrigin ?? '') &&
     dealDate === deal.dealDate &&
     expectedAmount === (deal.depositType ? (deal.oneTimeAmount != null ? String(deal.oneTimeAmount) : '') : String(deal.expectedAmount)) &&
     monthlyDeposit === (deal.monthlyDeposit != null ? String(deal.monthlyDeposit) : '') &&
@@ -740,19 +983,28 @@ function EditDeal({
         ...(deal.depositType || depositKind !== 'one_time' ? depositBody(depositKind, expectedAmount, monthlyDeposit) : { expectedAmount: quoteAmount }),
         ...(productId ? { productId, variantId: variantId || null } : { productType: deal.productType }),
         ...(dealKindId ? { dealKindId } : {}),
+        inheritanceOrigin: inheritanceOrigin || null,
       };
       if (calculationBaseAmount !== '') body.calculationBaseAmount = calculationBaseAmount;
       if (manualAmount !== '') body.manualAmount = manualAmount;
+      if (structured && issuanceFeePct.trim() !== '') body.issuanceFeePct = issuanceFeePct.trim();
       api<Preview>('/api/commission/preview', { method: 'POST', body: JSON.stringify(body) })
         .then(setPreview)
         .catch(() => setPreview(null));
     }, 250);
     return () => window.clearTimeout(handle);
-  }, [calculationBaseAmount, deal.depositType, deal.productType, deal.reconciliationStatus, dealKindId, depositKind, expectedAmount, legacyUntouched, manualAmount, manufacturerId, monthlyDeposit, productId, quoteAmount, quoteDate, submitted, variantId]);
+  }, [calculationBaseAmount, deal.depositType, deal.productType, deal.reconciliationStatus, dealKindId, inheritanceOrigin, depositKind, expectedAmount, issuanceFeePct, legacyUntouched, manualAmount, manufacturerId, monthlyDeposit, productId, quoteAmount, quoteDate, structured, submitted, variantId]);
 
   async function save(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    if (structured) {
+      const problem = issuanceFeeError(issuanceFeePct);
+      if (problem) {
+        setError(problem);
+        return;
+      }
+    }
     try {
       const body = submitted
         ? {
@@ -760,10 +1012,12 @@ function EditDeal({
             manufacturerId,
             ...(productId ? { productId, variantId: variantId || null } : { productType: deal.productType }),
             ...(dealKindId ? { dealKindId } : {}),
+            inheritanceOrigin: inheritanceOrigin || null,
             dealDate,
             ...(deal.depositType || depositKind !== 'one_time' ? depositBody(depositKind, expectedAmount, monthlyDeposit) : { expectedAmount }),
             calculationBaseAmount: calculationBaseAmount === '' ? null : calculationBaseAmount,
             manualAmount: manualAmount === '' ? null : manualAmount,
+            ...(structured ? { issuanceFeePct: issuanceFeePct.trim(), depositType: 'one_time' as const, oneTimeAmount: expectedAmount, monthlyDeposit: null } : {}),
           }
         : {
             reconciliationStatus: status,
@@ -796,17 +1050,21 @@ function EditDeal({
                 </option>
               ))}
             </select>
-            <label htmlFor="edit-kind">{labels.dealKind}</label>
-            <select id="edit-kind" value={dealKindId} onChange={(event) => setDealKindId(event.target.value)}>
-              {kinds.map((kind) => (
-                <option key={kind.id} value={kind.id}>
-                  {kind.nameHe}
-                </option>
-              ))}
-            </select>
+            <DealKindFields
+              kinds={kinds}
+              dealKindId={dealKindId}
+              inheritanceOrigin={inheritanceOrigin}
+              onDealKindId={(id) => {
+                setDealKindId(id);
+                setInheritanceOrigin('');
+              }}
+              onInheritanceOrigin={setInheritanceOrigin}
+              kindId="edit-kind"
+              originName="edit-inheritance"
+            />
             <label htmlFor="edit-maker">{labels.institution}</label>
             <select id="edit-maker" value={manufacturerId} onChange={(event) => setManufacturerId(event.target.value)} required>
-              {manufacturers.map((manufacturer) => (
+              {(structured ? institutionChoices : manufacturers).map((manufacturer) => (
                 <option key={manufacturer.id} value={manufacturer.id}>
                   {manufacturer.nameHe}
                 </option>
@@ -815,7 +1073,7 @@ function EditDeal({
             <label htmlFor="edit-product">{labels.products}</label>
             {productId || products.length > 0 ? (
               <select id="edit-product" value={productId} onChange={(event) => { setProductId(event.target.value); setVariantId(''); }} required>
-                {products.map((product) => (
+                {products.filter((product) => product.nameHe !== 'מוצר מנוהל').map((product) => (
                   <option key={product.id} value={product.id}>
                     {product.nameHe}
                   </option>
@@ -840,15 +1098,25 @@ function EditDeal({
             <label htmlFor="edit-date">תאריך</label>
             <input id="edit-date" type="date" value={dealDate} onChange={(event) => setDealDate(event.target.value)} required />
             <DepositKindFields
-              kind={depositKind}
-              onKind={setDepositKind}
+              kind={structured ? 'one_time' : depositKind}
+              onKind={(kind) => {
+                if (!structured) setDepositKind(kind);
+              }}
               oneTime={expectedAmount}
               monthly={monthlyDeposit}
               onOneTime={setExpectedAmount}
               onMonthly={setMonthlyDeposit}
               oneTimeId="edit-expected"
               monthlyId="edit-monthly"
+              locked={structured}
             />
+            {structured ? (
+              <>
+                <label htmlFor="edit-issuance">{labels.issuanceFee}</label>
+                <input id="edit-issuance" inputMode="decimal" min="3" step="0.01" required value={issuanceFeePct} onChange={(event) => setIssuanceFeePct(event.target.value)} />
+                <HelpTip text={labels.structuredIssuanceHelp} />
+              </>
+            ) : null}
           </>
         ) : (
           <>

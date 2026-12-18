@@ -1,6 +1,7 @@
 import { DomainError } from '../../domain/errors.js';
 import { queryRows, withTenantTransaction, type Db } from '../../db/transaction.js';
 import { shekelsToAgorot } from '../commission/money.js';
+import { memoKeys, memoized } from '../dashboard/dashboard.memo.js';
 import { COUNTS_AS_RAISE } from '../dashboard/dashboard.income.js';
 import { progress } from './targets.math.js';
 
@@ -37,7 +38,7 @@ interface GroupRow {
 }
 
 export async function loadGroupProgress(db: Db, start: string, end: string): Promise<TargetGroupView[]> {
-  const rows = await queryRows<GroupRow>(
+  const rows = await memoized(memoKeys.groups(start, end), () => queryRows<GroupRow>(
     db,
     `SELECT g.id,
             g.name_he,
@@ -79,7 +80,7 @@ export async function loadGroupProgress(db: Db, start: string, end: string): Pro
      GROUP BY g.id, g.name_he, g.measure, g.target_agorot, g.sort_order
      ORDER BY g.sort_order, g.name_he`,
     [start, end],
-  );
+  ));
   return rows.map(presentGroup);
 }
 

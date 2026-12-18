@@ -11,6 +11,7 @@ import { isProductType, PRODUCT_LABELS, type ProductType } from '../commission/c
 import { agorotToNumeric, formatAgorotWords, shekelsToAgorot } from '../commission/money.js';
 import { jerusalemToday } from '../dashboard/dates.js';
 import { priceDeal } from '../deals/deals.pricing.js';
+import { issuanceFeeProblem } from '../deals/deals.quote.js';
 import { absorbDealOn, createDealOn } from '../deals/deals.service.js';
 import * as clientsModel from '../clients/clients.model.js';
 import * as assetsModel from '../assets/assets.model.js';
@@ -28,6 +29,9 @@ export interface EstimateInput {
   amountShekels: string;
   expectedDate: string;
   clientId?: string | undefined;
+  issuanceFeePct?: string | number | null | undefined;
+  dealKindId?: string | undefined;
+  inheritanceOrigin?: string | null | undefined;
 }
 
 export interface EstimateView {
@@ -45,6 +49,8 @@ export interface EstimateView {
   scopeExplanation: string;
   ongoingExplanation: string | null;
   commissionExplanation: string;
+  trailingLabel: string | null;
+  trailingExplanation: string | null;
 }
 
 export interface ExpectedDealView {
@@ -111,6 +117,9 @@ interface DbRow {
   actual_amount_agorot: string | null;
   linked_deal_id: string | null;
   notes: string | null;
+  issuance_fee_pct: string | null;
+  deal_kind_id: string | null;
+  inheritance_origin: string | null;
   calculation_snapshot: unknown;
 }
 
@@ -164,6 +173,9 @@ export async function estimateOn(db: Db, input: EstimateInput): Promise<Estimate
     dealDate: input.expectedDate,
     ...(input.clientId ? { clientId: input.clientId } : {}),
     ...depositFields(input.depositKind, amount),
+    ...(input.issuanceFeePct != null && input.issuanceFeePct !== '' ? { issuanceFeePct: input.issuanceFeePct } : {}),
+    ...(input.dealKindId ? { dealKindId: input.dealKindId } : {}),
+    ...(input.inheritanceOrigin ? { inheritanceOrigin: input.inheritanceOrigin } : {}),
   });
   const figures = priced.quote.figures;
   const scopeGrossAgorot = agorotNumber(figures.scopeGrossAgorot);
@@ -198,6 +210,8 @@ export async function estimateOn(db: Db, input: EstimateInput): Promise<Estimate
     scopeExplanation,
     ongoingExplanation,
     commissionExplanation: pipelineCommissionExplanation({ scope: scopeLabel, ongoing: ongoingLabel, warning }),
+    trailingLabel: moneyLabel(agorotNumber(figures.trailingMonthlyNetAgorot)),
+    trailingExplanation: priced.quote.appointmentRule ?? priced.quote.explanations.trailingMonthly,
   };
 }
 
@@ -223,6 +237,9 @@ const LIST_SQL = `
     e.actual_amount_agorot::text,
     e.linked_deal_id,
     e.notes,
+    e.issuance_fee_pct::text AS issuance_fee_pct,
+    e.deal_kind_id,
+    e.inheritance_origin,
     d.calculation_snapshot
   FROM expected_deals e
   JOIN clients c ON c.id = e.client_id
@@ -266,6 +283,9 @@ async function presentRow(db: Db, row: DbRow): Promise<ExpectedDealView> {
         amountShekels: agorotToNumeric(BigInt(expectedAmountAgorot)),
         expectedDate: row.expected_date,
         clientId: row.client_id,
+        ...(row.issuance_fee_pct ? { issuanceFeePct: row.issuance_fee_pct } : {}),
+        ...(row.deal_kind_id ? { dealKindId: row.deal_kind_id } : {}),
+        ...(row.inheritance_origin ? { inheritanceOrigin: row.inheritance_origin } : {}),
       });
       scopeNetAgorot = estimate.scopeNetAgorot;
       ongoingAgorot = estimate.ongoingAgorot;
@@ -398,6 +418,9 @@ export interface NewExpectedDeal {
   amountShekels: string;
   expectedDate: string;
   notes?: string | null | undefined;
+  issuanceFeePct?: string | number | null | undefined;
+  dealKindId?: string | undefined;
+  inheritanceOrigin?: string | null | undefined;
 }
 
 export async function createExpectedDeal(tenantId: string, input: NewExpectedDeal): Promise<ExpectedDealView> {
@@ -407,14 +430,18 @@ export async function createExpectedDeal(tenantId: string, input: NewExpectedDea
     await requireCompany(db, input.companyId);
     if (input.fromCompanyId) await requireCompany(db, input.fromCompanyId);
     const productType = await resolveProductType(db, input);
+    if (productType === 'STRUCTURED') {
+      const problem = issuanceFeeProblem(input.issuanceFeePct);
+      if (problem) throw new DomainError('ISSUANCE_FEE', problem);
+    }
     const amount = shekelsToAgorot(input.amountShekels);
     if (amount <= 0n) throw new DomainError('DEPOSIT_REQUIRED');
     const inserted = await queryRows<{ id: string }>(
       db,
       `INSERT INTO expected_deals (
          tenant_id, client_id, company_id, from_company_id, product_type, deposit_kind,
-         expected_amount_agorot, expected_date, status, notes
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, 'expected', $9)
+         expected_amount_agorot, expected_date, status, notes, issuance_fee_pct, deal_kind_id, inheritance_origin
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, 'expected', $9, $10, $11, $12)
        RETURNING id`,
       [
         tenantId,
@@ -426,6 +453,9 @@ export async function createExpectedDeal(tenantId: string, input: NewExpectedDea
         amount.toString(),
         input.expectedDate,
         input.notes?.trim() || null,
+        input.issuanceFeePct == null || input.issuanceFeePct === '' ? null : String(input.issuanceFeePct),
+        input.dealKindId ?? null,
+        input.inheritanceOrigin ?? null,
       ],
     );
     const id = inserted[0]?.id;
@@ -487,7 +517,10 @@ async function insertHolding(db: Db, tenantId: string, row: DbRow, amountAgorot:
       ...(row.deposit_kind === 'monthly' ? { monthlyDepositAgorot: Number(amountAgorot) } : {}),
     },
   });
-  const assetId = await assetsModel.insertAsset(db, tenantId, drafted.asset);
+  const assetId = await assetsModel.insertAsset(db, tenantId, {
+    ...drafted.asset,
+    ...(row.deal_kind_id ? { dealKindId: row.deal_kind_id, inheritanceOrigin: row.inheritance_origin } : {}),
+  });
   if (drafted.opening) await assetsModel.insertReading(db, tenantId, assetId, drafted.opening);
   return assetId;
 }
@@ -511,6 +544,9 @@ export async function executeExpectedDeal(tenantId: string, id: string, actualSh
       assetId,
       dealDate: row.expected_date,
       ...pricedInput,
+      ...(row.issuance_fee_pct ? { issuanceFeePct: row.issuance_fee_pct } : {}),
+      ...(row.deal_kind_id ? { dealKindId: row.deal_kind_id } : {}),
+      ...(row.inheritance_origin ? { inheritanceOrigin: row.inheritance_origin } : {}),
     });
     await absorbDealOn(db, tenantId, created.id, {
       actualAmount: amountText,

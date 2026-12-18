@@ -77,8 +77,21 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
         ['clientActivity'],
       ];
     case 'saveHolding':
+      return [
+        scoped(queryRoots.client, scope.clientId),
+        scoped(queryRoots.holdings, scope.clientId),
+        queryRoots.deals,
+        queryRoots.dashboard,
+        queryRoots.dashboardTrailing,
+        queryRoots.targets,
+        queryRoots.portfolio,
+        queryRoots.followUps,
+        queryRoots.forecast,
+        ['clientActivity', scope.clientId ?? ''],
+      ];
     case 'saveDeal':
       return [
+        queryRoots.clients,
         scoped(queryRoots.client, scope.clientId),
         scoped(queryRoots.holdings, scope.clientId),
         queryRoots.deals,
@@ -138,9 +151,9 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
     case 'saveFollowUp':
       return [queryRoots.followUps, queryRoots.dashboard];
     case 'saveSettings':
-      return [queryRoots.settings, queryRoots.rules];
+      return [queryRoots.settings, queryRoots.rules, queryRoots.dashboard, queryRoots.forecast];
     case 'saveAgreement':
-      return [queryRoots.rules, queryRoots.dashboard];
+      return [queryRoots.rules, queryRoots.dashboard, queryRoots.forecast];
     case 'saveCompany':
       return [queryRoots.companies, queryRoots.settings];
     default:

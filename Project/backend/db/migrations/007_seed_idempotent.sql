@@ -148,7 +148,7 @@ BEGIN
 
   INSERT INTO deal_kinds (tenant_id, name_he, counts_as_raise)
   SELECT tid, name_he, counts_as_raise
-  FROM (VALUES ('כסף חדש', true), ('מינוי סוכן', true), ('ניוד פנימי', false)) AS seed(name_he, counts_as_raise)
+  FROM (VALUES ('כסף חדש', true), ('ניוד פנימי', false)) AS seed(name_he, counts_as_raise)
   WHERE NOT EXISTS (
     SELECT 1 FROM deal_kinds existing WHERE existing.tenant_id = tid AND existing.name_he = seed.name_he
   );
@@ -400,6 +400,28 @@ BEGIN
   IF tid IS NULL THEN
     RETURN;
   END IF;
+
+  -- מוצר מובנה is scope-only. A fresh seed never keeps a trailing rule for it,
+  -- and retires the duplicate "מוצר מנוהל" catalog row when nothing still points at it.
+  DELETE FROM rate_rules AS rule
+  USING products AS product
+  WHERE rule.tenant_id = tid
+    AND product.id = rule.product_id
+    AND product.tenant_id = tid
+    AND product.name_he = 'מוצר מובנה'
+    AND rule.kind = 'trailing';
+
+  BEGIN
+    DELETE FROM rate_rules
+    WHERE product_id IN (SELECT id FROM products WHERE tenant_id = tid AND name_he = 'מוצר מנוהל');
+    DELETE FROM product_variants
+    WHERE product_id IN (SELECT id FROM products WHERE tenant_id = tid AND name_he = 'מוצר מנוהל');
+    DELETE FROM product_legacy_codes
+    WHERE product_id IN (SELECT id FROM products WHERE tenant_id = tid AND name_he = 'מוצר מנוהל');
+    DELETE FROM products WHERE tenant_id = tid AND name_he = 'מוצר מנוהל';
+  EXCEPTION WHEN foreign_key_violation THEN
+    UPDATE products SET active = false WHERE tenant_id = tid AND name_he = 'מוצר מנוהל';
+  END;
 
   INSERT INTO rate_rules (
     tenant_id, agreement_version_id, product_id, variant_id, institution_type_id, institution_id,

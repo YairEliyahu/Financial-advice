@@ -1,3 +1,4 @@
+import { INHERITANCE_APPOINTMENT, INHERITANCE_TRANSFER } from '../../../../shared/appointment.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../../app/asyncHandler.js';
@@ -16,6 +17,9 @@ const estimateObject = z.object({
   amountShekels: money,
   expectedDate: dateSchema,
   clientId: z.string().uuid().optional(),
+  issuanceFeePct: z.union([z.number().finite().nonnegative(), z.string().regex(/^\d+(\.\d{1,3})?$/)]).nullable().optional(),
+  dealKindId: z.string().uuid().optional(),
+  inheritanceOrigin: z.enum([INHERITANCE_TRANSFER, INHERITANCE_APPOINTMENT]).nullable().optional(),
 });
 
 const estimateSchema = estimateObject.refine((value) => value.productId != null || value.productType != null, { message: 'product' });

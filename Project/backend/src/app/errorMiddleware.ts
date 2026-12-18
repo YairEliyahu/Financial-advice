@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { BatchItemError, DomainError, ProductRowsError } from '../domain/errors.js';
+import { BatchItemError, DomainError, DuplicateIdNumberError, ProductRowsError } from '../domain/errors.js';
 import {
   CalculationBaseRequiredError,
   ProductNotValidForManufacturerError,
@@ -55,7 +55,11 @@ const messages: Record<string, { status: number; error: string }> = {
   RATE_LIMIT: { status: 429, error: 'אפשר לשלוח עד 20 הערות בשעה' },
   FEEDBACK_NOT_FOUND: { status: 404, error: 'ההערה לא נמצאה' },
   QUOTE_BLOCKED: { status: 422, error: 'אי אפשר לשמור את העסקה לפני שהחישוב נסגר' },
+  STRUCTURED_BANK: { status: 422, error: 'מוצר מובנה מנוהל בבנק. בחרו מוסד בנקאי.' },
+  ISSUANCE_FEE: { status: 422, error: 'עמלת הנפקה מינימלית למוצר מובנה היא 3%' },
+  STRUCTURED_TRAILING: { status: 422, error: 'למוצר מובנה אין שכר בסיס. עמלת ההיקף מחושבת מעמלת ההנפקה.' },
   DEPOSIT_REQUIRED: { status: 422, error: 'צריך להזין סכום הפקדה' },
+  INHERITANCE_REQUIRED: { status: 422, error: 'בחרו ירושה – ניוד או ירושה – מינוי סוכן' },
   CLIENT_ARCHIVED: { status: 409, error: 'הלקוח נמחק. אפשר לשחזר אותו מתוך לקוחות שנמחקו' },
   EXPECTED_NOT_FOUND: { status: 404, error: 'העסקה הצפויה לא נמצאה' },
   EXPECTED_LOCKED: { status: 409, error: 'העסקה נקלטה ואי אפשר לערוך אותה' },
@@ -98,6 +102,13 @@ export function errorMiddleware(error: unknown, _req: Request, res: Response, _n
   if (error instanceof BatchItemError) {
     const described = describeError(error.cause);
     res.status(described.status).json({ error: `מוצר ${error.block}: ${described.error}` });
+    return;
+  }
+  if (error instanceof DuplicateIdNumberError) {
+    res.status(409).json({
+      error: 'כבר קיים לקוח עם תעודת זהות זו',
+      client: { id: error.existingClient.id, fullName: error.existingClient.fullName },
+    });
     return;
   }
   if (error instanceof DomainError) {
