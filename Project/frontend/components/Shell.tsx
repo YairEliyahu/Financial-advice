@@ -28,7 +28,11 @@ import type { SessionUser } from '../lib/types';
 import { BrandMark } from './BrandMark';
 import { CommandPalette } from './CommandPalette';
 import { FeedbackButton, FeedbackProvider } from './FeedbackWidget';
+import { GlassChrome } from './GlassChrome';
+import { GlassToggle } from './GlassToggle';
 import { LoadingIndicator } from './LoadingIndicator';
+import { RouteTransition } from './RouteTransition';
+import { ThemeToggle } from './ThemeToggle';
 
 const links = [
   { href: '/dashboard', label: labels.nav.dashboard },
@@ -132,9 +136,16 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
 
   return (
     <FeedbackProvider>
+      <GlassChrome />
       <div className="shell">
         <aside className="sidebar">
-          <BrandMark phone={session?.phone} />
+          <div className="sidebar-brand">
+            <BrandMark phone={session?.phone} />
+            <div className="sidebar-tools">
+              <GlassToggle />
+              <ThemeToggle />
+            </div>
+          </div>
           <button className="btn btn-ghost command-trigger" type="button" aria-label={labels.command.label} onClick={() => setCommandOpen(true)}>
             <Search aria-hidden="true" size={18} strokeWidth={1.75} />
             <span className="command-trigger-label">{labels.command.label}</span>
@@ -173,6 +184,8 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
             <header className="mobile-top">
               <BrandMark />
               <div className="mobile-tools">
+                <GlassToggle />
+                <ThemeToggle />
                 <button className="btn btn-ghost command-trigger" type="button" aria-label={labels.command.label} onClick={() => setCommandOpen(true)}>
                   <Search aria-hidden="true" size={18} strokeWidth={1.75} />
                 </button>
@@ -182,7 +195,7 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
                 </button>
               </div>
             </header>
-            {session ? children(session) : <LoadingIndicator />}
+            {session ? <RouteTransition>{children(session)}</RouteTransition> : <LoadingIndicator />}
           </div>
         </div>
         <nav className="bottom-nav" aria-label="ניווט">

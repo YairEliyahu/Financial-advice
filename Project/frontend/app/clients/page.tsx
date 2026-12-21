@@ -301,7 +301,7 @@ function ClientsBody() {
         </p>
       ) : null}
 
-      <div className="table-tools">
+      <div className="table-tools filter-pills">
         <button
           className={needsReview ? 'btn btn-primary' : 'btn btn-ghost'}
           type="button"
@@ -354,7 +354,7 @@ function ClientsBody() {
         {text.lastContact}
         <HelpTip text={text.lastContactHelp} label="הסבר על קשר אחרון" />
       </p>
-      <div className="table-scroll card">
+      <div className="table-scroll card clients-board">
         {list.isPending ? (
           <>
             <LoadingIndicator />
@@ -699,7 +699,7 @@ function RecordContact({ clientId }: { clientId: string }) {
 
   if (!open) {
     return (
-      <button className="btn btn-secondary" type="button" onClick={() => setOpen(true)}>
+      <button className="btn btn-primary record-contact" type="button" onClick={() => setOpen(true)}>
         {text.recordContact}
       </button>
     );

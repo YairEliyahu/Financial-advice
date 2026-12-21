@@ -150,7 +150,7 @@ function FollowUps() {
         </div>
         <PendingButton className="btn" type="submit" pending={save.isPending}>שמירת פולואפ</PendingButton>
       </form>
-      <div className="follow-up-filters" role="group" aria-label="סינון פולואפים">
+      <div className="follow-up-filters filter-pills" role="group" aria-label="סינון פולואפים">
         {([
           ['all', 'הכל'],
           ['open', 'פתוח'],
@@ -166,6 +166,7 @@ function FollowUps() {
       {query.isPending ? <LoadingIndicator /> : null}
       {!query.isPending && rows.length === 0 ? <p className="empty-card">אין פולואפים ברשימה הזו</p> : null}
       {rows.length > 0 ? (
+        <div className="table-scroll card follow-up-board">
         <table className="data-table">
           <thead>
             <tr>
@@ -184,6 +185,7 @@ function FollowUps() {
             ))}
           </tbody>
         </table>
+        </div>
       ) : null}
     </section>
   );
@@ -245,7 +247,7 @@ function TaskGroup({
                 {task.overdue ? <span className="task-flag"> · {text.overdue}</span> : null}
               </p>
             </div>
-            <PendingButton className="btn btn-ghost" type="button" pending={pending} onClick={() => void onDone(task)}>
+            <PendingButton className="btn btn-ghost task-done" type="button" pending={pending} onClick={() => void onDone(task)}>
               {text.done}
             </PendingButton>
           </article>

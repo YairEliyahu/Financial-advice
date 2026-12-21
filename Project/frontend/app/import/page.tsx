@@ -114,7 +114,12 @@ interface Summary extends ImportRunSummary {
 }
 
 const statusLabel = { new: text.new, update: text.update, error: text.error, skipped: text.skipped } as const;
-const statusClass = { new: 'badge badge-ok', update: 'badge badge-neutral', error: 'badge badge-danger', skipped: 'badge badge-neutral' } as const;
+const statusClass = {
+  new: 'chip ok import-status',
+  update: 'chip ok import-status',
+  error: 'chip review import-status',
+  skipped: 'chip skipped import-status',
+} as const;
 
 export default function ImportPage() {
   return <Shell>{() => <ImportBody />}</Shell>;
@@ -414,7 +419,7 @@ function ImportBody() {
           </button>
         </div>
       </header>
-      <form className="card" onSubmit={(event) => void showPreview(event)}>
+      <form className="card import-dropzone" onSubmit={(event) => void showPreview(event)}>
         <label htmlFor="workbook">{text.choose}</label>
         <input
           id="workbook"
@@ -434,13 +439,15 @@ function ImportBody() {
             setOpenRows({});
           }}
         />
+        {file ? <p className="chip ok import-file-chip">{file.name}</p> : null}
         <PendingButton className="btn btn-primary" type="submit" pending={previewing || running} pendingLabel={running ? 'מייבא...' : 'טוען...'}>
           {text.preview}
         </PendingButton>
       </form>
       {error ? <p className="error">{error}</p> : null}
       {summary ? (
-        <section className="card" aria-label={text.done}>
+        <section className="card import-summary-card" aria-label={text.done}>
+          <p className="chip ok import-status">{summary.kind === 'balances' ? text.balanceDone : text.done}</p>
           <h2>{summary.kind === 'balances' ? text.balanceDone : text.done}</h2>
           {summary.kind === 'balances' ? (
             <p>
@@ -459,7 +466,7 @@ function ImportBody() {
         </section>
       ) : null}
       {preview?.kind === 'balances' ? (
-        <section className="card" aria-label={text.preview}>
+        <section className="card import-preview-card" aria-label={text.preview}>
           <p className="summary">
             {preview.totals.changed ?? 0} {text.update}
             {(preview.totals.warnings ?? 0) > 0 ? ` · ${text.warning} ${preview.totals.warnings}` : ''}
@@ -472,7 +479,7 @@ function ImportBody() {
         </section>
       ) : null}
       {preview && preview.kind !== 'balances' ? (
-        <section className="card" aria-label={text.preview}>
+        <section className="card import-preview-card" aria-label={text.preview}>
           <p data-testid="import-format">
             {text.detected}: {preview.format === 'wide' ? text.wideFormat : preview.format === 'names' ? text.namesFormat : text.templateFormat}
           </p>
@@ -480,7 +487,7 @@ function ImportBody() {
           {(preview.reviews ?? []).length > 0 ? (
             <div data-testid="import-reviews">
               <p className="inline-note">
-                <span>
+                <span className="chip review import-status">
                   {text.reviewClients}: {preview.reviews?.length}
                 </span>
                 <HelpTip text={text.reviewHelp} />
@@ -789,7 +796,7 @@ function PreviewTable({
               <td data-label={text.row}>{line.row}</td>
               <td data-label={text.who}>
                 {line.title}
-                {line.outsideSystem ? <span className="badge badge-neutral">{text.outsideBadge}</span> : null}
+                {line.outsideSystem ? <span className="chip import-status">{text.outsideBadge}</span> : null}
               </td>
               <td data-label={text.id}>{line.idMask}</td>
               <td data-label={text.status}>
@@ -1019,7 +1026,7 @@ function ProductMapping({ lines }: { lines: ProductMappingLine[] }) {
         {lines.map((line) => (
           <li key={line.label}>
             {line.label === line.catalogName ? line.label : `${line.label} ← ${line.catalogName}`}
-            {line.added ? <span className="badge badge-neutral">{text.addedToCatalog}</span> : null}
+            {line.added ? <span className="chip import-status">{text.addedToCatalog}</span> : null}
           </li>
         ))}
       </ul>

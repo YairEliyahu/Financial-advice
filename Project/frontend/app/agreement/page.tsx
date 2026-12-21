@@ -267,32 +267,43 @@ function RateReadout({ rates, vatRate, hqRate }: { rates: PercentRate[]; vatRate
         <HelpTip text={labels.trailingEntryHelp} />
       </h3>
       <p>{labels.trailingEntryHelp}</p>
-      <div className="form-grid two">
+      <div className="rate-readout-controls">
         <div>
-          <label htmlFor="rate-period">{labels.ratePeriod}</label>
-          <select id="rate-period" value={period} onChange={(event) => setPeriod(event.target.value as RatePeriod)}>
-            <option value="monthly">{labels.periodMonthly}</option>
-            <option value="annual">{labels.periodAnnual}</option>
-          </select>
+          <p className="field-label" id="rate-period-label">{labels.ratePeriod}</p>
+          <div className="segmented seg rate-unit" role="group" aria-labelledby="rate-period-label" aria-label={labels.ratePeriod}>
+            <button type="button" className={period === 'monthly' ? 'active' : undefined} aria-pressed={period === 'monthly'} onClick={() => setPeriod('monthly')}>
+              {labels.periodMonthly}
+            </button>
+            <button type="button" className={period === 'annual' ? 'active' : undefined} aria-pressed={period === 'annual'} onClick={() => setPeriod('annual')}>
+              {labels.periodAnnual}
+            </button>
+          </div>
         </div>
         <div>
-          <label htmlFor="rate-basis">{labels.rateBasis}</label>
-          <select id="rate-basis" value={basis} onChange={(event) => setBasis(event.target.value as RateBasis)}>
-            <option value="net">{labels.basisNet}</option>
-            <option value="gross">{labels.basisGross}</option>
-          </select>
+          <p className="field-label" id="rate-basis-label">{labels.rateBasis}</p>
+          <div className="segmented seg rate-unit" role="group" aria-labelledby="rate-basis-label" aria-label={labels.rateBasis}>
+            <button type="button" className={basis === 'net' ? 'active' : undefined} aria-pressed={basis === 'net'} onClick={() => setBasis('net')}>
+              נטו
+            </button>
+            <button type="button" className={basis === 'gross' ? 'active' : undefined} aria-pressed={basis === 'gross'} onClick={() => setBasis('gross')}>
+              {labels.basisGross}
+            </button>
+          </div>
         </div>
       </div>
       {savings ? (
-        <p>
+        <p className="tabular-nums">
           מנורה · {labels.clawbackScope.savings} · {labels.kind.trailing}: {shown(savings)}
         </p>
       ) : null}
-      <ul>
+      <ul className="agreement-rates">
         {percents.map((rate) => (
           <li key={rate.id}>
-            {rate.institutionName ?? 'כללי'} · {rate.productName}
-            {rate.variantName ? ` · ${rate.variantName}` : ''} · {labels.kind[rate.kind]}: {shown(rate)}
+            <span>
+              {rate.institutionName ?? 'כללי'} · {rate.productName}
+              {rate.variantName ? ` · ${rate.variantName}` : ''} · {labels.kind[rate.kind]}
+            </span>
+            <strong className="tabular-nums">{shown(rate)}</strong>
             {rate.productName === 'פנסיה' && rate.kind === 'ongoing_deposits' ? (
               <HelpTip text={labels.pensionOngoingHelp} />
             ) : null}
@@ -318,8 +329,7 @@ function ManufacturerName({
   }, [manufacturer.nameHe]);
   return (
     <form
-      className="row"
-      style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', alignItems: 'center' }}
+      className="row manufacturer-row"
       onSubmit={(event) => {
         event.preventDefault();
         void onRename(manufacturer, value);

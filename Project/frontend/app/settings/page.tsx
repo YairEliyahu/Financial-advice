@@ -236,7 +236,7 @@ function SettingsBody() {
       </header>
       {loading ? <LoadingIndicator /> : null}
       {error ? <p className="error">{error}</p> : null}
-      <div className="tabs" role="group" aria-label="חלקי ההגדרות">
+      <div className="tabs settings-tabs" role="group" aria-label="חלקי ההגדרות">
         {(
           [
             ['decisions', 'החלטות'],
@@ -491,10 +491,15 @@ function SettingsBody() {
       {tab === 'versions' ? (
       <article className="card">
         <h2>{labels.versions}</h2>
-        <ul>
+        <ul className="version-pills">
           {versions.map((version) => (
             <li key={version.id}>
-              <button className="btn btn-ghost" type="button" onClick={() => setPickedVersionId(version.id)}>
+              <button
+                className={`btn btn-ghost version-pill${(pickedVersionId ?? openVersionId) === version.id ? ' active' : ''}`}
+                type="button"
+                aria-pressed={(pickedVersionId ?? openVersionId) === version.id}
+                onClick={() => setPickedVersionId(version.id)}
+              >
                 {formatDate(version.validFrom)}
                 {version.validTo ? ` – ${formatDate(version.validTo)}` : ` · ${labels.openVersion}`}
               </button>
@@ -807,7 +812,7 @@ function RateEditor({
   }, [typed, trailing, rateType, rate.rateValue, period, basis, vatRate, hqRate]);
   return (
     <form
-      className="actions rate-entry"
+      className="actions rate-entry rate-card"
       onSubmit={(event) => {
         event.preventDefault();
         void gate.run(async () => {
@@ -850,22 +855,42 @@ function RateEditor({
       <span>{trailing && rateType === 'percent' ? `${value}%` : showRate(rate.rateType, rate.rateValue)}</span>
       {trailing && rateType === 'percent' ? (
         <>
-          <select
-            aria-label={labels.ratePeriod}
-            value={period}
-            onChange={(event) => onView({ period: event.target.value as RatePeriod, basis, notice: null })}
-          >
-            <option value="monthly">{labels.periodMonthly}</option>
-            <option value="annual">{labels.periodAnnual}</option>
-          </select>
-          <select
-            aria-label={labels.rateBasis}
-            value={basis}
-            onChange={(event) => onView({ period, basis: event.target.value as RateBasis, notice: null })}
-          >
-            <option value="net">{labels.basisNet}</option>
-            <option value="gross">{labels.basisGross}</option>
-          </select>
+          <div className="segmented seg rate-unit" role="group" aria-label={labels.ratePeriod}>
+            <button
+              type="button"
+              className={period === 'monthly' ? 'active' : undefined}
+              aria-pressed={period === 'monthly'}
+              onClick={() => onView({ period: 'monthly', basis, notice: null })}
+            >
+              {labels.periodMonthly}
+            </button>
+            <button
+              type="button"
+              className={period === 'annual' ? 'active' : undefined}
+              aria-pressed={period === 'annual'}
+              onClick={() => onView({ period: 'annual', basis, notice: null })}
+            >
+              {labels.periodAnnual}
+            </button>
+          </div>
+          <div className="segmented seg rate-unit" role="group" aria-label={labels.rateBasis}>
+            <button
+              type="button"
+              className={basis === 'net' ? 'active' : undefined}
+              aria-pressed={basis === 'net'}
+              onClick={() => onView({ period, basis: 'net', notice: null })}
+            >
+              נטו
+            </button>
+            <button
+              type="button"
+              className={basis === 'gross' ? 'active' : undefined}
+              aria-pressed={basis === 'gross'}
+              onClick={() => onView({ period, basis: 'gross', notice: null })}
+            >
+              {labels.basisGross}
+            </button>
+          </div>
           <HelpTip text={labels.trailingEntryHelp} />
         </>
       ) : null}

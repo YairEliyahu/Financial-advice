@@ -4,6 +4,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { BrandMark } from '../components/BrandMark';
+import { GlassChrome } from '../components/GlassChrome';
+import { GlassToggle } from '../components/GlassToggle';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { api, ApiError } from '../lib/api';
 
 export default function LoginPage() {
@@ -44,7 +47,12 @@ export default function LoginPage() {
 
   return (
     <main className="login-frame">
-      <section className="card login-card rise">
+      <GlassChrome />
+      <div className="login-tools">
+        <GlassToggle />
+        <ThemeToggle className="login-theme" />
+      </div>
+      <section className="card login-card login-hero rise">
         <div className="login-brand">
           <BrandMark />
         </div>

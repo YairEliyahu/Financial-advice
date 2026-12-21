@@ -174,7 +174,7 @@ function ExpectedBody() {
         ))}
       </div>
       {!pipeline.isPending && deals.length === 0 ? <p className="empty-card">{text.empty}</p> : null}
-      <div className="table-scroll">
+      <div className="table-scroll card expected-board">
         <table className="data-table">
           <thead>
             <tr>
@@ -230,7 +230,9 @@ function ExpectedBody() {
                   ) : null}
                   {deal.warning ? <span className="error">{deal.warning}</span> : null}
                 </td>
-                <td data-label="סטטוס">{deal.statusLabel}</td>
+                <td data-label="סטטוס">
+                  <span className={`chip status-${deal.status}`}>{deal.statusLabel}</span>
+                </td>
                 <td className="row-actions" data-label="פעולות">
                   {deal.readOnly ? (
                     <span className="muted">{deal.status === 'executed' ? text.readOnly : deal.statusLabel}</span>

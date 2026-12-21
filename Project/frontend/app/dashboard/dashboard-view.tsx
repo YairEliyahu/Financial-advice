@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useId, useState } from 'react';
-import { AreaChart, Donut, PairBars, StackedBars } from '../../components/charts';
+import { AnimatedNumber } from '../../components/AnimatedNumber';
+import { AreaChart, Donut, HeroRing, PairBars, StackedBars, shortMonth } from '../../components/charts';
 import { Drawer } from '../../components/Drawer';
 import { PendingButton } from '../../components/PendingButton';
 import { HelpTip } from '../../components/HelpTip';
@@ -16,7 +17,7 @@ import { useAppMutation } from '../../hooks/useAppMutation';
 import { api } from '../../lib/api';
 import { formatCount, formatDashboardIls, formatDate, formatDateTime, formatIls, formatPercent, previousIsoDate } from '../../lib/format';
 import { labels, productName } from '../../../shared/labels';
-import type { BoardDelta, BoardKpi, Dashboard, DashboardBoard, DashboardRange, TrailingBreakdownLine } from '../../lib/types';
+import type { BoardDelta, BoardKpi, Dashboard, DashboardRange, TrailingBreakdownLine } from '../../lib/types';
 
 const RANGES: Array<{ id: DashboardRange; label: string }> = [
   { id: 'month', label: 'חודש נוכחי' },
@@ -107,82 +108,101 @@ function DashboardBody({
     const kpi = board.kpis.find((item) => item.id === id);
     return kpi ? [kpi] : [];
   });
+  const raisesYear = board.kpis.find((kpi) => kpi.id === 'raisesYear') ?? null;
+  const trailing = board.kpis.find((kpi) => kpi.id === 'trailing') ?? null;
   const endLabel = formatDate(previousIsoDate(data.periodEnd));
 
   return (
     <div className="dash">
-      <header className="page-head rise">
-        <div>
-          <p className="kicker">{productName}</p>
-          <h1 className="page-title">
-            {data.advisorName || 'יועץ'}
-            <RefetchMark active={dashboard.isFetching} />
-          </h1>
-          <p className="summary">
-            {formatCount(data.clientCount)} לקוחות · {formatCount(data.todayTaskCount)} משימות להיום
-          </p>
-          <p className="period">
-            {data.periodLabel} · <span dir="ltr">{formatDate(data.periodStart)} – {endLabel}</span>
-          </p>
-          <p className="period">עודכן לאחרונה: {formatDateTime(board.updatedAt)}</p>
-        </div>
-        <div className="segmented" role="group" aria-label="טווח">
-          {RANGES.map((item) => (
-            <button key={item.id} type="button" className={range === item.id ? 'active' : undefined} onClick={() => applyRange(item.id)}>
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </header>
-      {range === 'custom' ? (
-        <form
-          className="custom-range"
-          onSubmit={(event) => {
-            event.preventDefault();
-            applyRange('custom');
-          }}
-        >
-          <label>
-            מ
-            <input type="date" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} required />
-          </label>
-          <label>
-            עד
-            <input type="date" value={customTo} onChange={(event) => setCustomTo(event.target.value)} required />
-          </label>
-          <button className="btn btn-primary" type="submit">הצגה</button>
-        </form>
-      ) : null}
-
-      <section className="kpi-grid kpi-primary">
-        {primary.map((kpi) => <KpiCard key={kpi.id} kpi={kpi} charts={board.charts} />)}
-      </section>
-      <section className="kpi-grid metric-strip" aria-label="מדדים נוספים">
-        {secondary.map((kpi) => <MetricTile key={kpi.id} kpi={kpi} />)}
-      </section>
-
-      <Targets board={board} />
-      <div className="ops-row">
-        <Pipeline board={board} />
-        <Activity board={board} />
-      </div>
-      <Charts board={board} />
-
-      <section className="panel">
-        <h2>עסקאות אחרונות</h2>
-        {data.recentDeals.length === 0 ? <p className="today-line">אין עסקאות להצגה</p> : (
-          <ul className="compact-list">
-            {data.recentDeals.slice(0, 3).map((deal) => (
-              <li key={deal.id}>
-                <Link href={`/deals?deal=${deal.id}`}>
-                  <span>{deal.clientName}</span>
-                  <small dir="ltr">{formatDashboardIls(deal.amount)}</small>
-                </Link>
-              </li>
+      <div className="dash-frame">
+        <header className="page-head rise">
+          <div>
+            <p className="kicker">{productName}</p>
+            <h1 className="page-title">
+              {data.advisorName || 'יועץ'}
+              <RefetchMark active={dashboard.isFetching} />
+            </h1>
+            <p className="summary">
+              {formatCount(data.clientCount)} לקוחות · {formatCount(data.todayTaskCount)} משימות להיום
+            </p>
+            <p className="period">
+              {data.periodLabel} · <span dir="ltr">{formatDate(data.periodStart)} – {endLabel}</span>
+            </p>
+            <p className="period">עודכן לאחרונה: {formatDateTime(board.updatedAt)}</p>
+          </div>
+          <div className="segmented seg" role="group" aria-label="טווח">
+            {RANGES.map((item) => (
+              <button key={item.id} type="button" className={range === item.id ? 'active' : undefined} onClick={() => applyRange(item.id)}>
+                {item.label}
+              </button>
             ))}
-          </ul>
-        )}
-      </section>
+          </div>
+        </header>
+        {range === 'custom' ? (
+          <form
+            className="custom-range"
+            onSubmit={(event) => {
+              event.preventDefault();
+              applyRange('custom');
+            }}
+          >
+            <label>
+              מ
+              <input type="date" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} required />
+            </label>
+            <label>
+              עד
+              <input type="date" value={customTo} onChange={(event) => setCustomTo(event.target.value)} required />
+            </label>
+            <button className="btn btn-primary" type="submit">הצגה</button>
+          </form>
+        ) : null}
+
+        <HeroCharts board={board} trailing={trailing} aum={primary.find((kpi) => kpi.id === 'aum') ?? null} />
+
+        <section className="kpi-grid kpi-primary">
+          {primary.map((kpi, index) => (
+            <KpiCard
+              key={kpi.id}
+              kpi={kpi}
+              index={index}
+              clientCount={data.clientCount}
+              raisesYear={raisesYear}
+              trailing={trailing}
+            />
+          ))}
+        </section>
+        <p className="dash-footnote">
+          כל מדדי הצפי = נקלט החודש + עסקאות ממתינות, נטו אחרי 10% הוצאות מטה, 50% חלק שותף ו־18% מע״מ.
+        </p>
+
+        <section className="kpi-grid metric-strip" aria-label="מדדים נוספים">
+          {secondary.map((kpi) => <MetricTile key={kpi.id} kpi={kpi} />)}
+        </section>
+
+        <Targets board={board} />
+        <div className="ops-row">
+          <Pipeline board={board} />
+          <Activity board={board} />
+        </div>
+        <Charts board={board} />
+
+        <section className="panel">
+          <h2>עסקאות אחרונות</h2>
+          {data.recentDeals.length === 0 ? <p className="today-line">אין עסקאות להצגה</p> : (
+            <ul className="compact-list">
+              {data.recentDeals.slice(0, 3).map((deal) => (
+                <li key={deal.id}>
+                  <Link href={`/deals?deal=${deal.id}`}>
+                    <span>{deal.clientName}</span>
+                    <small dir="ltr">{formatDashboardIls(deal.amount)}</small>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
@@ -192,55 +212,70 @@ function shownAmount(kpi: BoardKpi): string {
   return kpi.unit === 'count' ? formatCount(kpi.value) : formatDashboardIls(kpi.value);
 }
 
-function sparkValues(kpi: BoardKpi, charts: DashboardBoard['charts']): number[] | null {
-  const series = kpi.id === 'aum'
-    ? charts.aum.map((point) => point.value)
-    : kpi.id === 'trailing'
-      ? charts.income.map((point) => point.trailing)
-      : kpi.id === 'netRaise'
-          ? charts.gathering.map((point) => point.raises - point.redemptions)
-          : [];
-  return series.length >= 2 ? series : null;
+function ShownAmount({ kpi }: { kpi: BoardKpi }) {
+  if (kpi.missing) return '—';
+  if (kpi.unit === 'count') return <AnimatedNumber value={kpi.value} format={(value) => formatCount(Math.round(value))} />;
+  return <AnimatedNumber value={kpi.value} format={(value) => formatDashboardIls(value)} />;
 }
 
-function Sparkline({ values }: { values: number[] }) {
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const width = 120;
-  const height = 28;
-  const path = values.map((value, index) => {
-    const x = (index / (values.length - 1)) * width;
-    const y = height - 2 - ((value - min) / span) * (height - 4);
-    return `${index === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
-  }).join(' ');
-  return (
-    <svg className="spark" viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-      <path d={path} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  );
+function kpiSubtitle(
+  kpi: BoardKpi,
+  extras: { clientCount: number; raisesYear: BoardKpi | null; trailing: BoardKpi | null },
+): string | null {
+  if (kpi.id === 'aum') return `${formatCount(extras.clientCount)} לקוחות`;
+  if (kpi.id === 'netRaise') {
+    if (extras.raisesYear && !extras.raisesYear.missing) {
+      return `מתחילת השנה: ${formatDashboardIls(extras.raisesYear.value)}`;
+    }
+    return kpi.note;
+  }
+  if (kpi.id === 'scopeForecast' && kpi.split) {
+    return `נקלט: ${formatIls(kpi.split.absorbed)} · ממתין: ${formatIls(kpi.split.pending)}`;
+  }
+  if (kpi.id === 'trailingAdd') {
+    if (extras.trailing && !extras.trailing.missing) {
+      return `בסיס נפרעים חודשי: ${formatDashboardIls(extras.trailing.value)}`;
+    }
+    return kpi.split ? `נקלט: ${formatIls(kpi.split.absorbed)} · ממתין: ${formatIls(kpi.split.pending)}` : null;
+  }
+  if (kpi.id === 'partnerReward' && kpi.split) {
+    return `נקלט: ${formatIls(kpi.split.absorbed)} · ממתין: ${formatIls(kpi.split.pending)}`;
+  }
+  return kpi.note;
 }
 
-function KpiCard({ kpi, charts }: { kpi: BoardKpi; charts: DashboardBoard['charts'] }) {
+function needsFormulaTip(kpi: BoardKpi): boolean {
+  return kpi.id === 'scopeForecast' || kpi.id === 'trailingAdd' || kpi.id === 'partnerReward';
+}
+
+function KpiCard({
+  kpi,
+  index,
+  clientCount,
+  raisesYear,
+  trailing,
+}: {
+  kpi: BoardKpi;
+  index: number;
+  clientCount: number;
+  raisesYear: BoardKpi | null;
+  trailing: BoardKpi | null;
+}) {
   const labelId = useId();
   const valueId = useId();
-  const history = sparkValues(kpi, charts);
+  const subtitle = kpiSubtitle(kpi, { clientCount, raisesYear, trailing });
   return (
-    <article className="panel kpi kpi-primary">
+    <article className="panel kpi kpi-primary tile rise" style={{ animationDelay: `${index * 40}ms` }}>
       <div className="kpi-head">
         <h2 id={labelId} className="kpi-label">{kpi.label}</h2>
-        <HelpTip text={kpi.missing ? 'אין נתונים לתקופה' : kpi.explanation} />
+        {needsFormulaTip(kpi) ? <HelpTip text={kpi.missing ? 'אין נתונים לתקופה' : kpi.explanation} /> : null}
       </div>
       <Link id={valueId} href={kpi.href} className="kpi-value" aria-labelledby={`${labelId} ${valueId}`}>
-        {shownAmount(kpi)}
+        <ShownAmount kpi={kpi} />
       </Link>
+      {subtitle ? <p className="kpi-sub">{subtitle}</p> : null}
+      {kpi.id === 'netRaise' && kpi.note && subtitle !== kpi.note ? <p className="kpi-sub">{kpi.note}</p> : null}
       <Delta delta={kpi.delta} />
-      {history ? <Sparkline values={history} /> : null}
-      {kpi.subLabel != null && kpi.subValue != null ? (
-        <p className="kpi-sub">{kpi.subLabel} {formatDashboardIls(kpi.subValue)}</p>
-      ) : null}
-      {kpi.note ? <p className="kpi-sub">{kpi.note}</p> : null}
-      {kpi.split ? <SplitLine split={kpi.split} /> : null}
     </article>
   );
 }
@@ -266,13 +301,13 @@ function MetricTile({ kpi }: { kpi: BoardKpi }) {
         <HelpTip text={tip} />
       </div>
       {opensBreakdown ? (
-        <p id={valueId} className="metric-value">{shownAmount(kpi)}</p>
+        <p id={valueId} className="metric-value"><ShownAmount kpi={kpi} /></p>
       ) : (
         <Link id={valueId} href={kpi.href} className="metric-value" aria-labelledby={`${labelId} ${valueId}`}>
-          {shownAmount(kpi)}
+          <ShownAmount kpi={kpi} />
         </Link>
       )}
-      <Delta delta={kpi.delta} withTip={false} />
+      <Delta delta={kpi.delta} />
       {kpi.subLabel != null && kpi.subValue != null ? (
         <p className="kpi-sub">{kpi.subLabel} {kpi.id === 'clients' ? formatCount(kpi.subValue) : formatDashboardIls(kpi.subValue)}</p>
       ) : null}
@@ -281,7 +316,6 @@ function MetricTile({ kpi }: { kpi: BoardKpi }) {
         <p className="kpi-expected">
           <span>{kpi.id === 'scope' ? labels.basis.expectedDeals : labels.basis.pendingDeals}</span>
           <strong>{kpi.expected.missing ? '—' : formatDashboardIls(kpi.expected.value)}</strong>
-          {kpi.id === 'scope' ? <HelpTip text={labels.basis.notInHeadline} /> : null}
         </p>
       ) : null}
       {open ? (
@@ -374,22 +408,12 @@ function BreakdownBlock({
   );
 }
 
-function SplitLine({ split }: { split: { absorbed: number; pending: number } }) {
-  return (
-    <p className="kpi-split">
-      {labels.basis.absorbedMonth}: {formatIls(split.absorbed)} | {labels.basis.pendingDeals}: {formatIls(split.pending)}
-    </p>
-  );
-}
-
-function Delta({ delta, withTip = true }: { delta: BoardDelta; withTip?: boolean }) {
-  if (delta.direction === 'flat' && delta.percent == null) return null;
+function Delta({ delta }: { delta: BoardDelta }) {
+  if (delta.percent == null) return null;
   const arrow = delta.direction === 'down' ? '▼' : delta.direction === 'up' ? '▲' : '■';
-  const text = delta.percent == null ? arrow : `${arrow} ${formatPercent(Math.abs(delta.percent))}`;
   return (
-    <p className={`kpi-delta delta-${delta.tone}`}>
-      <span>{text}</span>
-      {withTip ? <HelpTip text="לעומת התקופה המקבילה הקודמת" /> : null}
+    <p className={`kpi-delta delta delta-${delta.tone}${delta.tone === 'good' ? ' good' : delta.tone === 'bad' ? ' bad' : ''}`}>
+      <span>{arrow} {formatPercent(Math.abs(delta.percent))}</span>
     </p>
   );
 }
@@ -527,28 +551,24 @@ function Pipeline({ board }: { board: Dashboard['board'] }) {
             <span>עסקאות פתוחות</span>
             <strong>{formatCount(pipeline.openCount)}</strong>
           </Link>
-          <HelpTip text={pipeline.explanation} />
         </div>
         <div>
           <Link href={pipeline.href}>
             <span>פוטנציאל גיוס</span>
             <strong>{formatDashboardIls(pipeline.potential)}</strong>
           </Link>
-          <HelpTip text={pipeline.explanation} />
         </div>
         <div>
           <Link href={pipeline.waiting.href}>
             <span>ממתינים להחלטה</span>
             <strong>{formatCount(pipeline.waiting.count)}</strong>
           </Link>
-          <HelpTip text={pipeline.waiting.explanation} />
         </div>
         <div>
           <Link href={pipeline.closing.href}>
             <span>{pipeline.closing.label}</span>
             <strong>{formatCount(pipeline.closing.count)}</strong>
           </Link>
-          <HelpTip text={pipeline.closing.explanation} />
         </div>
       </div>
       <ul className="status-chips">
@@ -582,12 +602,10 @@ function Activity({ board }: { board: Dashboard['board'] }) {
         <span className="count-chip">מעקבים <strong>{formatCount(activity.followUps.length)}</strong></span>
         <Link className="count-chip" href={board.salesFollowUps.href}>
           פולואפים <strong>{formatCount(board.salesFollowUps.count)}</strong>
-          <HelpTip text={board.salesFollowUps.explanation} />
         </Link>
         <Link className={`count-chip${activity.overdueCount > 0 ? ' danger' : ''}`} href={activity.overdueHref}>
           באיחור <strong>{formatCount(activity.overdueCount)}</strong>
         </Link>
-        <HelpTip text="משימות ומעקבים שמועדן עבר ועדיין פתוחות" />
       </div>
       <ActivityList title="פגישות היום" rows={activity.meetings} empty="אין פגישות היום" moreHref="/today" />
       <ActivityList title="משימות היום" rows={activity.tasks} empty="אין משימות להיום" moreHref={tasksToday?.href ?? '/tasks?due=today'} />
@@ -681,10 +699,116 @@ function TrackFilter({ tracks }: { tracks: Array<{ id: string; name: string }> }
   );
 }
 
+function HeroCharts({
+  board,
+  trailing,
+  aum,
+}: {
+  board: Dashboard['board'];
+  trailing: BoardKpi | null;
+  aum: BoardKpi | null;
+}) {
+  const charts = board.charts;
+  const incomeReady = chartHasMoney(charts.income);
+  const lastIncome = charts.income[charts.income.length - 1];
+  const yearTrailing = charts.income.reduce((sum, point) => sum + point.trailing, 0);
+  const yearScope = charts.income.reduce((sum, point) => sum + point.scope, 0);
+  const partner = board.kpis.find((kpi) => kpi.id === 'partnerReward');
+  const scopeForecast = board.kpis.find((kpi) => kpi.id === 'scopeForecast');
+  const trailingAdd = board.kpis.find((kpi) => kpi.id === 'trailingAdd');
+  const targetDefined = board.revenue.defined || board.recruitment.defined;
+  const targetPercent = board.revenue.defined ? board.revenue.percent : board.recruitment.percent;
+  const compositionTotal = Math.max(0, (scopeForecast?.value ?? 0) + (trailingAdd?.value ?? 0));
+  const compositionPercent = compositionTotal > 0
+    ? Math.round(((scopeForecast?.value ?? 0) / compositionTotal) * 1000) / 10
+    : aum && !aum.missing && aum.value > 0
+      ? 100
+      : 0;
+  const ringPercent = targetDefined ? targetPercent : compositionPercent;
+  const ringFigure = targetDefined
+    ? formatPercent(targetPercent)
+    : formatDashboardIls(partner?.value ?? compositionTotal);
+  const ringCaption = targetDefined
+    ? (board.revenue.defined ? 'מול יעד ההכנסה' : 'מול יעד הגיוס')
+    : 'היקף מול נפרעים';
+  const ringTitle = targetDefined ? 'התקדמות מול יעד החודש' : 'הרכב תגמול החודש';
+  const ringSub = targetDefined
+    ? (board.revenue.defined
+      ? `${formatDashboardIls(board.revenue.actual)} מתוך ${formatDashboardIls(board.revenue.target)}`
+      : `${formatDashboardIls(board.recruitment.actual)} מתוך ${formatDashboardIls(board.recruitment.target)}`)
+    : `היקף ${formatDashboardIls(scopeForecast?.value ?? 0)} · נפרעים ${formatDashboardIls(trailingAdd?.value ?? 0)}`;
+
+  return (
+    <section className="hero-charts">
+      <article className={incomeReady ? 'panel chart-card hero-chart-card' : 'panel chart-card hero-chart-card is-empty'}>
+        <div className="hero-chart-head">
+          <div>
+            <h2>
+              הכנסה חודשית
+              <HelpTip text="נפרעים נטו מול עמלת היקף בפועל. צפוי לא נכנס לתרשים." />
+            </h2>
+            <p className="chart-kicker">הכנסות וגיוסים — 12 חודשים</p>
+          </div>
+          <div className="chart-summary-pill">
+            <span>הכנסה חודשית מנפרעים</span>
+            <strong>{trailing && !trailing.missing ? formatDashboardIls(trailing.value) : formatDashboardIls(lastIncome?.trailing ?? 0)}</strong>
+            <span>לשנה</span>
+            <strong>{trailing?.subValue != null ? formatDashboardIls(trailing.subValue) : formatDashboardIls(yearTrailing)}</strong>
+          </div>
+        </div>
+        {incomeReady ? <StackedBars glossy points={charts.income} leftLabel="נפרעים" rightLabel="עמלות היקף" /> : <p className="today-line">{EMPTY_CHART}</p>}
+        <details className="chart-table">
+          <summary>הצג טבלת נתונים</summary>
+          <table>
+            <thead>
+              <tr>
+                <th>חודש</th>
+                <th>נפרעים</th>
+                <th>עמלות היקף</th>
+                <th>גיוסים</th>
+              </tr>
+            </thead>
+            <tbody>
+              {charts.income.map((point, index) => {
+                const gathering = charts.gathering[index];
+                return (
+                  <tr key={point.month}>
+                    <td>{shortMonth(point.month)}</td>
+                    <td>{formatDashboardIls(point.trailing)}</td>
+                    <td>{formatDashboardIls(point.scope)}</td>
+                    <td>{formatDashboardIls(gathering?.raises ?? 0)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th>סה״כ</th>
+                <td>{formatDashboardIls(yearTrailing)}</td>
+                <td>{formatDashboardIls(yearScope)}</td>
+                <td>{formatDashboardIls(charts.gathering.reduce((sum, point) => sum + point.raises, 0))}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </details>
+      </article>
+      <article className="panel chart-card hero-ring-card">
+        <h2>{ringTitle}</h2>
+        <HeroRing
+          percent={ringPercent}
+          figure={ringFigure}
+          caption={ringCaption}
+          label={ringTitle}
+        />
+        <p className="hero-ring-sub">{ringSub}</p>
+      </article>
+    </section>
+  );
+}
+
 function Charts({ board }: { board: Dashboard['board'] }) {
   const charts = board.charts;
   const aumReady = charts.aum.length >= 1 && chartHasMoney(charts.aum);
-  const incomeReady = chartHasMoney(charts.income);
   const gatheringReady = chartHasMoney(charts.gathering);
   const productReady = charts.byProduct.some((item) => item.amount !== 0);
   const institutionReady = charts.byInstitution.some((item) => item.amount !== 0);
@@ -695,10 +819,6 @@ function Charts({ board }: { board: Dashboard['board'] }) {
         <h2>נכסים לאורך זמן<HelpTip text="כל נקודה היא סכום היתרה האחרונה של הנכסים הפעילים באותו תאריך." /></h2>
         {aumReady ? <AreaChart points={charts.aum} /> : <p className="today-line">{EMPTY_CHART}</p>}
         {charts.aum.length === 1 ? <p className="today-line">צריך יתרה בשני תאריכים לפחות כדי להציג מגמה</p> : null}
-      </article>
-      <article className={incomeReady ? 'panel chart-card' : 'panel chart-card is-empty'}>
-        <h2>הכנסה חודשית<HelpTip text="נפרעים נטו מול עמלת היקף בפועל. צפוי לא נכנס לתרשים." /></h2>
-        {incomeReady ? <StackedBars points={charts.income} leftLabel="נפרעים" rightLabel="עמלות היקף" /> : <p className="today-line">{EMPTY_CHART}</p>}
       </article>
       <article className={gatheringReady ? 'panel chart-card' : 'panel chart-card is-empty'}>
         <h2>גיוסים מול פדיונות<HelpTip text="גיוסים לפי תאריך העסקה, פדיונות לפי ביטול מוצר או עזיבת לקוח." /></h2>

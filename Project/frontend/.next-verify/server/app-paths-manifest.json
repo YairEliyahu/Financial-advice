@@ -1,0 +1,16 @@
+{
+  "/_not-found/page": "app/_not-found/page.js",
+  "/dashboard/page": "app/dashboard/page.js",
+  "/agreement/page": "app/agreement/page.js",
+  "/clients/page": "app/clients/page.js",
+  "/expected/page": "app/expected/page.js",
+  "/deals/page": "app/deals/page.js",
+  "/forecast/page": "app/forecast/page.js",
+  "/page": "app/page.js",
+  "/portfolio/page": "app/portfolio/page.js",
+  "/settings/page": "app/settings/page.js",
+  "/import/page": "app/import/page.js",
+  "/targets/page": "app/targets/page.js",
+  "/tasks/page": "app/tasks/page.js",
+  "/today/page": "app/today/page.js"
+}

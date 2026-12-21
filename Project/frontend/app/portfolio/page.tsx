@@ -9,13 +9,14 @@ const BreakdownChart = dynamic(
   () => import('../../components/BreakdownChart').then((mod) => mod.BreakdownChart),
   { loading: () => <div className="chart-frame" aria-hidden="true" /> },
 );
+import { AnimatedNumber } from '../../components/AnimatedNumber';
 import { HelpTip } from '../../components/HelpTip';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { RefetchMark } from '../../components/RefetchMark';
 import { Shell } from '../../components/Shell';
 import { TableSkeleton } from '../../components/TableSkeleton';
 import { usePortfolio } from '../../hooks/useAppData';
-import { formatCount, formatPercent } from '../../lib/format';
+import { formatCount, formatIls, formatPercent } from '../../lib/format';
 import type { PortfolioBreakdown, PortfolioRow } from '../../lib/endpoints';
 
 const text = labels.portfolio;
@@ -41,7 +42,7 @@ function PortfolioBody() {
           </h1>
           <p className="summary">{text.explanation}</p>
         </div>
-        <div className="segmented" role="tablist" aria-label={text.title}>
+        <div className="segmented seg" role="tablist" aria-label={text.title}>
           <button
             type="button"
             role="tab"
@@ -85,7 +86,43 @@ function Breakdown({ data }: { data: PortfolioBreakdown }) {
   }
   const max = Math.max(...data.rows.map((row) => row.amountAgorot), 1);
   return (
-    <section className="panel rise">
+    <>
+      <section className="kpi-grid portfolio-kpis" aria-label={text.title}>
+        <article className="panel tile">
+          <p className="kpi-label">
+            {text.amount}
+            <HelpTip text={data.explanation} />
+          </p>
+          <p className="kpi-value">
+            <AnimatedNumber
+              value={data.totalAgorot / 100}
+              format={(value) => (Math.abs(value - data.totalAgorot / 100) < 0.005 ? data.totalLabel : formatIls(value))}
+            />
+          </p>
+        </article>
+        <article className="panel tile">
+          <p className="kpi-label">
+            {text.clients}
+            <HelpTip text={data.clientsExplanation} />
+          </p>
+          <p className="kpi-value"><AnimatedNumber value={data.totalClients} format={(value) => formatCount(Math.round(value))} /></p>
+        </article>
+        <article className="panel tile">
+          <p className="kpi-label">
+            {text.holdings}
+            <HelpTip text={data.holdingsExplanation} />
+          </p>
+          <p className="kpi-value"><AnimatedNumber value={data.totalHoldings} format={(value) => formatCount(Math.round(value))} /></p>
+        </article>
+        <article className="panel tile">
+          <p className="kpi-label">
+            {text.share}
+            <HelpTip text={data.shareExplanation} />
+          </p>
+          <p className="kpi-value"><AnimatedNumber value={data.totalPercent} format={formatPercent} /></p>
+        </article>
+      </section>
+      <section className="panel rise portfolio-board">
       <BreakdownChart
         rows={data.rows.map((row) => ({ name: row.name, value: row.amountAgorot, label: row.amountLabel }))}
       />
@@ -94,7 +131,7 @@ function Breakdown({ data }: { data: PortfolioBreakdown }) {
           <li key={row.id}>
             <div className="share-meta">
               <DrillLink row={row} dimension={data.dimension} />
-              <strong>
+              <strong className="num">
                 {row.amountLabel}
                 <HelpTip text={data.explanation} />
               </strong>
@@ -105,8 +142,10 @@ function Breakdown({ data }: { data: PortfolioBreakdown }) {
           </li>
         ))}
       </ul>
+      </section>
+      <section className="panel rise portfolio-table-card">
       <div className="table-scroll">
-        <table className="data-table">
+        <table className="data-table portfolio-table">
           <thead>
             <tr>
               <th>{nameLabel}</th>
@@ -134,23 +173,24 @@ function Breakdown({ data }: { data: PortfolioBreakdown }) {
                 <td data-label={nameLabel}>
                   <DrillLink row={row} dimension={data.dimension} />
                 </td>
-                <td className="num" data-label={text.amount}>{row.amountLabel}</td>
-                <td className="num" data-label={text.clients}>{formatCount(row.clientCount)}</td>
-                <td className="num" data-label={text.holdings}>{formatCount(row.holdingCount)}</td>
-                <td className="num" data-label={text.share}>{formatPercent(row.percent)}</td>
+                <td className="num tabular-nums" data-label={text.amount}>{row.amountLabel}</td>
+                <td className="num tabular-nums" data-label={text.clients}>{formatCount(row.clientCount)}</td>
+                <td className="num tabular-nums" data-label={text.holdings}>{formatCount(row.holdingCount)}</td>
+                <td className="num tabular-nums" data-label={text.share}>{formatPercent(row.percent)}</td>
               </tr>
             ))}
             <tr className="total-row">
               <td data-label={nameLabel}>{text.total}</td>
-              <td className="num" data-label={text.amount}>{data.totalLabel}</td>
-              <td className="num" data-label={text.clients}>{formatCount(data.totalClients)}</td>
-              <td className="num" data-label={text.holdings}>{formatCount(data.totalHoldings)}</td>
-              <td className="num" data-label={text.share}>{formatPercent(data.totalPercent)}</td>
+              <td className="num tabular-nums" data-label={text.amount}>{data.totalLabel}</td>
+              <td className="num tabular-nums" data-label={text.clients}>{formatCount(data.totalClients)}</td>
+              <td className="num tabular-nums" data-label={text.holdings}>{formatCount(data.totalHoldings)}</td>
+              <td className="num tabular-nums" data-label={text.share}>{formatPercent(data.totalPercent)}</td>
             </tr>
           </tbody>
         </table>
       </div>
-    </section>
+      </section>
+    </>
   );
 }
 

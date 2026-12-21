@@ -42,7 +42,7 @@ export function DepositKindFields({
         <span id={labelId}>{labels.deposits.choiceLabel}</span>
         <HelpTip text={labels.deposits.choiceHelp} />
       </div>
-      <div className="segmented" role="group" aria-labelledby={labelId}>
+      <div className="segmented seg" role="group" aria-labelledby={labelId}>
         {choices.map((choice) => (
           <button
             key={choice.id}

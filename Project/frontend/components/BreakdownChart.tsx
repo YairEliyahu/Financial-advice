@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bar, BarChart, Cell, Tooltip, XAxis, YAxis } from 'recharts';
 
-const SERIES = ['#0F2A44', '#8A6A2F', '#3E5C78', '#6D8294', '#C3B089', '#1E3F4C'];
+const SERIES = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)', 'var(--chart-6)'];
 
 export interface BreakdownPoint {
   name: string;
@@ -21,7 +21,7 @@ function ChartTip({
   const row = payload?.[0]?.payload;
   if (!active || !row) return null;
   return (
-    <div className="chart-tip" dir="rtl">
+    <div className="chart-tip tip" dir="rtl">
       <strong>{row.name}</strong>
       <span>{row.label}</span>
     </div>
@@ -31,6 +31,7 @@ function ChartTip({
 export function BreakdownChart({ rows }: { rows: BreakdownPoint[] }) {
   const frame = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(320);
+  const [reduceMotion, setReduceMotion] = useState(false);
   const data = rows.slice(0, 6).map((row) => ({
     ...row,
     short: row.name.length > 16 ? `${row.name.slice(0, 15)}…` : row.name,
@@ -46,24 +47,44 @@ export function BreakdownChart({ rows }: { rows: BreakdownPoint[] }) {
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setReduceMotion(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+
   if (data.length === 0) return null;
   return (
-    <div className="chart-frame" ref={frame}>
+    <div className="chart-frame glass-chart" ref={frame}>
       <BarChart width={width} height={200} data={data} layout="vertical" margin={{ top: 4, right: 12, left: 4, bottom: 4 }}>
+        <defs>
+          {data.map((row, index) => {
+            const color = SERIES[index % SERIES.length] ?? 'var(--cat-1)';
+            return (
+              <linearGradient key={row.name} id={`glass-bar-${index}`} x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.32" />
+                <stop offset="55%" stopColor={color} stopOpacity="0.95" />
+                <stop offset="100%" stopColor={color} stopOpacity="0.38" />
+              </linearGradient>
+            );
+          })}
+        </defs>
         <XAxis type="number" hide />
         <YAxis
           type="category"
           dataKey="short"
           orientation="right"
           width={108}
-          tick={{ fill: '#3E4C5C', fontSize: 12 }}
+          tick={{ fill: 'var(--muted)', fontSize: 12 }}
           axisLine={false}
           tickLine={false}
         />
-        <Tooltip content={<ChartTip />} cursor={{ fill: 'rgba(15, 42, 68, 0.04)' }} />
-        <Bar dataKey="value" radius={[6, 0, 0, 6]} maxBarSize={16} isAnimationActive={false}>
+        <Tooltip content={<ChartTip />} cursor={{ fill: 'var(--chip)' }} />
+        <Bar dataKey="value" radius={[8, 8, 8, 8]} maxBarSize={16} isAnimationActive={!reduceMotion} animationDuration={650} animationEasing="ease-out">
           {data.map((row, index) => (
-            <Cell key={row.name} fill={SERIES[index % SERIES.length]} />
+            <Cell key={row.name} fill={`url(#glass-bar-${index})`} />
           ))}
         </Bar>
       </BarChart>

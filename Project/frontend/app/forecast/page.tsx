@@ -3,6 +3,7 @@
 import { Suspense, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { labels, productName } from '../../../shared/labels';
+import { AnimatedNumber } from '../../components/AnimatedNumber';
 import { HelpTip } from '../../components/HelpTip';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { RefetchMark } from '../../components/RefetchMark';
@@ -34,13 +35,25 @@ interface Forecast {
   totals: Money;
 }
 
-function shekels(agorot: string) {
-  const value = BigInt(agorot);
+function formatAgorot(agorot: string | number) {
+  const value = typeof agorot === 'number' ? BigInt(Math.round(agorot)) : BigInt(agorot);
   const negative = value < BigInt(0);
   const abs = negative ? -value : value;
   const whole = (abs / BigInt(100)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const fraction = (abs % BigInt(100)).toString().padStart(2, '0');
-  return <span className="ils">{`${negative ? '-' : ''}${whole}.${fraction} ₪`}</span>;
+  return `${negative ? '-' : ''}${whole}.${fraction} ₪`;
+}
+
+function shekels(agorot: string) {
+  return <span className="ils">{formatAgorot(agorot)}</span>;
+}
+
+function HeroShekels({ agorot }: { agorot: string }) {
+  return (
+    <span className="ils">
+      <AnimatedNumber value={Number(agorot)} format={(value) => formatAgorot(value)} />
+    </span>
+  );
 }
 
 export default function ForecastPage() {
@@ -88,14 +101,16 @@ function ForecastBody() {
           </h1>
           <HelpTip text={forecast?.explanation || text.explanation} />
         </div>
-        <div className="head-actions">
-          <label htmlFor="forecast-year">{text.year}</label>
-          <input
-            id="forecast-year"
-            inputMode="numeric"
-            value={year || (forecast ? String(forecast.year) : '')}
-            onChange={(event) => setYear(event.target.value.replace(/\D/g, '').slice(0, 4))}
-          />
+        <div className="head-actions forecast-controls">
+          <div className="seg forecast-year-seg glass">
+            <label htmlFor="forecast-year">{text.year}</label>
+            <input
+              id="forecast-year"
+              inputMode="numeric"
+              value={year || (forecast ? String(forecast.year) : '')}
+              onChange={(event) => setYear(event.target.value.replace(/\D/g, '').slice(0, 4))}
+            />
+          </div>
           <button className="btn btn-secondary" type="button" onClick={() => void onExport()} disabled={!forecast}>
             {text.export}
           </button>
@@ -105,7 +120,26 @@ function ForecastBody() {
       {forecastQuery.isPending ? <LoadingIndicator /> : null}
       {forecast && forecast.rows.length === 0 ? <p className="empty">{text.empty}</p> : null}
       {forecast && forecast.rows.length > 0 ? (
-        <div className="table-scroll card">
+        <section className="forecast-hero kpi-grid" aria-label="סיכום התחזית">
+          <article className="panel tile">
+            <p className="kpi-label">{text.scopeNet}</p>
+            <p className="kpi-value"><HeroShekels agorot={forecast.totals.scopeNetAgorot} /></p>
+            <p className="kpi-sub">{text.scopeInvoice} {shekels(forecast.totals.scopeInvoiceAgorot)}</p>
+          </article>
+          <article className="panel tile">
+            <p className="kpi-label">{text.trailingAnnualNet}</p>
+            <p className="kpi-value"><HeroShekels agorot={forecast.totals.trailingNetAgorot} /></p>
+            <p className="kpi-sub">{text.trailingAnnualInvoice} {shekels(forecast.totals.trailingInvoiceAgorot)}</p>
+          </article>
+          <article className="panel tile">
+            <p className="kpi-label">{text.totalNet}</p>
+            <p className="kpi-value"><HeroShekels agorot={forecast.totals.totalNetAgorot} /></p>
+            <p className="kpi-sub">{text.totalInvoice} {shekels(forecast.totals.totalInvoiceAgorot)}</p>
+          </article>
+        </section>
+      ) : null}
+      {forecast && forecast.rows.length > 0 ? (
+        <div className="table-scroll card forecast-card">
           <div className="forecast-legend" role="group" aria-label="בסיס העמודות">
             <span>היקף<HelpTip text={text.scopeBasis} /></span>
             <span>נפרעים<HelpTip text={text.trailingBasis} /></span>

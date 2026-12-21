@@ -58,14 +58,14 @@ test('structured product form and rate units', async ({ page }, info) => {
   const portfolio = before.filter((rate) => rate.productName === 'ניהול תיקים' && rate.kind === 'trailing').map((rate) => rate.rateValue);
   expect(portfolio.length).toBeGreaterThan(0);
   const row = page.locator('tr', { hasText: 'ניהול תיקים' }).filter({ hasText: 'שכר בסיס' }).first();
-  await row.getByLabel('תקופה').selectOption('annual');
-  await row.locator('select[aria-label="בסיס"]').first().selectOption('gross');
+  await row.getByRole('group', { name: 'תקופה' }).getByRole('button', { name: 'שנתי' }).click();
+  await row.getByRole('group', { name: 'בסיס' }).getByRole('button', { name: 'ברוטו' }).click();
   const rateInput = row.locator('input').first();
   await expect(rateInput).toHaveValue('0.35');
   await tap(row.getByRole('button', { name: 'שמירה' }));
   await expect(row.getByRole('status')).toContainText('נשמר: 0.35% שנתי ברוטו');
   await expect(row.getByRole('status')).toContainText('חודשי נטו');
-  await expect(row.getByLabel('תקופה')).toHaveValue('annual');
+  await expect(row.getByRole('group', { name: 'תקופה' }).getByRole('button', { name: 'שנתי' })).toHaveAttribute('aria-pressed', 'true');
   await expect(rateInput).toHaveValue('0.35');
   const after = await rates(page);
   expect(after.filter((rate) => rate.productName === 'ניהול תיקים' && rate.kind === 'trailing').map((rate) => rate.rateValue)).toEqual(portfolio);

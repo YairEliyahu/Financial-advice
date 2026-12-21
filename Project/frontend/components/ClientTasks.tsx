@@ -132,7 +132,7 @@ export function ClientTasks({ clientId }: { clientId: string }) {
                 {task.overdue ? <span className="task-flag"> · {text.overdue}</span> : null}
               </p>
             </div>
-            <PendingButton className="btn btn-ghost" type="button" pending={complete.isPending} onClick={() => void markDone(task.id)}>
+            <PendingButton className="btn btn-ghost task-done" type="button" pending={complete.isPending} onClick={() => void markDone(task.id)}>
               {text.done}
             </PendingButton>
           </article>

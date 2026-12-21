@@ -109,7 +109,7 @@ function ClientChoice({
   return (
     <div className="client-picker">
       <span id="client-mode-label">לקוח</span>
-      <div className="segmented" role="group" aria-labelledby="client-mode-label" data-testid="client-mode">
+      <div className="segmented seg" role="group" aria-labelledby="client-mode-label" data-testid="client-mode">
         <button type="button" className={mode === 'existing' ? 'active' : undefined} aria-pressed={mode === 'existing'} onClick={() => onMode('existing')}>
           לקוח קיים
         </button>
@@ -152,7 +152,7 @@ function ClientChoice({
           </div>
           <div>
             <span id="acquisition-label">סוג גיוס</span>
-            <div className="segmented" role="group" aria-labelledby="acquisition-label" data-testid="acquisition-type">
+            <div className="segmented seg" role="group" aria-labelledby="acquisition-label" data-testid="acquisition-type">
               <button type="button" className={acquisition === 'גיוס אישי' ? 'active' : undefined} aria-pressed={acquisition === 'גיוס אישי'} onClick={() => onAcquisition('גיוס אישי')}>
                 גיוס אישי
               </button>
@@ -430,7 +430,7 @@ function DealsBody({ today }: { today: string }) {
         </div>
       </header>
       <div className="split-page">
-        <form className="card rise" onSubmit={createDeal}>
+        <form className="card rise deal-form" onSubmit={createDeal}>
           <h2>עסקה חדשה</h2>
           <div className="deal-head">
             <div>
@@ -462,7 +462,7 @@ function DealsBody({ today }: { today: string }) {
             />
             <div className="intake-toggle">
               <span id="intake-label">{labels.intake.choice}</span>
-              <div className="segmented" role="group" aria-labelledby="intake-label" data-testid="intake-toggle">
+              <div className="segmented seg" role="group" aria-labelledby="intake-label" data-testid="intake-toggle">
                 <button
                   type="button"
                   className={intake === 'pending' ? 'active' : undefined}
@@ -533,7 +533,7 @@ function DealsBody({ today }: { today: string }) {
         </form>
         <div className="card-stack">
           <div className="deal-status-tabs">
-            <div className="segmented" role="tablist" aria-label={labels.intake.filter}>
+            <div className="segmented seg" role="tablist" aria-label={labels.intake.filter}>
               <button type="button" role="tab" aria-selected={dealStatus == null} className={dealStatus == null ? 'active' : undefined} onClick={() => selectStatus(null)}>
                 {labels.intake.all} ({dealsQuery.data?.intake.all ?? 0})
               </button>
@@ -643,7 +643,7 @@ function FigureList({
 
 function PreviewCard({ preview }: { preview: Preview }) {
   return (
-    <section>
+    <section className="quote-preview">
       <h3>{labels.howCalculated}</h3>
       {preview.message ? <p className="preview">{preview.message}</p> : null}
       <FigureList
@@ -770,8 +770,8 @@ function DealCard({
   const chipClass = deal.reconciliationStatus === 'DISCREPANCY' ? 'chip warn' : deal.reconciliationStatus === 'MATCHED' ? 'chip ok' : 'chip';
 
   return (
-    <article id={`deal-${deal.id}`} className={focused ? 'card card-focus rise' : 'card rise'}>
-      <div className="row" style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem' }}>
+    <article id={`deal-${deal.id}`} className={`${focused ? 'card card-focus rise' : 'card rise'} deal-card${deal.dealStatus === 'SUBMITTED' ? ' deal-pending' : deal.dealStatus === 'ABSORBED' ? ' deal-absorbed' : ''}`}>
+      <div className="deal-card-head">
         <strong>{deal.clientName}</strong>
         <span>{formatDate(deal.dealDate)}</span>
       </div>

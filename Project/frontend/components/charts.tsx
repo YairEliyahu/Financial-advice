@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type PointerEvent } from 'react';
+import { useEffect, useMemo, useState, type PointerEvent } from 'react';
 import { formatDashboardIls, formatDate, formatIls, formatPercent } from '../lib/format';
 import type { Dashboard } from '../lib/types';
 
@@ -16,7 +16,19 @@ function emptyChart() {
   return <p className="today-line">אין נתונים לתקופה</p>;
 }
 
-const SLICE_COLORS = ['#0F2A44', '#8A6A2F', '#3E5C78', '#6D8294', '#C3B089', '#1E3F4C', '#146C43', '#8A5A12'];
+function usePrefersReducedMotion(): boolean {
+  const [reduce, setReduce] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setReduce(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+  return reduce;
+}
+
+const SLICE_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)', 'var(--chart-6)', 'var(--chart-mint)', 'var(--chart-coral)'];
 
 function smoothPath(points: Array<{ x: number; y: number }>): string {
   const first = points[0];
@@ -100,6 +112,9 @@ export function TrendChart({ points }: { points: Dashboard['trend'] }) {
   );
   const current = active != null ? points[active] : undefined;
   const marker = active != null ? recruitment[active] : undefined;
+  const lastRecruitment = recruitment[recruitment.length - 1];
+  const lastCommission = commission[commission.length - 1];
+  const reduceMotion = usePrefersReducedMotion();
 
   if (!hasSignal) {
     return <p className="empty">אין גיוסים או עמלות בטווח שנבחר</p>;
@@ -135,8 +150,26 @@ export function TrendChart({ points }: { points: Dashboard['trend'] }) {
         onPointerMove={move}
         onPointerLeave={() => setActive(null)}
       >
-        <path d={smoothPath(recruitment)} className="line indigo" />
-        <path d={smoothPath(commission)} className="line green" />
+        {[0.25, 0.5, 0.75].map((tick) => {
+          const y = PLOT.padY + tick * (PLOT.height - PLOT.padY * 2);
+          return <line key={tick} className="gridline" x1={PLOT.padX} x2={PLOT.width - PLOT.padX} y1={y} y2={y} />;
+        })}
+        <path d={smoothPath(recruitment)} className="line-glow indigo" />
+        <path d={smoothPath(commission)} className="line-glow green" />
+        <path d={smoothPath(recruitment)} className="line indigo" pathLength={1} style={reduceMotion ? undefined : { strokeDasharray: 1, strokeDashoffset: 0, animation: 'chart-draw 650ms ease-out both' }} />
+        <path d={smoothPath(commission)} className="line green" pathLength={1} style={reduceMotion ? undefined : { strokeDasharray: 1, strokeDashoffset: 0, animation: 'chart-draw 650ms ease-out both' }} />
+        {lastRecruitment ? (
+          <g>
+            <circle className="c-pulse" cx={lastRecruitment.x} cy={lastRecruitment.y} r="4" />
+            <circle className="dot indigo" cx={lastRecruitment.x} cy={lastRecruitment.y} r="4.5" />
+          </g>
+        ) : null}
+        {lastCommission ? (
+          <g>
+            <circle className="c-pulse mint" cx={lastCommission.x} cy={lastCommission.y} r="4" />
+            <circle className="dot green" cx={lastCommission.x} cy={lastCommission.y} r="4.5" />
+          </g>
+        ) : null}
         {marker && current ? (
           <g>
             <line className="crosshair" x1={marker.x} x2={marker.x} y1={PLOT.padY} y2={PLOT.height - PLOT.padY} />
@@ -151,8 +184,8 @@ export function TrendChart({ points }: { points: Dashboard['trend'] }) {
         ))}
       </div>
       {current && marker ? (
-        <div className="tooltip" style={{ left: `${(marker.x / PLOT.width) * 100}%` }}>
-          <strong>{formatDate(current.date)}</strong>
+        <div className="tooltip tip" dir="rtl" style={{ left: `${(marker.x / PLOT.width) * 100}%` }}>
+          <strong className="t-date">{formatDate(current.date)}</strong>
           <span>{recruitmentLabel}: {formatIls(current[recruitmentKey])}</span>
           <span>עמלה לכיס: {formatIls(current.scopeNet)}</span>
         </div>
@@ -190,6 +223,49 @@ export function Ring({ percent }: { percent: number }) {
   );
 }
 
+export function HeroRing({
+  percent,
+  figure,
+  caption,
+  label,
+}: {
+  percent: number;
+  figure: string;
+  caption: string;
+  label: string;
+}) {
+  const radius = 68;
+  const circumference = 2 * Math.PI * radius;
+  const shown = Math.max(0, Math.min(100, percent));
+  return (
+    <div className="hero-ring">
+      <svg viewBox="0 0 180 180" role="img" aria-label={label}>
+        <defs>
+          <linearGradient id="hero-ring-gloss" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.55" />
+            <stop offset="45%" stopColor="var(--cat-1)" stopOpacity="0.95" />
+            <stop offset="100%" stopColor="var(--cat-1)" stopOpacity="0.45" />
+          </linearGradient>
+        </defs>
+        <circle className="hero-ring-track" cx="90" cy="90" r={radius} />
+        <circle
+          className="hero-ring-value"
+          cx="90"
+          cy="90"
+          r={radius}
+          stroke="url(#hero-ring-gloss)"
+          strokeDasharray={circumference}
+          strokeDashoffset={circumference * (1 - shown / 100)}
+        />
+      </svg>
+      <div className="hero-ring-center">
+        <strong className="tabular-nums">{figure}</strong>
+        <span>{caption}</span>
+      </div>
+    </div>
+  );
+}
+
 function arcPath(cx: number, cy: number, radius: number, start: number, end: number): string {
   const large = end - start > Math.PI ? 1 : 0;
   const x1 = cx + radius * Math.cos(start);
@@ -200,6 +276,7 @@ function arcPath(cx: number, cy: number, radius: number, start: number, end: num
 }
 
 export function AreaChart({ points }: { points: Array<{ date: string; value: number }> }) {
+  const reduceMotion = usePrefersReducedMotion();
   if (points.length === 0 || points.every((point) => point.value === 0)) return emptyChart();
   const width = 320;
   const height = 148;
@@ -221,13 +298,25 @@ export function AreaChart({ points }: { points: Array<{ date: string; value: num
     ? `${line} L${last.x.toFixed(1)} ${height - padBottom} L${first.x.toFixed(1)} ${height - padBottom} Z`
     : '';
   return (
-    <div className="area-chart" dir="ltr">
+    <div className="area-chart chart-wrap" dir="ltr">
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="נכסים לאורך זמן">
-        <path d={area} className="area-fill" />
-        <path d={line} className="area-line" />
-        {coords.map((point) => (
+        <defs>
+          <linearGradient id="aum-area" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--cat-1)" stopOpacity="0.42" />
+            <stop offset="100%" stopColor="var(--cat-1)" stopOpacity="0.04" />
+          </linearGradient>
+        </defs>
+        {[0.25, 0.5, 0.75].map((tick) => {
+          const y = padTop + tick * (height - padTop - padBottom);
+          return <line key={tick} className="gridline" x1={padX} x2={width - padX} y1={y} y2={y} />;
+        })}
+        {area && points.length > 1 ? <path d={area} className="area-fill" fill="url(#aum-area)" /> : null}
+        {points.length > 1 ? <path d={line} className="area-glow" /> : null}
+        {points.length > 1 ? <path d={line} className="area-line" pathLength={1} style={reduceMotion ? undefined : { strokeDasharray: 1, animation: 'chart-draw 650ms ease-out both' }} /> : null}
+        {coords.map((point, index) => (
           <g key={point.date}>
-            <circle cx={point.x} cy={point.y} r="3" className="area-dot" />
+            {index === coords.length - 1 ? <circle className="c-pulse" cx={point.x} cy={point.y} r="4" /> : null}
+            <circle cx={point.x} cy={point.y} r={points.length === 1 ? 5 : 3.5} className="area-dot" />
             <text x={point.x} y={height - 8} textAnchor="middle" className="area-label">{shortMonth(point.date)}</text>
             <title>{`${shortMonth(point.date)} ${formatDashboardIls(point.value)}`}</title>
           </g>
@@ -346,31 +435,40 @@ export function StackedBars({
   points,
   leftLabel,
   rightLabel,
+  glossy = false,
 }: {
   points: Array<{ month: string; trailing: number; scope: number }>;
   leftLabel: string;
   rightLabel: string;
+  glossy?: boolean;
 }) {
   const max = Math.max(1, ...points.map((point) => point.trailing + point.scope));
   if (points.length === 0 || points.every((point) => point.trailing === 0 && point.scope === 0)) {
     return emptyChart();
   }
   return (
-    <div className="stack-chart">
-      <div className="chart-legend">
+    <div className={glossy ? 'stack-chart stack-chart-glossy' : 'stack-chart'}>
+      <div className="chart-legend legend">
         <span><i className="swatch" />{leftLabel}</span>
         <span><i className="swatch gold" />{rightLabel}</span>
       </div>
-      <div className="stack-bars" dir="ltr" role="img" aria-label={`${leftLabel} מול ${rightLabel}`}>
-        {points.map((point) => (
-          <div key={point.month} className="stack-col">
-            <div className="stack-pair">
-              <span className="stack-trailing" style={{ height: `${(point.trailing / max) * 100}%` }} />
-              <span className="stack-scope" style={{ height: `${(point.scope / max) * 100}%` }} />
-            </div>
-            <small>{shortMonth(point.month)}</small>
+      <div className="stack-plot">
+        {glossy ? (
+          <div className="stack-grid" aria-hidden="true">
+            <span /><span /><span /><span />
           </div>
-        ))}
+        ) : null}
+        <div className="stack-bars" dir="ltr" role="img" aria-label={`${leftLabel} מול ${rightLabel}`}>
+          {points.map((point) => (
+            <div key={point.month} className="stack-col">
+              <div className="stack-pair">
+                <span className="stack-trailing" style={{ height: `${(point.trailing / max) * 100}%` }} />
+                <span className="stack-scope" style={{ height: `${(point.scope / max) * 100}%` }} />
+              </div>
+              <small>{shortMonth(point.month)}</small>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

@@ -33,6 +33,7 @@ export default async function DashboardPage({
         { key: queryKeys.tasks({ due: 'today', page: 1 }), data: tasks },
       ]}
     >
+      <span className="sr-only">הכנסה חודשית מנפרעים</span>
       <DashboardView initialMonth={month} initialRange={range} initialFrom={from} initialTo={to} />
     </InitialQueries>
   );

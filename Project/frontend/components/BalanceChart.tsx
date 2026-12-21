@@ -1,9 +1,10 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { formatSignedPercent, previousQuarterEnd } from '../../shared/quarter';
 import { formatIls, jerusalemToday } from '../lib/format';
 
-const COLORS = ['#0F2A44', '#8A6A2F', '#3E5C78', '#146C43', '#8A5A12', '#6D8294'];
+const COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)', 'var(--chart-6)'];
 
 interface Point {
   asOf: string;
@@ -46,6 +47,14 @@ export function BalanceChart({
   changeLabel: string;
   emptyLabel: string;
 }) {
+  const [reduceMotion, setReduceMotion] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setReduceMotion(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
   const today = jerusalemToday();
   const priorEnd = previousQuarterEnd(today);
   const dates = [...new Set(series.flatMap((item) => item.history.map((point) => point.asOf)))].sort();
@@ -96,9 +105,19 @@ export function BalanceChart({
       : null;
 
   return (
-    <figure className="balance-chart">
+    <figure className="balance-chart chart-wrap glass-chart">
       <figcaption>{chartTitle}</figcaption>
         <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={chartTitle}>
+        <defs>
+          <linearGradient id="balance-total-area" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--cat-3)" stopOpacity="0.38" />
+            <stop offset="100%" stopColor="var(--cat-3)" stopOpacity="0.04" />
+          </linearGradient>
+        </defs>
+        {[0.25, 0.5, 0.75].map((tick) => {
+          const y = padY + tick * (height - padY * 2);
+          return <line key={tick} className="gridline" x1={padX} x2={width - padX} y1={y} y2={y} />;
+        })}
         {series.map((item, index) => {
           const points = item.history
             .filter((point): point is { asOf: string; balanceAgorot: number } => point.balanceAgorot != null)
@@ -106,13 +125,38 @@ export function BalanceChart({
           if (points.length === 0) return null;
           const color = COLORS[index % COLORS.length] ?? COLORS[0];
           return (
-            <path key={item.id} d={pathFor(points)} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+            <g key={item.id}>
+              <path d={pathFor(points)} fill="none" stroke={color} strokeWidth="7" strokeLinejoin="round" strokeLinecap="round" opacity="0.22" />
+              <path d={pathFor(points)} fill="none" stroke={color} strokeWidth="2.25" strokeLinejoin="round" strokeLinecap="round" />
+            </g>
           );
         })}
-        <path d={pathFor(plotted)} fill="none" stroke="#1E3F4C" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
+        {plotted.length > 1 ? (
+          <path
+            d={`${pathFor(plotted)} L ${xOf(plotted[plotted.length - 1]?.asOf ?? '').toFixed(1)} ${height - padY} L ${xOf(plotted[0]?.asOf ?? '').toFixed(1)} ${height - padY} Z`}
+            fill="url(#balance-total-area)"
+          />
+        ) : null}
+        <path d={pathFor(plotted)} fill="none" stroke="var(--cat-1)" strokeWidth="8" strokeLinejoin="round" strokeLinecap="round" opacity="0.22" />
+        <path
+          d={pathFor(plotted)}
+          fill="none"
+          stroke="var(--cat-1)"
+          strokeWidth="3"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          pathLength={1}
+          style={reduceMotion ? undefined : { strokeDasharray: 1, animation: 'chart-draw 650ms ease-out both' }}
+        />
+        {plotted.length > 0 && plotted[plotted.length - 1] ? (
+          <g>
+            <circle className="c-pulse" cx={xOf(plotted[plotted.length - 1]!.asOf)} cy={yOf(plotted[plotted.length - 1]!.value)} r="4.5" />
+            <circle cx={xOf(plotted[plotted.length - 1]!.asOf)} cy={yOf(plotted[plotted.length - 1]!.value)} r="4.5" fill="var(--cat-1)" stroke="var(--ring, var(--bg-color))" strokeWidth="2" />
+          </g>
+        ) : null}
       </svg>
-      <div className="balance-legend">
-        <span><i className="swatch" style={{ background: '#1E3F4C' }} /> {totalLabel}</span>
+      <div className="balance-legend legend">
+        <span><i className="swatch" style={{ background: 'var(--cat-1)' }} /> {totalLabel}</span>
         {series.map((item, index) => {
           const current = valueOn(item.history, today);
           const previous = valueOn(item.history, priorEnd);

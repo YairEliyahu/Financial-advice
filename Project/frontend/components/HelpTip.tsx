@@ -1,6 +1,5 @@
 'use client';
 
-import { CircleHelp } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -134,7 +133,10 @@ export function HelpTip({ text, label = 'איך זה מחושב' }: { text: stri
           setOpen((value) => !value);
         }}
       >
-        <CircleHelp aria-hidden="true" size={16} strokeWidth={1.75} />
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M7.90039 8.07954C7.90039 3.30678 15.4004 3.30682 15.4004 8.07955C15.4004 11.4886 11.9913 10.8067 11.9913 14.8976" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M12 19.01L12.01 18.9989" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
       </button>
       {open
         ? createPortal(

@@ -267,7 +267,7 @@ export function ProductBlock({
               <HelpTip text={labels.deposits.existingHelp} />
             </div>
             <div
-              className="segmented"
+              className="segmented seg"
               role="group"
               aria-labelledby={id('deal-target-label')}
               data-testid={index === 0 ? 'deal-target' : `deal-target-${index + 1}`}

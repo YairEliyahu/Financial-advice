@@ -139,7 +139,7 @@ function TargetsBody() {
   }
 
   return (
-    <section>
+    <section className="targets-page">
       <header className="page-head">
         <h1 className="page-title">
           {text.title}
@@ -148,7 +148,7 @@ function TargetsBody() {
         <p className="meta">היעד עומד בכל חודש עד שמשנים אותו. הביצוע הוא הגיוסים של הקבוצה בחודש המוצג.</p>
       </header>
       {error || targets.error ? <p className="error">{error ?? (targets.error instanceof Error ? targets.error.message : '')}</p> : null}
-      <div className="month-nav">
+      <div className="month-nav seg glass">
         <button className="btn btn-ghost" type="button" onClick={() => setMonthKey(shiftMonth(activeMonth || new Date().toISOString().slice(0, 7), -1))}>
           {text.previous}
         </button>
@@ -159,8 +159,8 @@ function TargetsBody() {
       </div>
       {targets.isPending ? <LoadingIndicator /> : null}
       {payload ? (
-        <form onSubmit={(event) => void save(event)}>
-          <table className="data-table">
+        <form className="card targets-board" onSubmit={(event) => void save(event)}>
+          <table className="data-table targets-table">
             <thead>
               <tr>
                 <th>קבוצה</th>
@@ -222,7 +222,7 @@ function TargetsBody() {
         </form>
       ) : null}
       {adding && payload ? (
-        <form className="card" onSubmit={(event) => void addGroup(event)}>
+        <form className="card targets-add" onSubmit={(event) => void addGroup(event)}>
           <h2>קבוצה חדשה</h2>
           <label htmlFor="group-name">שם</label>
           <input id="group-name" value={name} onChange={(event) => setName(event.target.value)} required />

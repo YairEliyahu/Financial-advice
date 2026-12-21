@@ -126,7 +126,7 @@ function TaskGroup({
                 {task.overdue ? <span className="task-flag"> · {text.overdue}</span> : null}
               </p>
             </div>
-            <PendingButton className="btn btn-ghost" type="button" pending={pending} onClick={() => void onDone(task)}>
+            <PendingButton className="btn btn-ghost task-done" type="button" pending={pending} onClick={() => void onDone(task)}>
               {text.done}
             </PendingButton>
           </article>

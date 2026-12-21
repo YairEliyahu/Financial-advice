@@ -1,0 +1,16 @@
+{
+  "/_not-found/page": "/_not-found",
+  "/dashboard/page": "/dashboard",
+  "/agreement/page": "/agreement",
+  "/clients/page": "/clients",
+  "/expected/page": "/expected",
+  "/deals/page": "/deals",
+  "/forecast/page": "/forecast",
+  "/page": "/",
+  "/portfolio/page": "/portfolio",
+  "/settings/page": "/settings",
+  "/import/page": "/import",
+  "/targets/page": "/targets",
+  "/tasks/page": "/tasks",
+  "/today/page": "/today"
+}
