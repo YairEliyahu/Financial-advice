@@ -162,6 +162,7 @@ export interface TaskRow {
   kindName: string;
   title: string;
   dueOn: string;
+  remindOn?: string | null;
   overdue: boolean;
   portfolioQuarter?: string | null;
   progressLabel?: string | null;
@@ -257,6 +258,26 @@ export interface BirthdayList {
 
 export function fetchBirthdays(): Promise<BirthdayList> {
   return api<BirthdayList>('/api/birthdays');
+}
+
+export interface ReminderItem {
+  id: string;
+  kind: 'task' | 'birthday' | 'action' | 'follow_up';
+  title: string;
+  detail: string;
+  occursOn: string;
+  href: string;
+  overdue: boolean;
+}
+
+export interface ReminderList {
+  today: string;
+  count: number;
+  reminders: ReminderItem[];
+}
+
+export function fetchReminders(): Promise<ReminderList> {
+  return api<ReminderList>('/api/reminders');
 }
 
 export function fetchTargets(month?: string) {

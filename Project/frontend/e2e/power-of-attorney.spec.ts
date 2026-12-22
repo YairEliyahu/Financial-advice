@@ -48,8 +48,6 @@ test('a client row opens the card, and ייפוי כוח stays in the product ac
   const row = page.locator('tr', { hasText: name });
   await expect(row).toBeVisible();
 
-  await row.getByRole('checkbox', { name: `בחירת ${name}` }).click();
-  await expect(page.getByRole('dialog', { name: 'כרטיס לקוח' })).toHaveCount(0);
   await row.getByRole('button', { name: 'עוד פעולות', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: 'מחיקת לקוח' })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'כרטיס לקוח' })).toHaveCount(0);
@@ -98,6 +96,9 @@ test('a client row opens the card, and ייפוי כוח stays in the product ac
   await settle(card);
   const saved = card.locator('article.product-row').filter({ has: page.getByTestId('power-of-attorney-badge') });
   await expect(saved.getByTestId('power-of-attorney-badge')).toBeVisible();
+  await expect(saved.getByLabel('יתרה צבורה')).toBeHidden();
+  await saved.getByRole('button', { name: /פתיחת מוצר/ }).click();
+  await expect(saved.getByLabel('יתרה צבורה')).toBeVisible();
   await saved.getByRole('button', { name: /סגירת מוצר/ }).click();
   await expect(saved.getByLabel('יתרה צבורה')).toBeHidden();
   await saved.getByRole('button', { name: /פתיחת מוצר/ }).click();

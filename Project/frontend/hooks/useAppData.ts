@@ -23,6 +23,7 @@ import {
   fetchSources,
   fetchStatuses,
   fetchFollowUps,
+  fetchReminders,
   fetchTargets,
   fetchTaskKinds,
   fetchTasks,
@@ -108,11 +109,15 @@ export function useFeedbackList(filter: { page?: number; q?: string } = {}) {
   });
 }
 
-export function useDashboard(filter: { range: string; month?: string; from?: string; to?: string; track?: string }) {
+export function useDashboard(
+  filter: { range: string; month?: string; from?: string; to?: string; track?: string },
+  enabled = true,
+) {
   return useQuery({
     queryKey: queryKeys.dashboard(filter),
     queryFn: () => fetchDashboard(filter),
     staleTime: DASHBOARD_STALE_TIME,
+    enabled,
     ...paged,
   });
 }
@@ -136,6 +141,14 @@ export function useFollowUps(filter: { status?: string; archived?: boolean }) {
   return useQuery({
     queryKey: queryKeys.followUps(filter),
     queryFn: () => fetchFollowUps(filter),
+  });
+}
+
+export function useReminders() {
+  return useQuery({
+    queryKey: queryKeys.reminders(),
+    queryFn: fetchReminders,
+    refetchInterval: 60_000,
   });
 }
 

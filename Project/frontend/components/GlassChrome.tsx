@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 
 const SPOTLIGHT = '.card, .panel, .tile, .metric-tile';
 const PILL_HOSTS = '.seg, .segmented, .side-nav, .bottom-nav';
+const SEG_PILL_INSET = 3;
 
 function placePills() {
   document.querySelectorAll<HTMLElement>(PILL_HOSTS).forEach((host) => {
@@ -25,9 +26,10 @@ function placePills() {
     }
     const hostBox = host.getBoundingClientRect();
     const box = active.getBoundingClientRect();
-    pill.style.width = `${box.width}px`;
-    pill.style.height = `${box.height}px`;
-    pill.style.transform = `translate(${box.left - hostBox.left}px, ${box.top - hostBox.top}px)`;
+    const inset = host.matches('.seg, .segmented') ? SEG_PILL_INSET : 0;
+    pill.style.width = `${Math.max(0, box.width - inset * 2)}px`;
+    pill.style.height = `${Math.max(0, box.height - inset * 2)}px`;
+    pill.style.transform = `translate(${box.left - hostBox.left - host.clientLeft + inset}px, ${box.top - hostBox.top - host.clientTop + inset}px)`;
   });
 }
 

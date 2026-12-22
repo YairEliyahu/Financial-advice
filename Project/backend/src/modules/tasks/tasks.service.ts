@@ -4,6 +4,7 @@ import { withTenantTransaction } from '../../db/transaction.js';
 import { jerusalemToday } from '../dashboard/dates.js';
 import { syncPortfolioTask } from '../balances/balances.model.js';
 import { pageWindow } from '../pagination.js';
+import { remindOnFromLead, type RemindLead } from './remind.js';
 import * as tasksModel from './tasks.model.js';
 import type { TaskDue } from './tasks.model.js';
 
@@ -68,31 +69,73 @@ export async function listForClient(tenantId: string, clientId: string, now = ne
   });
 }
 
-export async function createForClient(
+export async function createTask(
   tenantId: string,
-  clientId: string,
-  input: { taskKindId: string; title: string; dueOn: string; assetId: string | null },
+  input: {
+    clientId: string | null;
+    taskKindId: string;
+    title: string;
+    dueOn: string;
+    assetId: string | null;
+    remindOn?: string | null;
+    remindLead?: RemindLead;
+  },
   now = new Date(),
 ) {
   const today = jerusalemToday(now);
+  const remindOn = input.remindOn !== undefined ? input.remindOn : remindOnFromLead(input.dueOn, input.remindLead);
   return withTenantTransaction(tenantId, async (db) => {
-    await requireClient(db, clientId);
+    if (input.clientId) await requireClient(db, input.clientId);
+    if (input.assetId && !input.clientId) throw new DomainError('ASSET_NOT_FOUND');
     await requireActiveKind(db, input.taskKindId);
-    if (input.assetId && !(await tasksModel.assetBelongsToClient(db, input.assetId, clientId))) {
+    if (input.assetId && input.clientId && !(await tasksModel.assetBelongsToClient(db, input.assetId, input.clientId))) {
       throw new DomainError('ASSET_NOT_FOUND');
     }
-    const task = await tasksModel.insertTask(db, tenantId, { ...input, clientId });
-    await tasksModel.refreshClientContact(db, clientId, null);
-    const contact = await tasksModel.clientContact(db, clientId);
-    return { task: present(task, today), ...contact };
+    const task = await tasksModel.insertTask(db, tenantId, {
+      clientId: input.clientId,
+      assetId: input.assetId,
+      taskKindId: input.taskKindId,
+      title: input.title,
+      dueOn: input.dueOn,
+      remindOn,
+    });
+    if (input.clientId) {
+      await tasksModel.refreshClientContact(db, input.clientId, null);
+      const contact = await tasksModel.clientContact(db, input.clientId);
+      return { task: present(task, today), ...contact };
+    }
+    return { task: present(task, today), lastContactOn: null, nextContactOn: null };
   });
+}
+
+export async function createForClient(
+  tenantId: string,
+  clientId: string,
+  input: {
+    taskKindId: string;
+    title: string;
+    dueOn: string;
+    assetId: string | null;
+    remindOn?: string | null;
+    remindLead?: RemindLead;
+  },
+  now = new Date(),
+) {
+  return createTask(tenantId, { ...input, clientId }, now);
 }
 
 export async function patchForClient(
   tenantId: string,
   clientId: string,
   taskId: string,
-  input: { title?: string; taskKindId?: string; dueOn?: string; assetId?: string | null; done?: boolean },
+  input: {
+    title?: string;
+    taskKindId?: string;
+    dueOn?: string;
+    remindOn?: string | null;
+    assetId?: string | null;
+    done?: boolean;
+  },
   now = new Date(),
 ) {
   const today = jerusalemToday(now);

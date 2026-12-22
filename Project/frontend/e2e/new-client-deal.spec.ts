@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { runDatabaseScript } from './db';
+import { fillDateById } from './fillDate';
 import { assertNoLegacyProductName } from './textGuard';
 
 function israeliId(seed: number): string {
@@ -34,7 +35,7 @@ async function saveNewClientDeal(page: Page, name: string, idNumber: string, acq
   await form.locator('#new-client-id').fill(idNumber);
   await expect(form.locator('#new-client-phone')).toHaveValue('');
   await tap(form.getByRole('button', { name: acquisition, exact: true }));
-  await form.locator('#dealDate').fill('2026-12-02');
+  await fillDateById(page, 'dealDate', '2026-12-02');
   await form.locator('#manufacturerId').selectOption({ label: 'הפניקס' });
   await form.locator('#productId').selectOption({ label: 'חיסכון' });
   await form.locator('#expectedAmount').fill('1000000');

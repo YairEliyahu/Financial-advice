@@ -14,6 +14,7 @@ import { legacyExplanation } from '../../../shared/explanations';
 import { labels, productName } from '../../../shared/labels';
 import { DepositKindFields, type DepositChoice } from '../../components/DepositKindFields';
 import { blankProduct, dealPayload, depositBody, issuanceFeeError, isBankInstitution, ProductBlock, type ProductDraft } from './product-block';
+import { DateField } from '../../components/DateField';
 import { Drawer } from '../../components/Drawer';
 import { DealKindFields } from '../../components/DealKindFields';
 import { HelpTip } from '../../components/HelpTip';
@@ -435,7 +436,7 @@ function DealsBody({ today }: { today: string }) {
           <div className="deal-head">
             <div>
               <label htmlFor="dealDate">תאריך</label>
-              <input id="dealDate" type="date" value={dealDate} onChange={(event) => setDealDate(event.target.value)} required />
+              <DateField id="dealDate" value={dealDate} onChange={setDealDate} required ariaLabel="תאריך" />
             </div>
             <ClientChoice
               clients={clients}
@@ -799,7 +800,7 @@ function DealCard({
         <div className="pending-actions">
           <div>
             <label htmlFor={`absorbed-on-${deal.id}`}>{labels.intake.absorbedOn}</label>
-            <input id={`absorbed-on-${deal.id}`} type="date" value={absorbedOn} onChange={(event) => setAbsorbedOn(event.target.value)} />
+            <DateField id={`absorbed-on-${deal.id}`} value={absorbedOn} onChange={setAbsorbedOn} ariaLabel={labels.intake.absorbedOn} />
           </div>
           <PendingButton className="btn btn-primary" type="button" onClick={() => void absorb()} pending={saveDeal.isPending}>
             {labels.dealStatus.ABSORBED}
@@ -885,7 +886,7 @@ function DealCard({
           {clawbackEnabled ? (
             <form onSubmit={markLeft}>
               <label htmlFor={`left-${deal.id}`}>{labels.leaveDate}</label>
-              <input id={`left-${deal.id}`} type="date" value={leftOn} onChange={(event) => setLeftOn(event.target.value)} required />
+              <DateField id={`left-${deal.id}`} value={leftOn} onChange={setLeftOn} required ariaLabel={labels.leaveDate} />
               <PendingButton className="btn btn-danger" type="submit" pending={saveDeal.isPending}>
                 {labels.clientLeft}
               </PendingButton>
@@ -1096,7 +1097,7 @@ function EditDeal({
               </>
             ) : null}
             <label htmlFor="edit-date">תאריך</label>
-            <input id="edit-date" type="date" value={dealDate} onChange={(event) => setDealDate(event.target.value)} required />
+            <DateField id="edit-date" value={dealDate} onChange={setDealDate} required ariaLabel="תאריך" />
             <DepositKindFields
               kind={structured ? 'one_time' : depositKind}
               onKind={(kind) => {

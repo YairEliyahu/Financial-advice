@@ -2,7 +2,8 @@
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useState } from 'react';
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { labels, productName } from '../../../shared/labels';
 
 const BreakdownChart = dynamic(
@@ -20,6 +21,33 @@ import { formatCount, formatIls, formatPercent } from '../../lib/format';
 import type { PortfolioBreakdown, PortfolioRow } from '../../lib/endpoints';
 
 const text = labels.portfolio;
+
+type SortKey = 'name' | 'amount' | 'clients' | 'holdings' | 'share';
+type SortDir = 'asc' | 'desc';
+type SortState = { key: SortKey; dir: SortDir };
+
+const DEFAULT_SORT: SortState = { key: 'amount', dir: 'desc' };
+
+function defaultDir(key: SortKey): SortDir {
+  return key === 'name' ? 'asc' : 'desc';
+}
+
+function compareRows(left: PortfolioRow, right: PortfolioRow, sort: SortState): number {
+  const dir = sort.dir === 'asc' ? 1 : -1;
+  let result = 0;
+  if (sort.key === 'name') result = left.name.localeCompare(right.name, 'he', { sensitivity: 'base' });
+  else if (sort.key === 'amount') result = left.amountAgorot - right.amountAgorot;
+  else if (sort.key === 'clients') result = left.clientCount - right.clientCount;
+  else if (sort.key === 'holdings') result = left.holdingCount - right.holdingCount;
+  else result = left.percent - right.percent;
+  if (result === 0) result = left.name.localeCompare(right.name, 'he', { sensitivity: 'base' });
+  return result * dir;
+}
+
+function ariaSort(sort: SortState, key: SortKey): 'ascending' | 'descending' | 'none' {
+  if (sort.key !== key) return 'none';
+  return sort.dir === 'asc' ? 'ascending' : 'descending';
+}
 
 export default function PortfolioPage() {
   return <Shell>{() => <PortfolioBody />}</Shell>;
@@ -81,14 +109,30 @@ function PortfolioBody() {
 
 function Breakdown({ data }: { data: PortfolioBreakdown }) {
   const nameLabel = data.dimension === 'company' ? text.company : text.product;
+  const [sort, setSort] = useState<SortState>(DEFAULT_SORT);
+  const sortedRows = useMemo(
+    () => [...data.rows].sort((left, right) => compareRows(left, right, sort)),
+    [data.rows, sort],
+  );
+
+  useEffect(() => {
+    setSort(DEFAULT_SORT);
+  }, [data.dimension]);
+
   if (data.rows.length === 0) {
     return <p className="empty">{text.empty}</p>;
   }
   const max = Math.max(...data.rows.map((row) => row.amountAgorot), 1);
+
+  function toggleSort(key: SortKey) {
+    setSort((current) =>
+      current.key === key ? { key, dir: current.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: defaultDir(key) },
+    );
+  }
   return (
     <>
       <section className="kpi-grid portfolio-kpis" aria-label={text.title}>
-        <article className="panel tile">
+        <article className="panel tile portfolio-kpi-amount">
           <p className="kpi-label">
             {text.amount}
             <HelpTip text={data.explanation} />
@@ -144,31 +188,44 @@ function Breakdown({ data }: { data: PortfolioBreakdown }) {
       </ul>
       </section>
       <section className="panel rise portfolio-table-card">
+      <div className="sort-mobile portfolio-sort">
+        <label htmlFor="portfolio-sort">{text.sort}</label>
+        <select
+          id="portfolio-sort"
+          value={sort.key}
+          onChange={(event) => {
+            const key = event.target.value as SortKey;
+            setSort({ key, dir: defaultDir(key) });
+          }}
+        >
+          <option value="name">{nameLabel}</option>
+          <option value="amount">{text.amount}</option>
+          <option value="clients">{text.clients}</option>
+          <option value="holdings">{text.holdings}</option>
+          <option value="share">{text.share}</option>
+        </select>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => setSort((current) => ({ ...current, dir: current.dir === 'asc' ? 'desc' : 'asc' }))}
+        >
+          {sort.dir === 'asc' ? <ArrowUp size={18} aria-hidden="true" /> : <ArrowDown size={18} aria-hidden="true" />}
+          {sort.dir === 'asc' ? text.sortAsc : text.sortDesc}
+        </button>
+      </div>
       <div className="table-scroll">
         <table className="data-table portfolio-table">
           <thead>
             <tr>
-              <th>{nameLabel}</th>
-              <th>
-                {text.amount}
-                <HelpTip text={data.explanation} />
-              </th>
-              <th>
-                {text.clients}
-                <HelpTip text={data.clientsExplanation} />
-              </th>
-              <th>
-                {text.holdings}
-                <HelpTip text={data.holdingsExplanation} />
-              </th>
-              <th>
-                {text.share}
-                <HelpTip text={data.shareExplanation} />
-              </th>
+              <SortHeader label={nameLabel} column="name" sort={sort} onSort={toggleSort} />
+              <SortHeader label={text.amount} column="amount" sort={sort} onSort={toggleSort} help={data.explanation} />
+              <SortHeader label={text.clients} column="clients" sort={sort} onSort={toggleSort} help={data.clientsExplanation} />
+              <SortHeader label={text.holdings} column="holdings" sort={sort} onSort={toggleSort} help={data.holdingsExplanation} />
+              <SortHeader label={text.share} column="share" sort={sort} onSort={toggleSort} help={data.shareExplanation} />
             </tr>
           </thead>
           <tbody>
-            {data.rows.map((row) => (
+            {sortedRows.map((row) => (
               <tr key={row.id}>
                 <td data-label={nameLabel}>
                   <DrillLink row={row} dimension={data.dimension} />
@@ -191,6 +248,37 @@ function Breakdown({ data }: { data: PortfolioBreakdown }) {
       </div>
       </section>
     </>
+  );
+}
+
+function SortHeader({
+  label,
+  column,
+  sort,
+  onSort,
+  help,
+}: {
+  label: string;
+  column: SortKey;
+  sort: SortState;
+  onSort: (key: SortKey) => void;
+  help?: string;
+}) {
+  const active = sort.key === column;
+  return (
+    <th aria-sort={ariaSort(sort, column)}>
+      <span className="portfolio-th">
+        <button type="button" className={active ? 'is-active' : undefined} onClick={() => onSort(column)}>
+          {label}
+          {active ? (
+            sort.dir === 'asc' ? <ArrowUp size={15} aria-hidden="true" /> : <ArrowDown size={15} aria-hidden="true" />
+          ) : (
+            <ArrowUpDown size={15} aria-hidden="true" />
+          )}
+        </button>
+        {help ? <HelpTip text={help} /> : null}
+      </span>
+    </th>
   );
 }
 

@@ -26,6 +26,7 @@ import { prefetchHref } from '../lib/prefetch';
 import { queryKeys } from '../lib/queryKeys';
 import type { SessionUser } from '../lib/types';
 import { BrandMark } from './BrandMark';
+import { ReminderBell } from './ReminderBell';
 import { CommandPalette } from './CommandPalette';
 import { FeedbackButton, FeedbackProvider } from './FeedbackWidget';
 import { GlassChrome } from './GlassChrome';
@@ -142,6 +143,7 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
           <div className="sidebar-brand">
             <BrandMark phone={session?.phone} />
             <div className="sidebar-tools">
+              <ReminderBell />
               <GlassToggle />
               <ThemeToggle />
             </div>
@@ -184,6 +186,7 @@ export function Shell({ children }: { children: (session: SessionUser) => ReactN
             <header className="mobile-top">
               <BrandMark />
               <div className="mobile-tools">
+                <ReminderBell />
                 <GlassToggle />
                 <ThemeToggle />
                 <button className="btn btn-ghost command-trigger" type="button" aria-label={labels.command.label} onClick={() => setCommandOpen(true)}>

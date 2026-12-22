@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test';
+import { fillDate, fillDateById } from './fillDate';
 import { assertNoLegacyProductName } from './textGuard';
 
 test.afterEach(async ({ page }) => {
@@ -42,11 +43,14 @@ test('a double tap creates one client, one deal, and one note', async ({ page })
   await expect(page.getByRole('button', { name: clientName, exact: true })).toHaveCount(1);
 
   const row = page.locator('tr', { hasText: clientName });
-  await row.getByRole('textbox', { name: 'פעולה הבאה', exact: true }).fill('לחזור');
-  await row.getByLabel('תאריך לפעולה הבאה', { exact: true }).fill('2020-01-02');
-  await row.getByRole('button', { name: 'שמירה', exact: true }).click();
+  await row.getByRole('button', { name: 'פרטים' }).click();
+  const clientCard = page.getByRole('dialog', { name: 'כרטיס לקוח' });
+  await clientCard.locator('#edit-next-action').fill('לחזור');
+  await fillDate(clientCard.locator('#edit-next-action-date').locator('xpath=ancestor::*[contains(@class,"date-field")]'), '2020-01-02');
+  await clientCard.getByRole('button', { name: 'שמירה', exact: true }).click();
   await expect(page.getByText('הלקוח נשמר')).toBeVisible();
-  await expect(row.locator('input.overdue-date')).toBeVisible();
+  await expect(clientCard).toBeHidden();
+  await expect(row.locator('.overdue-date')).toBeVisible();
   await page.getByRole('button', { name: 'פעולה הבאה עברה' }).click();
   await expect(page.getByRole('button', { name: clientName, exact: true })).toBeVisible();
   await page.locator('#client-sort').selectOption('nextAction');
@@ -66,8 +70,10 @@ test('a double tap creates one client, one deal, and one note', async ({ page })
   await page.locator('#manufacturerId').selectOption({ label: 'הפניקס' });
   await page.locator('#productId').selectOption({ label: 'חיסכון' });
   await page.locator('#expectedAmount').fill('250000');
-  await page.locator('#dealDate').fill(iso);
-  await expect(page.locator('#dealDate')).toHaveValue(iso);
+  await fillDateById(page, 'dealDate', iso);
+  await expect(page.locator('#dealDate')).toHaveValue(day);
+  await expect(page.locator('#dealDate').locator('xpath=ancestor::*[contains(@class,"date-field")]').getByRole('textbox', { name: 'חודש' })).toHaveValue('08');
+  await expect(page.locator('#dealDate').locator('xpath=ancestor::*[contains(@class,"date-field")]').getByRole('textbox', { name: 'שנה' })).toHaveValue('2026');
   const form = page.locator('form.card');
   const saveDeal = form.getByRole('button', { name: 'שמירת עסקה' });
   await expect(saveDeal).toBeEnabled();

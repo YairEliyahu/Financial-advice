@@ -20,6 +20,7 @@ export interface TaskRecord {
   kindName: string;
   title: string;
   dueOn: string;
+  remindOn: string | null;
   doneAt: string | null;
   createdAt: string;
   portfolioQuarter: string | null;
@@ -35,6 +36,7 @@ interface TaskRow {
   kind_name: string;
   title: string;
   due_on: string;
+  remind_on: string | null;
   done_at: Date | string | null;
   created_at: Date | string;
   portfolio_quarter: string | null;
@@ -51,6 +53,7 @@ function mapTask(row: TaskRow): TaskRecord {
     kindName: row.kind_name,
     title: row.title,
     dueOn: row.due_on,
+    remindOn: row.remind_on,
     doneAt: row.done_at == null ? null : new Date(row.done_at).toISOString(),
     createdAt: new Date(row.created_at).toISOString(),
     portfolioQuarter: row.portfolio_quarter,
@@ -73,6 +76,7 @@ const TASK_SELECT = `
     k.name_he AS kind_name,
     t.title,
     t.due_on::text AS due_on,
+    t.remind_on::text AS remind_on,
     t.done_at,
     t.created_at,
     t.portfolio_quarter
@@ -151,14 +155,21 @@ export async function assetBelongsToClient(db: Db, assetId: string, clientId: st
 export async function insertTask(
   db: Db,
   tenantId: string,
-  input: { clientId: string; assetId: string | null; taskKindId: string; title: string; dueOn: string },
+  input: {
+    clientId: string | null;
+    assetId: string | null;
+    taskKindId: string;
+    title: string;
+    dueOn: string;
+    remindOn: string | null;
+  },
 ): Promise<TaskRecord> {
   const rows = await queryRows<{ id: string }>(
     db,
-    `INSERT INTO tasks (tenant_id, client_id, asset_id, task_kind_id, title, due_on)
-     VALUES ($1, $2, $3, $4, $5, $6::date)
+    `INSERT INTO tasks (tenant_id, client_id, asset_id, task_kind_id, title, due_on, remind_on)
+     VALUES ($1, $2, $3, $4, $5, $6::date, $7::date)
      RETURNING id`,
-    [tenantId, input.clientId, input.assetId, input.taskKindId, input.title, input.dueOn],
+    [tenantId, input.clientId, input.assetId, input.taskKindId, input.title, input.dueOn, input.remindOn],
   );
   const id = rows[0]?.id;
   if (!id) throw new Error('TASK_INSERT_FAILED');
@@ -216,7 +227,14 @@ export async function listTasksByDue(
 export async function updateTask(
   db: Db,
   id: string,
-  input: { title?: string; taskKindId?: string; dueOn?: string; assetId?: string | null; done?: boolean },
+  input: {
+    title?: string;
+    taskKindId?: string;
+    dueOn?: string;
+    remindOn?: string | null;
+    assetId?: string | null;
+    done?: boolean;
+  },
 ): Promise<TaskRecord | null> {
   const rows = await queryRows<{ id: string }>(
     db,
@@ -229,7 +247,8 @@ export async function updateTask(
            WHEN $7::boolean IS NULL THEN done_at
            WHEN $7::boolean THEN COALESCE(done_at, now())
            ELSE NULL
-         END
+         END,
+         remind_on = CASE WHEN $8::boolean THEN $9::date ELSE remind_on END
      WHERE id = $1 AND ${TENANT}
      RETURNING id`,
     [
@@ -240,6 +259,8 @@ export async function updateTask(
       input.assetId !== undefined,
       input.assetId ?? null,
       input.done ?? null,
+      input.remindOn !== undefined,
+      input.remindOn ?? null,
     ],
   );
   if (!rows[0]) return null;

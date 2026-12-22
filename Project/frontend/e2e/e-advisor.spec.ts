@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { runDatabaseScript } from './db';
 import { collectLayoutIssues, formatLayoutIssues } from './layout';
+import { fillDateById } from './fillDate';
 import { assertNoLegacyProductName } from './textGuard';
 
 test.beforeAll(async () => {
@@ -34,7 +35,7 @@ test('one-time deposit uses scope commission and monthly deposit uses the ongoin
   await page.goto('/deals');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   const form = page.locator('form.card');
-  await form.locator('#dealDate').fill(date);
+  await fillDateById(page, 'dealDate', date);
   await form.locator('#clientId').selectOption({ label: 'לקוח בדיקה 1' });
   await form.locator('#manufacturerId').selectOption({ label: 'הפניקס' });
   await form.locator('#productId').selectOption({ label: 'חיסכון' });

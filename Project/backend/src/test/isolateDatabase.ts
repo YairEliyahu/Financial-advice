@@ -31,6 +31,7 @@ if (testDatabaseUrl) {
   const structuredSql = await readFile(path.join(migrationsDir, '031_structured_product_cleanup.sql'), 'utf8');
   const powerOfAttorneySql = await readFile(path.join(migrationsDir, '032_power_of_attorney.sql'), 'utf8');
   const appointmentKindsSql = await readFile(path.join(migrationsDir, '034_agent_appointment_kinds.sql'), 'utf8');
+  const remindersSql = await readFile(path.join(migrationsDir, '036_task_reminders.sql'), 'utf8');
   const pool = new pg.Pool({ connectionString: testDatabaseUrl, connectionTimeoutMillis: 2000 });
   try {
     const client = await pool.connect();
@@ -159,6 +160,16 @@ if (testDatabaseUrl) {
          ) AS ok`,
       );
       if (!appointmentKinds.rows[0]?.ok) await client.query(appointmentKindsSql);
+      const reminders = await client.query<{ ok: boolean }>(
+        `SELECT (
+           EXISTS (
+             SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'tasks' AND column_name = 'remind_on'
+           )
+           AND to_regclass('public.reminder_dismissals') IS NOT NULL
+         ) AS ok`,
+      );
+      if (!reminders.rows[0]?.ok) await client.query(remindersSql);
       await client.query('SELECT pg_advisory_unlock(842010)');
     } catch (error) {
       await client.query('SELECT pg_advisory_unlock(842010)').catch(() => undefined);

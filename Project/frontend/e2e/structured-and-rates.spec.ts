@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { runDatabaseScript } from './db';
+import { fillDateById } from './fillDate';
 import { assertNoLegacyProductName } from './textGuard';
 
 test.afterEach(async ({ page }) => {
@@ -32,7 +33,7 @@ test('structured product form and rate units', async ({ page }, info) => {
 
   await page.goto('/deals');
   const form = page.locator('form.card');
-  await form.locator('#dealDate').fill('2026-12-18');
+  await fillDateById(page, 'dealDate', '2026-12-18');
   await form.locator('#clientId').selectOption({ label: 'לקוח בדיקה 1' });
   await form.locator('#productId').selectOption({ label: 'מוצר מובנה' });
   await expect(form.locator('#manufacturerId')).toHaveValue(/.+/);

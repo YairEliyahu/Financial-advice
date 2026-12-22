@@ -56,6 +56,7 @@ export function ClientTasks({ clientId }: { clientId: string }) {
   const [kindId, setKindId] = useState('');
   const [title, setTitle] = useState('');
   const [dueOn, setDueOn] = useState(jerusalemToday());
+  const [remindLead, setRemindLead] = useState('due');
   const [assetId, setAssetId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -77,6 +78,7 @@ export function ClientTasks({ clientId }: { clientId: string }) {
           taskKindId: kindId,
           title,
           dueOn,
+          remindLead,
           assetId: assetId || null,
       });
       setTitle('');
@@ -153,6 +155,14 @@ export function ClientTasks({ clientId }: { clientId: string }) {
           <input id="task-title" value={title} onChange={(event) => setTitle(event.target.value)} required />
           <label htmlFor="task-due">{text.due}</label>
           <DateField id="task-due" value={dueOn} onChange={setDueOn} required ariaLabel={text.due} />
+          <label htmlFor="task-remind">{text.remind}</label>
+          <select id="task-remind" value={remindLead} onChange={(event) => setRemindLead(event.target.value)}>
+            <option value="due">{text.remindDue}</option>
+            <option value="1">{text.remindDayBefore}</option>
+            <option value="3">{text.remindThreeDays}</option>
+            <option value="7">{text.remindWeek}</option>
+            <option value="none">{text.remindNone}</option>
+          </select>
           <label htmlFor="task-asset">{text.asset}</label>
           <select id="task-asset" value={assetId} onChange={(event) => setAssetId(event.target.value)}>
             <option value="">{text.noAsset}</option>

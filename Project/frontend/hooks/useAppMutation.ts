@@ -30,6 +30,7 @@ const saved: Record<MutationName, string> = {
   saveAgreement: 'ההסכם נשמר',
   saveCompany: 'החברה נשמרה',
   saveFollowUp: 'הפולואפ נשמר',
+  dismissReminder: 'התזכורת הוסתרה',
 };
 
 function failureText(error: unknown): string {

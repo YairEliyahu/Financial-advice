@@ -19,6 +19,7 @@ export const queryKeys = {
   portfolio: (filter: object) => ['portfolio', filter] as const,
   birthdays: (window = 'week') => ['birthdays', window] as const,
   followUps: (filter: object) => ['followUps', filter] as const,
+  reminders: () => ['reminders'] as const,
 };
 
 export const queryRoots = {
@@ -40,4 +41,5 @@ export const queryRoots = {
   portfolio: ['portfolio'] as const,
   birthdays: ['birthdays'] as const,
   followUps: ['followUps'] as const,
+  reminders: ['reminders'] as const,
 };

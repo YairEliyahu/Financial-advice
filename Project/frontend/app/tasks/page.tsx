@@ -11,6 +11,7 @@ import { RefetchMark } from '../../components/RefetchMark';
 import { RouteLoading } from '../../components/RouteLoading';
 import { Shell } from '../../components/Shell';
 import { TableSkeleton } from '../../components/TableSkeleton';
+import { TaskComposer } from '../../components/TaskComposer';
 import { useTasks } from '../../hooks/useAppData';
 import { useCompleteTask } from '../../hooks/useAppMutation';
 import { PAGE_SIZE } from '../../lib/endpoints';
@@ -77,6 +78,18 @@ function TasksBody() {
           <RefetchMark active={tasksQuery.isFetching && !tasksQuery.isPending} />
         </h1>
       </header>
+      <TaskComposer />
+      <div className="follow-up-filters filter-pills" role="group" aria-label="סינון משימות">
+        {([
+          ['today', 'להיום'],
+          ['overdue', 'באיחור'],
+          ['upcoming', 'בהמשך'],
+        ] as const).map(([key, label]) => (
+          <Link key={key} className={due === key ? 'btn' : 'btn btn-ghost'} href={`/tasks?due=${key}`} aria-current={due === key ? 'page' : undefined}>
+            {label}
+          </Link>
+        ))}
+      </div>
       {error || tasksQuery.error ? <p className="error">{error ?? (tasksQuery.error instanceof Error ? tasksQuery.error.message : '')}</p> : null}
       {tasksQuery.isPending ? (
         <>
@@ -114,8 +127,10 @@ function TaskGroup({
               <h3>
                 {task.portfolioQuarter ? (
                   <Link href="/import">{task.title}</Link>
-                ) : (
+                ) : task.clientId ? (
                   <Link href={`/clients?client=${task.clientId}`}>{task.clientName}</Link>
+                ) : (
+                  task.title
                 )}
               </h3>
               <p className="task-meta">

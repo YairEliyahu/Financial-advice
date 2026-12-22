@@ -23,6 +23,7 @@ export const mutationNames = [
   'saveCompany',
   'saveFollowUp',
   'recordContact',
+  'dismissReminder',
 ] as const;
 
 export type MutationName = (typeof mutationNames)[number];
@@ -41,7 +42,7 @@ function scoped(root: readonly unknown[], id?: string): QueryKey {
 const clientListKeys: QueryKey[] = [queryRoots.clients];
 
 function clientChange(scope: InvalidationScope): QueryKey[] {
-  return [...clientListKeys, scoped(queryRoots.client, scope.clientId), queryRoots.dashboard, queryRoots.birthdays];
+  return [...clientListKeys, scoped(queryRoots.client, scope.clientId), queryRoots.dashboard, queryRoots.birthdays, queryRoots.reminders];
 }
 
 /**
@@ -112,6 +113,7 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
         queryRoots.dashboard,
         queryRoots.dashboardTrailing,
         queryRoots.tasks,
+        queryRoots.reminders,
         queryRoots.targets,
         queryRoots.portfolio,
         ['clientActivity', scope.clientId ?? ''],
@@ -141,6 +143,7 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
         scoped(queryRoots.clientTasks, scope.clientId),
         scoped(queryRoots.client, scope.clientId),
         queryRoots.dashboard,
+        queryRoots.reminders,
         ['clientActivity', scope.clientId ?? ''],
       ];
     case 'saveFeedback':
@@ -149,7 +152,9 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
     case 'saveTarget':
       return [queryRoots.targets, queryRoots.dashboard];
     case 'saveFollowUp':
-      return [queryRoots.followUps, queryRoots.dashboard];
+      return [queryRoots.followUps, queryRoots.dashboard, queryRoots.reminders];
+    case 'dismissReminder':
+      return [queryRoots.reminders];
     case 'saveSettings':
       return [queryRoots.settings, queryRoots.rules, queryRoots.dashboard, queryRoots.forecast];
     case 'saveAgreement':

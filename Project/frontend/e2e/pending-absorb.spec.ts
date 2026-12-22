@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { runDatabaseScript } from './db';
+import { fillDateById } from './fillDate';
 import { assertNoLegacyProductName } from './textGuard';
 
 async function tap(target: Locator): Promise<void> {
@@ -31,7 +32,7 @@ test('a pending deal shows estimated scope and trailing, then נקלט clears it
   const beforeTrailing = Number(await summary.getAttribute('data-trailing'));
 
   await form.locator('#clientId').selectOption({ label: 'לקוח בדיקה 1' });
-  await form.locator('#dealDate').fill('2026-12-02');
+  await fillDateById(page, 'dealDate', '2026-12-02');
   await form.locator('#manufacturerId').selectOption({ label: 'הפניקס' });
   await form.locator('#productId').selectOption({ label: 'חיסכון' });
   await form.locator('#expectedAmount').fill('1000000');

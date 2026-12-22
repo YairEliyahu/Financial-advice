@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { formatDate, jerusalemToday, toIsoDate } from '../lib/format';
 
 const weekdays = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
@@ -44,6 +45,7 @@ export function DateField({
   const generatedId = useId();
   const fieldId = id ?? generatedId;
   const rootRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const controlRef = useRef<HTMLDivElement>(null);
   const dayRef = useRef<HTMLInputElement>(null);
   const monthRef = useRef<HTMLInputElement>(null);
@@ -105,7 +107,10 @@ export function DateField({
       return;
     }
     function onPointer(event: PointerEvent) {
-      if (event.target instanceof Node && rootRef.current?.contains(event.target)) {
+      if (
+        event.target instanceof Node &&
+        (rootRef.current?.contains(event.target) || popoverRef.current?.contains(event.target))
+      ) {
         return;
       }
       setOpen(false);
@@ -180,7 +185,7 @@ export function DateField({
 
   function finish(event: FocusEvent<HTMLDivElement>) {
     const next = event.relatedTarget;
-    if (next instanceof Node && rootRef.current?.contains(next)) {
+    if (next instanceof Node && (rootRef.current?.contains(next) || popoverRef.current?.contains(next))) {
       return;
     }
     insideRef.current = false;
@@ -285,8 +290,8 @@ export function DateField({
         </button>
       </div>
       {showIssue ? <p className="error">{issue}</p> : null}
-      {open && popup ? (
-        <div className="date-popover" role="dialog" aria-label="לוח שנה" style={{ top: popup.top, left: popup.left, width: popup.width }}>
+      {open && popup ? createPortal(
+        <div ref={popoverRef} className="date-popover" role="dialog" aria-label="לוח שנה" style={{ top: popup.top, left: popup.left, width: popup.width }}>
           <div className="date-cal-head">
             <button type="button" className="date-prev" aria-label="חודש קודם" onClick={() => shiftCursor(setCursor, -1)}>
               <Chevron />
@@ -349,7 +354,8 @@ export function DateField({
               היום
             </button>
           </div>
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </div>
   );

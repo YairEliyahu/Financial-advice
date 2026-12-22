@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../../app/asyncHandler.js';
 import { parsePagination, readQueryValue } from '../pagination.js';
+import { REMIND_LEADS, remindOnFromLead } from './remind.js';
 import * as tasksService from './tasks.service.js';
 
 const idSchema = z.string().uuid();
@@ -24,11 +25,16 @@ function queryValue(value: unknown): unknown {
   return Array.isArray(value) ? value[0] : value;
 }
 
+const remindLeadSchema = z.enum(REMIND_LEADS);
+
 const createSchema = z.object({
+  clientId: idSchema.nullable().optional(),
   taskKindId: idSchema,
   title: z.string().trim().min(1).max(200),
   dueOn: dateSchema,
   assetId: idSchema.nullable().optional(),
+  remindOn: dateSchema.nullable().optional(),
+  remindLead: remindLeadSchema.optional(),
 });
 
 const patchSchema = z
@@ -36,6 +42,8 @@ const patchSchema = z
     title: z.string().trim().min(1).max(200).optional(),
     taskKindId: idSchema.optional(),
     dueOn: dateSchema.optional(),
+    remindOn: dateSchema.nullable().optional(),
+    remindLead: remindLeadSchema.optional(),
     assetId: idSchema.nullable().optional(),
     done: z.boolean().optional(),
   })
@@ -71,6 +79,29 @@ tasksRouter.get(
         ...pagination.window,
       }),
     );
+  }),
+);
+
+tasksRouter.post(
+  '/',
+  asyncHandler(async (req, res) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const parsed = createSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'פרטי המשימה לא תקינים' });
+      return;
+    }
+    const created = await tasksService.createTask(tenantId, {
+      clientId: parsed.data.clientId ?? null,
+      taskKindId: parsed.data.taskKindId,
+      title: parsed.data.title,
+      dueOn: parsed.data.dueOn,
+      assetId: parsed.data.assetId ?? null,
+      ...(parsed.data.remindOn !== undefined ? { remindOn: parsed.data.remindOn } : {}),
+      ...(parsed.data.remindLead !== undefined ? { remindLead: parsed.data.remindLead } : {}),
+    });
+    res.status(201).json(created);
   }),
 );
 
@@ -121,6 +152,8 @@ clientTasksRouter.post(
       title: parsed.data.title,
       dueOn: parsed.data.dueOn,
       assetId: parsed.data.assetId ?? null,
+      ...(parsed.data.remindOn !== undefined ? { remindOn: parsed.data.remindOn } : {}),
+      ...(parsed.data.remindLead !== undefined ? { remindLead: parsed.data.remindLead } : {}),
     });
     res.status(201).json(created);
   }),
@@ -139,11 +172,18 @@ clientTasksRouter.patch(
       return;
     }
     const patch = parsed.data;
+    const remindOn =
+      patch.remindOn !== undefined
+        ? patch.remindOn
+        : patch.remindLead !== undefined && patch.dueOn
+          ? remindOnFromLead(patch.dueOn, patch.remindLead)
+          : undefined;
     res.json(
       await tasksService.patchForClient(tenantId, id.data, taskId.data, {
         ...(patch.title !== undefined ? { title: patch.title } : {}),
         ...(patch.taskKindId !== undefined ? { taskKindId: patch.taskKindId } : {}),
         ...(patch.dueOn !== undefined ? { dueOn: patch.dueOn } : {}),
+        ...(remindOn !== undefined ? { remindOn } : {}),
         ...(patch.assetId !== undefined ? { assetId: patch.assetId } : {}),
         ...(patch.done !== undefined ? { done: patch.done } : {}),
       }),

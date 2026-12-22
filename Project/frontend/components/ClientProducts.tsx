@@ -1,5 +1,6 @@
 'use client';
 
+import { ChevronDown, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { labels } from '../../shared/labels';
 import { useDealKinds, useHoldings, useInstitutions, useInvestmentTracks, useProducts } from '../hooks/useAppData';
@@ -10,6 +11,7 @@ import { DealKindFields } from './DealKindFields';
 import { DateField } from './DateField';
 import { APPOINTMENT_KIND, FOUR_SEASONS_KIND, isAppointmentKind } from '../../shared/appointment';
 import { HelpTip } from './HelpTip';
+import { Drawer } from './Drawer';
 import { ProductRemovalDialog } from './ProductRemoval';
 
 const text = labels.clientProducts;
@@ -140,7 +142,7 @@ function ProductRow({
   onRemove: () => void;
 }) {
   const base = useId();
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(!row.locked);
   const [preview, setPreview] = useState<Preview | null>(null);
   const product = products.find((item) => item.id === row.productId);
   const risks = product?.nameHe.trim() === 'סיכונים';
@@ -185,6 +187,10 @@ function ProductRow({
     return () => window.clearTimeout(handle);
   }, [row.institutionId, row.productId, row.balance, row.monthly, row.oneTime, row.joinedOn, row.newGathering, row.powerOfAttorney, row.assetId, row.locked, row.dealKindId, row.inheritanceOrigin]);
 
+  useEffect(() => {
+    if (error) setOpen(true);
+  }, [error]);
+
   const companyName = institutions.find((item) => item.id === row.institutionId)?.nameHe;
   const summary = [product?.nameHe, companyName].filter(Boolean).join(' · ');
   return (
@@ -215,9 +221,10 @@ function ProductRow({
               </span>
             ) : null}
           </span>
+          <ChevronDown className="product-accordion-chevron" aria-hidden="true" size={18} />
         </button>
         <button className="btn btn-ghost icon-btn" type="button" aria-label={text.remove} onClick={onRemove}>
-          ✕
+          <Trash2 aria-hidden="true" size={18} />
         </button>
       </div>
       <div className="product-row-body" id={`${base}-body`} hidden={!open}>
@@ -412,10 +419,7 @@ export function ClientProducts({
           tracks={tracks}
           kinds={kinds}
           onChange={(next) => onChange(rows.map((item) => (item.key === row.key ? next : item)))}
-          onRemove={() => {
-            if (row.assetId) setRemoving(row);
-            else onChange(rows.filter((item) => item.key !== row.key));
-          }}
+          onRemove={() => setRemoving(row)}
         />
       ))}
       {removing?.assetId ? (
@@ -428,6 +432,25 @@ export function ClientProducts({
             setRemoving(null);
           }}
         />
+      ) : removing ? (
+        <Drawer title={text.remove} onClose={() => setRemoving(null)}>
+          <p>{text.removeConfirm}</p>
+          <div className="actions">
+            <button className="btn btn-ghost" type="button" onClick={() => setRemoving(null)}>
+              {labels.assets.cancel}
+            </button>
+            <button
+              className="btn btn-danger"
+              type="button"
+              onClick={() => {
+                onChange(rows.filter((item) => item.key !== removing.key));
+                setRemoving(null);
+              }}
+            >
+              {text.remove}
+            </button>
+          </div>
+        </Drawer>
       ) : null}
     </section>
   );

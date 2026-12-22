@@ -64,8 +64,11 @@ async function saveSavingsDeal(page: Page, date: string): Promise<Locator> {
   await page.locator('#productId').selectOption({ label: 'חיסכון' });
   await page.locator('#expectedAmount').fill('1000000');
   // Filled last: the form sets its default date once its settings load.
-  await page.locator('#dealDate').fill(date);
-  await expect(page.locator('#dealDate')).toHaveValue(date);
+  await fillDateById(page, 'dealDate', date);
+  const [year, month, day] = date.split('-');
+  await expect(page.locator('#dealDate')).toHaveValue(day ?? '');
+  await expect(page.locator('#dealDate').locator('xpath=ancestor::*[contains(@class,"date-field")]').getByRole('textbox', { name: 'חודש' })).toHaveValue(month ?? '');
+  await expect(page.locator('#dealDate').locator('xpath=ancestor::*[contains(@class,"date-field")]').getByRole('textbox', { name: 'שנה' })).toHaveValue(year ?? '');
   const form = page.locator('form.card');
   await expect(form.getByText('3,813.56').first()).toBeVisible();
   await tap(form.getByRole('button', { name: 'שמירת עסקה' }));

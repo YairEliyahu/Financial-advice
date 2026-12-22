@@ -100,6 +100,10 @@ describe('API', () => {
     expect(assetClose.status).toBe(401);
     const taskList = await request(app).get('/api/tasks?due=today');
     expect(taskList.status).toBe(401);
+    const taskCreateOffice = await request(app).post('/api/tasks').send({});
+    expect(taskCreateOffice.status).toBe(401);
+    const reminderList = await request(app).get('/api/reminders');
+    expect(reminderList.status).toBe(401);
     const clientTasks = await request(app).get('/api/clients/00000000-0000-4000-8000-000000000001/tasks');
     expect(clientTasks.status).toBe(401);
     const taskCreate = await request(app)

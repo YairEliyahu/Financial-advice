@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { runDatabaseScript } from './db';
+import { fillDateById } from './fillDate';
 import { assertNoLegacyProductName } from './textGuard';
 
 test.afterEach(async ({ page }) => {
@@ -21,7 +22,7 @@ test('a fresh deal form can save a one-time deposit only', async ({ page }) => {
   await tap(form.getByRole('button', { name: 'הפקדה חד-פעמית (כולל ניוד)' }));
   await expect(form.locator('#expectedAmount')).toBeVisible();
   await expect(form.locator('#monthlyDeposit')).toHaveCount(0);
-  await form.locator('#dealDate').fill('2026-12-02');
+  await fillDateById(page, 'dealDate', '2026-12-02');
   await form.locator('#clientId').selectOption({ label: 'לקוח בדיקה 1' });
   await form.locator('#manufacturerId').selectOption({ label: 'הפניקס' });
   await form.locator('#productId').selectOption({ label: 'חיסכון' });

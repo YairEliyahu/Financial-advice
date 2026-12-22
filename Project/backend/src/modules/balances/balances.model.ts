@@ -174,8 +174,8 @@ async function syncPortfolioTaskOnce(db: Db, today: string): Promise<PortfolioPr
          AND NOT EXISTS (SELECT 1 FROM kind_insert)
      ),
      task_upsert AS (
-       INSERT INTO tasks (tenant_id, client_id, task_kind_id, title, due_on, portfolio_quarter, done_at)
-       SELECT ${TENANT}, NULL, kind_id.id, $3, $1::date, $4,
+       INSERT INTO tasks (tenant_id, client_id, task_kind_id, title, due_on, remind_on, portfolio_quarter, done_at)
+       SELECT ${TENANT}, NULL, kind_id.id, $3, $1::date, $1::date, $4,
               CASE
                 WHEN (SELECT products > 0 AND updated_products = products FROM progress) THEN now()
                 ELSE NULL

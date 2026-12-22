@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { runDatabaseScript } from './db';
+import { fillDateById } from './fillDate';
 import { assertNoLegacyProductName } from './textGuard';
 
 test.afterEach(async ({ page }) => {
@@ -28,7 +29,7 @@ test('appointment kinds quote trailing and save', async ({ page }, info) => {
   await expect(kind).not.toContainText('ללא העברה');
 
   await form.locator('#clientId').selectOption({ label: 'לקוח בדיקה 1' });
-  await form.locator('#dealDate').fill('2026-06-01');
+  await fillDateById(page, 'dealDate', '2026-06-01');
   await kind.selectOption({ label: 'מינוי סוכן (ארבע עונות)' });
   const origin = form.getByTestId('inheritance-origin');
   await expect(origin.getByText('ירושה – ניוד')).toBeVisible();

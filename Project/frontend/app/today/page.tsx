@@ -3,10 +3,13 @@
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { labels } from '../../../shared/labels';
+import { DateField } from '../../components/DateField';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { PendingButton } from '../../components/PendingButton';
 import { RefetchMark } from '../../components/RefetchMark';
+import { SearchSelect } from '../../components/SearchSelect';
 import { Shell } from '../../components/Shell';
+import { TaskComposer } from '../../components/TaskComposer';
 import { useClientOptions, useFollowUps, useTasks } from '../../hooks/useAppData';
 import { useAppMutation, useCompleteTask } from '../../hooks/useAppMutation';
 import { useFormPending } from '../../hooks/useFormPending';
@@ -59,6 +62,7 @@ function TodayBody() {
           <RefetchMark active={tasksQuery.isFetching && !tasksQuery.isPending} />
         </h1>
       </header>
+      <TaskComposer />
       {error || tasksQuery.error ? <p className="error">{error ?? (tasksQuery.error instanceof Error ? tasksQuery.error.message : '')}</p> : null}
       {tasksQuery.isPending ? <LoadingIndicator /> : null}
       {!tasksQuery.isPending && tasks.length === 0 ? <p className="empty-card">{text.emptyToday}</p> : null}
@@ -120,28 +124,30 @@ function FollowUps() {
         </h1>
       </header>
       {error || query.error ? <p className="error">{error ?? (query.error instanceof Error ? query.error.message : '')}</p> : null}
-      <form className="card" onSubmit={(event) => void create(event)}>
-        <div className="form-grid">
-          <div>
+      <form className="card follow-up-form" onSubmit={(event) => void create(event)}>
+        <div className="form-grid follow-up-grid">
+          <div className="follow-client">
             <label htmlFor="follow-client">לקוח</label>
-            <select id="follow-client" value={clientId} onChange={(event) => setClientId(event.target.value)} required>
-              <option value="">בחירה</option>
-              {clients.map((client) => (
-                <option key={client.id} value={client.id}>{client.fullName}</option>
-              ))}
-            </select>
+            <SearchSelect
+              id="follow-client"
+              value={clientId}
+              onChange={setClientId}
+              required
+              placeholder="חיפוש לקוח"
+              options={clients.map((client) => ({ value: client.id, label: client.fullName }))}
+            />
           </div>
           <div>
             <label htmlFor="follow-meeting">תאריך פגישה</label>
-            <input id="follow-meeting" type="date" value={meetingOn} onChange={(event) => setMeetingOn(event.target.value)} required />
+            <DateField id="follow-meeting" value={meetingOn} onChange={setMeetingOn} required ariaLabel="תאריך פגישה" />
+          </div>
+          <div>
+            <label htmlFor="follow-next">פגישה הבאה</label>
+            <DateField id="follow-next" value={nextMeetingOn} onChange={setNextMeetingOn} ariaLabel="פגישה הבאה" />
           </div>
           <div>
             <label htmlFor="follow-potential">פוטנציאל (₪)</label>
             <input id="follow-potential" inputMode="decimal" value={potential} onChange={(event) => setPotential(event.target.value)} required />
-          </div>
-          <div>
-            <label htmlFor="follow-next">פגישה הבאה</label>
-            <input id="follow-next" type="date" value={nextMeetingOn} onChange={(event) => setNextMeetingOn(event.target.value)} />
           </div>
           <div>
             <label htmlFor="follow-note">הערה</label>
@@ -235,8 +241,10 @@ function TaskGroup({
               <h3>
                 {task.portfolioQuarter ? (
                   <Link href="/import">{task.title}</Link>
-                ) : (
+                ) : task.clientId ? (
                   <Link href={`/clients?client=${task.clientId}`}>{task.clientName}</Link>
+                ) : (
+                  task.title
                 )}
               </h3>
               <p className="task-meta">

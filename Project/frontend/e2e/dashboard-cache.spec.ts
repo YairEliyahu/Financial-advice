@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { runDatabaseScript } from './db';
+import { fillDateById } from './fillDate';
 import { assertNoLegacyProductName } from './textGuard';
 
 test.afterEach(async ({ page }) => {
@@ -51,7 +52,7 @@ test('dashboard stays cached across clients and refreshes after a saved deal', a
   await page.goto('/deals');
   const form = page.locator('form.card');
   await tap(form.getByRole('button', { name: 'הפקדה חד-פעמית (כולל ניוד)' }));
-  await form.locator('#dealDate').fill('2026-12-02');
+  await fillDateById(page, 'dealDate', '2026-12-02');
   await form.locator('#clientId').selectOption({ label: 'לקוח בדיקה 1' });
   await form.locator('#manufacturerId').selectOption({ label: 'הפניקס' });
   await form.locator('#productId').selectOption({ label: 'חיסכון' });

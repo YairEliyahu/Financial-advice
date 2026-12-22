@@ -86,12 +86,9 @@ function ClientsBody() {
     (id) => ({ clientId: id }),
   );
   const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
   const [creating, setCreating] = useState(false);
-  const [merging, setMerging] = useState(false);
-  const [savingNextId, setSavingNextId] = useState<string | null>(null);
 
   useEffect(() => {
     const handle = window.setTimeout(() => setQuery(search.trim()), 250);
@@ -103,10 +100,6 @@ function ClientsBody() {
   }, [query, needsReview, sourceId, statusId, sort, manufacturerId, productId, archived, quietMonths, staleQuarter, overdueNext]);
 
   useEffect(() => {
-    setSelected((current) => current.filter((id) => clients.some((client) => client.id === id)));
-  }, [list.data]);
-
-  useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('client');
     if (id) setDetailId(id);
     const maker = new URLSearchParams(window.location.search).get('manufacturerId');
@@ -114,14 +107,6 @@ function ClientsBody() {
     if (maker) setManufacturerId(maker);
     if (product) setProductId(product);
   }, []);
-
-  function toggleSelected(id: string) {
-    setSelected((current) => {
-      if (current.includes(id)) return current.filter((item) => item !== id);
-      if (current.length >= 2) return [current[1] ?? id, id];
-      return [...current, id];
-    });
-  }
 
   async function saveName(client: Client) {
     const next = nameDraft.trim();
@@ -162,21 +147,6 @@ function ClientsBody() {
     }
   }
 
-  async function saveNextAction(client: Client, nextActionText: string, nextActionDate: string) {
-    setSavingNextId(client.id);
-    setError(null);
-    try {
-      await patchClient.mutateAsync({
-        id: client.id,
-        body: { nextActionText: nextActionText.trim() || null, nextActionDate: nextActionDate || null },
-      });
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'שמירת הפעולה הבאה נכשלה');
-    } finally {
-      setSavingNextId(null);
-    }
-  }
-
   async function confirmDelete() {
     if (!pendingDelete) return;
     setError(null);
@@ -193,10 +163,6 @@ function ClientsBody() {
     setError(null);
     setDetailId(client.id);
   }
-
-  const picked = selected
-    .map((id) => clients.find((client) => client.id === id))
-    .filter((client): client is Client => client != null);
 
   return (
     <>
@@ -273,7 +239,7 @@ function ClientsBody() {
         </div>
       </div>
 
-      <div className="scroll-chips" role="group" aria-label={text.allManufacturers}>
+      <div className="scroll-chips clients-makers" role="group" aria-label={text.allManufacturers}>
         <button type="button" aria-pressed={manufacturerId === '' && productId === ''} onClick={() => { setPage(1); setManufacturerId(''); setProductId(''); }}>
           {text.allManufacturers} {allCount}
         </button>
@@ -301,7 +267,7 @@ function ClientsBody() {
         </p>
       ) : null}
 
-      <div className="table-tools filter-pills">
+      <div className="table-tools filter-pills clients-filters">
         <button
           className={needsReview ? 'btn btn-primary' : 'btn btn-ghost'}
           type="button"
@@ -342,13 +308,7 @@ function ClientsBody() {
         >
           {text.nextActionOverdue}
         </button>
-        {archived ? null : (
-          <button className="btn btn-secondary" type="button" disabled={picked.length !== 2} onClick={() => setMerging(true)}>
-            {text.merge}
-          </button>
-        )}
       </div>
-      {picked.length === 1 ? <p className="muted">{text.selectTwo}</p> : null}
 
       <p className="clients-column-help">
         {text.lastContact}
@@ -381,7 +341,6 @@ function ClientsBody() {
           <table className="data-table clients-table">
             <thead>
               <tr>
-                <th>בחירה</th>
                 <th>שם</th>
                 <th>{text.age}</th>
                 <th>{text.source}</th>
@@ -394,7 +353,6 @@ function ClientsBody() {
                   </span>
                 </th>
                 <th>{text.nextAction}</th>
-                <th>{text.nextActionDate}</th>
                 <th>פעולות</th>
               </tr>
             </thead>
@@ -402,7 +360,7 @@ function ClientsBody() {
               {clients.map((client) => (
                 <tr
                   key={client.id}
-                  className={selected.includes(client.id) ? 'client-row selected' : 'client-row'}
+                  className="client-row"
                   tabIndex={0}
                   aria-label={`פתיחת כרטיס ${client.fullName}`}
                   onFocus={() => prefetchClient(client.id)}
@@ -420,16 +378,7 @@ function ClientsBody() {
                     }
                   }}
                 >
-                  <td data-label="בחירה" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(client.id)}
-                      aria-label={`בחירת ${client.fullName}`}
-                      onClick={(event) => event.stopPropagation()}
-                      onChange={() => toggleSelected(client.id)}
-                    />
-                  </td>
-                  <td data-label="שם">
+                  <td className="client-name" data-label="שם">
                     {editingId === client.id ? (
                       <input
                         className="inline-name"
@@ -460,31 +409,26 @@ function ClientsBody() {
                     )}
                     {client.reviewReason ? <p className="meta">{client.reviewReason}</p> : null}
                   </td>
-                  <td data-label={text.age}>{client.age ?? '—'}</td>
-                  <td data-label={text.source}>{client.sourceLabel ?? '—'}</td>
-                  <td data-label={text.status}>
+                  <td className="client-age" data-label={text.age}>{client.age ?? '—'}</td>
+                  <td className="client-source" data-label={text.source}>{client.sourceLabel ?? '—'}</td>
+                  <td className="client-status" data-label={text.status}>
                     <span className={client.status === 'ACTIVE' ? 'chip ok' : 'chip'}>{client.statusLabel}</span>
                   </td>
-                  <td data-label={text.needsReview}>
-                    {client.needsReview ? <span className="chip review">{text.needsReview}</span> : <span className="muted">{text.no}</span>}
+                  <td
+                    className={!client.needsReview && !client.staleQuarter ? 'client-review client-quiet' : 'client-review'}
+                    data-label={text.needsReview}
+                  >
+                    {client.needsReview ? <span className="chip review">{text.needsReview}</span> : null}
                     {client.staleQuarter ? <span className="chip warn">{text.staleQuarter}</span> : null}
                   </td>
-                  <td data-label={text.lastContact}>{formatDate(client.latestActivityOn)}</td>
-                  {archived ? (
-                    <>
-                      <td data-label={text.nextAction}>{client.nextActionText || '—'}</td>
-                      <td data-label={text.nextActionDate} className={overdue(client.nextActionDate) ? 'overdue-date' : undefined}>
-                        {formatDate(client.nextActionDate)}
-                      </td>
-                    </>
-                  ) : (
-                    <NextActionEditor
-                      client={client}
-                      pending={savingNextId === client.id}
-                      onSave={(nextActionText, nextActionDate) => saveNextAction(client, nextActionText, nextActionDate)}
-                    />
-                  )}
-                  <td data-label="פעולות" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+                  <td className="client-contact" data-label={text.lastContact}>{formatDate(client.latestActivityOn)}</td>
+                  <td
+                    className={overdue(client.nextActionDate) ? 'client-next overdue-date' : 'client-next'}
+                    data-label={text.nextAction}
+                  >
+                    {nextActionSummary(client)}
+                  </td>
+                  <td className="client-actions" data-label="פעולות" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
                     <div className="actions" onClick={(event) => event.stopPropagation()}>
                       {archived ? (
                         <PendingButton className="btn btn-primary" type="button" pending={restoreClientAction.isPending} onClick={() => void restoreClient(client)}>
@@ -541,17 +485,6 @@ function ClientsBody() {
           onDelete={() => setPendingDelete(detail)}
           onSaved={async () => {
             setDetailId(null);
-          }}
-        />
-      ) : null}
-      {merging && picked.length === 2 && picked[0] && picked[1] ? (
-        <MergeDialog
-          first={picked[0]}
-          second={picked[1]}
-          onClose={() => setMerging(false)}
-          onMerged={async () => {
-            setMerging(false);
-            setSelected([]);
           }}
         />
       ) : null}
@@ -903,65 +836,6 @@ function EditClient({
   );
 }
 
-function MergeDialog({
-  first,
-  second,
-  onClose,
-  onMerged,
-}: {
-  first: Client;
-  second: Client;
-  onClose: () => void;
-  onMerged: () => Promise<void>;
-}) {
-  const [survivorId, setSurvivorId] = useState(first.id);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const merge = useAppMutation(
-    'mergeClients',
-    (input: { survivorId: string; absorbClientId: string }) =>
-      api(`/api/clients/${input.survivorId}/merge`, { method: 'POST', body: JSON.stringify({ absorbClientId: input.absorbClientId }) }),
-    (input) => ({ clientId: input.survivorId }),
-  );
-  const survivor = survivorId === first.id ? first : second;
-  const absorb = survivorId === first.id ? second : first;
-
-  async function confirm() {
-    setBusy(true);
-    setError(null);
-    try {
-      await merge.mutateAsync({ survivorId: survivor.id, absorbClientId: absorb.id });
-      await onMerged();
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'המיזוג נכשל');
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Drawer title={text.mergeConfirm} onClose={onClose}>
-      <p>
-        למזג את {absorb.fullName} אל {survivor.fullName}? הרשומה של {absorb.fullName} תישאר שמורה ולא תימחק. העסקאות ושורות
-        הייבוא יעברו אל {survivor.fullName}.
-      </p>
-      <label htmlFor="survivor">הלקוח שנשאר ברשימה</label>
-      <select id="survivor" value={survivorId} onChange={(event) => setSurvivorId(event.target.value)}>
-        <option value={first.id}>{first.fullName}</option>
-        <option value={second.id}>{second.fullName}</option>
-      </select>
-      {error ? <p className="error">{error}</p> : null}
-      <div className="actions">
-        <button className="btn btn-ghost" type="button" onClick={onClose}>
-          ביטול
-        </button>
-        <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void confirm()}>
-          {busy ? 'ממזג…' : text.merge}
-        </button>
-      </div>
-    </Drawer>
-  );
-}
-
 function LeaveOrDelete({
   onClose,
   onMistake,
@@ -996,53 +870,9 @@ function overdue(date: string | null): boolean {
   return Boolean(date && date < jerusalemToday());
 }
 
-function NextActionEditor({
-  client,
-  pending,
-  onSave,
-}: {
-  client: Client;
-  pending: boolean;
-  onSave: (text: string, date: string) => Promise<void>;
-}) {
-  const [nextActionText, setNextActionText] = useState(client.nextActionText ?? '');
-  const [nextActionDate, setNextActionDate] = useState(client.nextActionDate ?? '');
-  useEffect(() => {
-    setNextActionText(client.nextActionText ?? '');
-    setNextActionDate(client.nextActionDate ?? '');
-  }, [client.nextActionText, client.nextActionDate]);
-  const dirty = nextActionText !== (client.nextActionText ?? '') || nextActionDate !== (client.nextActionDate ?? '');
-  return (
-    <>
-      <td data-label={text.nextAction} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
-        <input
-          aria-label={text.nextAction}
-          value={nextActionText}
-          maxLength={120}
-          onClick={(event) => event.stopPropagation()}
-          onChange={(event) => setNextActionText(event.target.value)}
-        />
-      </td>
-      <td data-label={text.nextActionDate} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
-        <input
-          type="date"
-          className={overdue(nextActionDate) ? 'overdue-date' : undefined}
-          aria-label={text.nextActionDate}
-          value={nextActionDate}
-          onClick={(event) => event.stopPropagation()}
-          onChange={(event) => setNextActionDate(event.target.value)}
-        />
-        <PendingButton
-          className="btn btn-secondary"
-          type="button"
-          pending={pending}
-          pendingLabel={text.saving}
-          disabled={!dirty}
-          onClick={() => void onSave(nextActionText, nextActionDate)}
-        >
-          {labels.save}
-        </PendingButton>
-      </td>
-    </>
+function nextActionSummary(client: Client): string {
+  const parts = [client.nextActionText?.trim() ?? '', client.nextActionDate ? formatDate(client.nextActionDate) : ''].filter(
+    (part) => part && part !== '—',
   );
+  return parts.length > 0 ? parts.join(' · ') : '—';
 }

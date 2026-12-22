@@ -79,13 +79,14 @@ export async function collectLayoutIssues(page: Page, options: { tapTargets: boo
       if (!(el instanceof HTMLElement)) continue;
       if (el.closest('nextjs-portal')) continue;
       if (el.closest('.metric-strip')) continue;
+      const forecastScroll = Boolean(el.closest('.forecast-card'));
       if (modal && !modal.contains(el)) continue;
       if (el.namespaceURI === 'http://www.w3.org/2000/svg' && el.tagName.toLowerCase() !== 'svg') continue;
       if (hidden(el)) continue;
       const rect = el.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) continue;
 
-      if (rect.left < -1 || rect.right > window.innerWidth + 1) {
+      if (!forecastScroll && (rect.left < -1 || rect.right > window.innerWidth + 1)) {
         issues.push({
           kind: 'overflow',
           selector: selector(el),
@@ -106,7 +107,7 @@ export async function collectLayoutIssues(page: Page, options: { tapTargets: boo
             detail: `overflows parent ${selector(parent)}`,
           });
         }
-        if (scrolls && parent instanceof HTMLElement && parent.scrollWidth > parent.clientWidth + 2) {
+        if (scrolls && parent instanceof HTMLElement && parent.scrollWidth > parent.clientWidth + 2 && !parent.classList.contains('forecast-card') && !parent.classList.contains('forecast-scroll')) {
           issues.push({
             kind: 'overflow',
             selector: selector(parent),

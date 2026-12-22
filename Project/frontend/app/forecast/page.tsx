@@ -139,13 +139,14 @@ function ForecastBody() {
         </section>
       ) : null}
       {forecast && forecast.rows.length > 0 ? (
-        <div className="table-scroll card forecast-card">
+        <div className="card forecast-card">
           <div className="forecast-legend" role="group" aria-label="בסיס העמודות">
             <span>היקף<HelpTip text={text.scopeBasis} /></span>
             <span>נפרעים<HelpTip text={text.trailingBasis} /></span>
             <span>חשבונית<HelpTip text={text.invoiceBasis} /></span>
           </div>
-          <table className="data-table forecast-table">
+          <div className="table-scroll forecast-scroll">
+            <table className="data-table forecast-table">
             <thead>
               <tr>
                 <th>{text.institution}</th>
@@ -178,7 +179,8 @@ function ForecastBody() {
                 ))}
               </tr>
             </tbody>
-          </table>
+            </table>
+          </div>
         </div>
       ) : null}
     </>

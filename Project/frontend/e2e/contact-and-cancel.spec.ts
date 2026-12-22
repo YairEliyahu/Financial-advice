@@ -62,8 +62,8 @@ test('client details save the next contact and a logged contact updates the list
 
   await page.reload();
   await page.locator('#client-search').fill(clientName);
-  await expect(row.getByRole('textbox', { name: 'פעולה הבאה', exact: true })).toHaveValue(nextText);
-  await expect(row.getByLabel('תאריך לפעולה הבאה', { exact: true })).toHaveValue('2027-01-15');
+  await expect(row.locator('td[data-label="פעולה הבאה"]')).toContainText(nextText);
+  await expect(row.locator('td[data-label="פעולה הבאה"]')).toContainText('15/01/2027');
 
   await tap(row.getByRole('button', { name: 'פרטים' }));
   await expect(card.locator('#edit-next-action')).toHaveValue(nextText);
@@ -85,7 +85,7 @@ test('client details save the next contact and a logged contact updates the list
   await page.reload();
   await page.locator('#client-search').fill(clientName);
   await expect(row.locator('td[data-label="קשר אחרון"]')).toContainText('04/03/2020');
-  await expect(row.getByRole('textbox', { name: 'פעולה הבאה', exact: true })).toHaveValue(nextText);
+  await expect(row.locator('td[data-label="פעולה הבאה"]')).toContainText(nextText);
 
   await row.getByRole('button', { name: 'עוד פעולות', exact: true }).click();
   await page.getByRole('menuitem', { name: 'מחיקת לקוח' }).click();

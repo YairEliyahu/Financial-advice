@@ -94,12 +94,14 @@ test('client form saves products and the dashboard follows', async ({ page }, in
   const card = page.getByRole('dialog', { name: 'כרטיס לקוח' });
   const existingRow = card.locator('article.product-row').filter({ has: page.locator('input[value="E-1"]') });
   await expect(existingRow).toBeVisible();
+  await expect(existingRow.getByLabel('יתרה צבורה')).toBeHidden();
   await existingRow.getByRole('button', { name: 'הסרת מוצר' }).click();
   const removal = page.getByRole('dialog', { name: 'ביטול מוצר / מחיקה (הוזן בטעות)' });
   await expect(removal.getByRole('button', { name: 'ביטול מוצר' })).toBeVisible();
   await expect(removal.getByRole('button', { name: 'מחיקה (הוזן בטעות)' })).toBeVisible();
   await removal.getByRole('button', { name: 'סגירה' }).click();
   await expect(removal).toBeHidden();
+  await existingRow.getByRole('button', { name: /פתיחת מוצר/ }).click();
   await existingRow.getByLabel('יתרה צבורה').fill('150000');
   await card.getByRole('button', { name: '+ הוסף מוצר' }).click();
   const added = card.locator('article.product-row').last();

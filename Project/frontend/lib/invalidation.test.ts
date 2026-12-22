@@ -19,6 +19,7 @@ describe('query keys', () => {
     expect(queryKeys.companies('institutions')).toEqual(['companies', 'institutions']);
     expect(queryKeys.portfolio({ dimension: 'company' })).toEqual(['portfolio', { dimension: 'company' }]);
     expect(queryKeys.birthdays()).toEqual(['birthdays', 'week']);
+    expect(queryKeys.reminders()).toEqual(['reminders']);
     expect(queryRoots.portfolio).toEqual(['portfolio']);
     expect(queryRoots.birthdays).toEqual(['birthdays']);
     expect(queryRoots.clients).toEqual(['clients']);
@@ -38,6 +39,7 @@ describe('invalidation map', () => {
       ['client', 'c1'],
       ['dashboard'],
       ['birthdays'],
+      ['reminders'],
       ['holdings', 'c1'],
       ['deals'],
       ['portfolio'],
@@ -49,6 +51,7 @@ describe('invalidation map', () => {
         ['client', 'c1'],
         ['dashboard'],
         ['birthdays'],
+        ['reminders'],
         ['portfolio'],
         ['dashboard', 'trailing'],
         ['clientActivity', 'c1'],
@@ -60,6 +63,7 @@ describe('invalidation map', () => {
         ['client', 'c1'],
         ['dashboard'],
         ['birthdays'],
+        ['reminders'],
         ['portfolio'],
       ]);
     }
@@ -116,6 +120,7 @@ describe('invalidation map', () => {
       ['client', 'c1'],
       ['dashboard'],
       ['birthdays'],
+      ['reminders'],
       ['clientActivity', 'c1'],
       ['clientTasks', 'c1'],
     ]);
