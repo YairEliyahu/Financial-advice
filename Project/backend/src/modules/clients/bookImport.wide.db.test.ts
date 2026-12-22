@@ -174,10 +174,18 @@ describe.skipIf(!databaseUrl)('wide client book import', () => {
     const preview = await previewWorkbook(tenantId, await realisticWideBook());
     expect(preview.format).toBe('wide');
     expect(preview.totals.clients).toBe(3);
-    expect(preview.totals.products).toBe(3);
-    expect(preview.totals.aumLabel).toContain('2,050,000');
     expect(preview.unknownInstitutions).toEqual(['הכשרה']);
+    expect(preview.canCommit).toBe(false);
     expect(preview.namesSentence).toBeNull();
+    expect(preview.lines.filter((line) => line.sheet === 'לקוחות').map((line) => line.title)).toEqual([
+      'סינתטי פניקס',
+      'סינתטי הכשרה',
+      'סינתטי אפס',
+    ]);
+    const hakshara = preview.lines.find((line) => line.title === 'הכשרה · חיסכון');
+    expect(hakshara?.status).toBe('error');
+    expect(hakshara?.cells?.find((cell) => cell.header.includes('סכום'))?.value).toBe('1000000');
+    expect(hakshara?.cells?.find((cell) => cell.header.includes('יצרן'))?.value).toBe('הכשרה');
   });
 
   it('commits the advisor-shaped workbook with products, AUM, and two new gatherings', async () => {

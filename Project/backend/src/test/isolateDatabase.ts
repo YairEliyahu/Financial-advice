@@ -6,6 +6,10 @@ import { installTestDatabaseEnv } from '../db/testDatabase.js';
 
 installTestDatabaseEnv();
 
+// Tests never use a real ID_ENCRYPTION_KEY from .env. This synthetic 32-byte
+// value matches the key GitHub Actions sets for the backend job.
+process.env.ID_ENCRYPTION_KEY = 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=';
+
 const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
 if (testDatabaseUrl) {
   const migrationsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../db/migrations');

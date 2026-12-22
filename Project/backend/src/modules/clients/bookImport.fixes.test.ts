@@ -23,8 +23,11 @@ const institutions: CatalogName[] = [
   { id: 'inst-meitav', nameHe: 'מיטב' },
 ];
 const catalog: CatalogName[] = [
-  { id: 'prod-gemel', nameHe: 'גמל והשתלמות', active: true },
+  { id: 'prod-gemel', nameHe: 'קופת גמל', active: true },
+  { id: 'prod-study', nameHe: 'קרן השתלמות', active: true },
+  { id: 'prod-combined', nameHe: 'גמל והשתלמות', active: true },
   { id: 'prod-pension', nameHe: 'פנסיה', active: true },
+  { id: 'prod-structured', nameHe: 'מוצר מובנה', active: true },
 ];
 
 async function assessWide(
@@ -33,6 +36,7 @@ async function assessWide(
   cells?: Map<string, string>,
   ignored?: Set<string>,
   bookOptions: { withGatheringColumn?: boolean } = {},
+  acceptedInstitutions?: ReadonlySet<string>,
 ) {
   const parsed = await parseWorkbook(await wideBook(clients, bookOptions));
   const labels = parsed.products.map((row) => row.values.get('סוג מוצר') ?? '');
@@ -52,6 +56,7 @@ async function assessWide(
     today,
     ...(cells ? { cells } : {}),
     ...(ignored ? { ignored } : {}),
+    ...(acceptedInstitutions ? { acceptedInstitutions } : {}),
   });
 }
 
@@ -137,10 +142,22 @@ describe('preview fixes', () => {
 
   it('keeps a far company on the new-company flow and does not guess', async () => {
     const pending = { id: pendingId('institution', 'איילון'), nameHe: 'איילון' };
-    const assessment = await assessWide([{ name: 'בדוי רחוק', signedOn: '01/03/2024', products: { 'קופת גמל': { company: 'איילון', amount: 10 } } }], [pending]);
+    const blocked = await assessWide([{ name: 'בדוי רחוק', signedOn: '01/03/2024', products: { 'קופת גמל': { company: 'איילון', amount: 10 } } }], [pending]);
+    expect(blocked.lines.some((line) => line.status === 'error')).toBe(true);
+    expect(blocked.lines.flatMap((line) => line.issues ?? []).some((issue) => issue.suggestion)).toBe(false);
+    expect(blocked.products).toEqual([]);
+    const assessment = await assessWide(
+      [{ name: 'בדוי רחוק', signedOn: '01/03/2024', products: { 'קופת גמל': { company: 'איילון', amount: 10 } } }],
+      [pending],
+      undefined,
+      undefined,
+      {},
+      new Set(['איילון']),
+    );
     expect(assessment.lines.every((line) => line.status === 'new')).toBe(true);
     expect(assessment.lines.flatMap((line) => line.issues ?? []).some((issue) => issue.suggestion)).toBe(false);
     expect(assessment.products[0]?.institutionId).toBe(pending.id);
+    expect(assessment.products[0]?.productName).toBe('קופת גמל');
   });
 
   it('does not guess a pension monthly deposit or a missing gathering date', async () => {
@@ -194,9 +211,13 @@ describe('preview fixes', () => {
     expect(companyKey).toBeTruthy();
     expect(fresh.products).toEqual([]);
     const afterIgnore = await assessWide(near, [pending], undefined, new Set([companyKey!]));
-    expect(afterIgnore.lines.every((line) => line.status === 'new')).toBe(true);
-    expect(afterIgnore.products[0]?.institutionId).toBe(pending.id);
+    expect(afterIgnore.lines.some((line) => line.status === 'error')).toBe(true);
+    expect(afterIgnore.products).toEqual([]);
     expect(afterIgnore.lines.flatMap((line) => line.issues ?? []).some((issue) => issue.suggestion)).toBe(false);
+    const accepted = await assessWide(near, [pending], undefined, new Set([companyKey!]), {}, new Set(['פניקס']));
+    expect(accepted.lines.every((line) => line.status === 'new')).toBe(true);
+    expect(accepted.products[0]?.institutionId).toBe(pending.id);
+    expect(accepted.lines.flatMap((line) => line.issues ?? []).some((issue) => issue.suggestion)).toBe(false);
   });
 
   it('re-validates the row and the total after an edit', async () => {
