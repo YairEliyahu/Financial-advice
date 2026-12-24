@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { DomainError } from '../../domain/errors.js';
 import { closePool } from '../../db/pool.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
-import { closeOwnerPool, queryRows, withTenantTransaction } from '../../db/transaction.js';
+import { closeOwnerPool, queryRows, withOwnerTenantTransaction, withTenantTransaction } from '../../db/transaction.js';
 import { purgeTenant } from '../../test/purgeTenant.js';
 import { shekelsToAgorot } from '../commission/money.js';
 import { dashboard } from '../dashboard/dashboard.service.js';
@@ -31,7 +31,7 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('mistaken holdin
   it('hard-deletes a mistaken holding without reducing net raising, while redemption still does', async () => {
     let productId = '';
     let institutionId = '';
-    await withTenantTransaction(tenantA, async (db) => {
+    await withOwnerTenantTransaction(tenantA, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'מחיקת טעות')`, [tenantA]);
       await db.query(
         `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)

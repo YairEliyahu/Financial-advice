@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
 import { closePool } from '../../db/pool.js';
-import { closeOwnerPool, queryRows, withTenantTransaction } from '../../db/transaction.js';
+import { closeOwnerPool, queryRows, withOwnerTenantTransaction, withTenantTransaction } from '../../db/transaction.js';
 import { DomainError } from '../../domain/errors.js';
 import { purgeTenant } from '../../test/purgeTenant.js';
 import { jerusalemToday } from '../dashboard/dates.js';
@@ -25,7 +25,7 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('structured prod
   });
 
   async function seed() {
-    return withTenantTransaction(tenantId, async (db) => {
+    return withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'מוצר מובנה')`, [tenantId]);
       await db.query(
         `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)

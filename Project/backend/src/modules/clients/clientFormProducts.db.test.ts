@@ -22,7 +22,7 @@ describe.skipIf(!databaseUrl)('client form products', () => {
   beforeAll(async () => {
     if (!databaseUrl) return;
     await ensureRlsTester(getPool());
-    await withTenantTransaction(tenantId, async (db) => {
+    await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'טננט מוצרים')`, [tenantId]);
       await db.query(
         `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)

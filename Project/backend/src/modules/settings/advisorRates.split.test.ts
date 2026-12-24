@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { assertNotNeonHost } from '../../../../shared/refuseNeon.js';
 import { closePool } from '../../db/pool.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
-import { queryRows, withTenantTransaction, type Db } from '../../db/transaction.js';
+import { queryRows, withOwnerTenantTransaction, withTenantTransaction, type Db } from '../../db/transaction.js';
 import { jerusalemToday } from '../dashboard/dates.js';
 import { purgeTenant } from '../../test/purgeTenant.js';
 import { COMBINED_GEMEL_STUDY, SPLIT_GEMEL_STUDY, applyAdvisorRates, copySplitGemelStudy } from './advisorRates.js';
@@ -39,8 +39,12 @@ async function rulesOf(db: Db, versionId: string, productName: string): Promise<
   );
 }
 
-async function openVersionId(db: Db): Promise<string> {
-  const rows = await queryRows<{ id: string }>(db, `SELECT id::text FROM agreement_versions WHERE valid_to IS NULL ORDER BY valid_from DESC LIMIT 1`);
+async function openVersionId(db: Db, tenantId: string): Promise<string> {
+  const rows = await queryRows<{ id: string }>(
+    db,
+    `SELECT id::text FROM agreement_versions WHERE tenant_id = $1 AND valid_to IS NULL ORDER BY valid_from DESC LIMIT 1`,
+    [tenantId],
+  );
   return rows[0]!.id;
 }
 
@@ -54,7 +58,7 @@ describe.skipIf(databaseName !== 'shadow_test')('split גמל / השתלמות r
   });
 
   it('copies every rate row, partner split, and clawback tier of גמל והשתלמות to both new types, once', async () => {
-    const holding = await withTenantTransaction(tenantId, async (db) => {
+    const holding = await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'פיצול גמל סינתטי')`, [tenantId]);
       await db.query(
         `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)
@@ -66,9 +70,9 @@ describe.skipIf(databaseName !== 'shadow_test')('split גמל / השתלמות r
         [randomUUID(), tenantId],
       );
       await db.query(`SELECT seed_settings_for_current_tenant()`);
-      const versionId = await openVersionId(db);
-      const combined = await queryRows<{ id: string }>(db, `SELECT id::text FROM products WHERE name_he = $1`, [COMBINED_GEMEL_STUDY]);
-      const maker = await queryRows<{ id: string }>(db, `SELECT id::text FROM manufacturers WHERE name_he = 'הפניקס'`);
+      const versionId = await openVersionId(db, tenantId);
+      const combined = await queryRows<{ id: string }>(db, `SELECT id::text FROM products WHERE tenant_id = $1 AND name_he = $2`, [tenantId, COMBINED_GEMEL_STUDY]);
+      const maker = await queryRows<{ id: string }>(db, `SELECT id::text FROM manufacturers WHERE tenant_id = $1 AND name_he = 'הפניקס'`, [tenantId]);
       await db.query(
         `INSERT INTO partner_split_rules (tenant_id, agreement_version_id, product_id, rate) VALUES ($1, $2, $3, 0.40)`,
         [tenantId, versionId, combined[0]!.id],
@@ -104,7 +108,7 @@ describe.skipIf(databaseName !== 'shadow_test')('split גמל / השתלמות r
     }
 
     await withTenantTransaction(tenantId, async (db) => {
-      const versionId = await openVersionId(db);
+      const versionId = await openVersionId(db, tenantId);
       expect(versionId).not.toBe(holding.oldVersionId);
       for (const version of [holding.oldVersionId, versionId]) {
         const combined = await rulesOf(db, version, COMBINED_GEMEL_STUDY);
@@ -148,7 +152,7 @@ describe.skipIf(databaseName !== 'shadow_test')('split גמל / השתלמות r
     const report = await withTenantTransaction(tenantId, async (db) => {
       await db.query(`UPDATE products SET name_he = name_he || ' (ישן)' WHERE name_he = ANY($1::text[])`, [[...SPLIT_GEMEL_STUDY]]);
       try {
-        return await copySplitGemelStudy(db, await openVersionId(db));
+        return await copySplitGemelStudy(db, await openVersionId(db, tenantId));
       } finally {
         await db.query(`UPDATE products SET name_he = replace(name_he, ' (ישן)', '') WHERE name_he LIKE '% (ישן)'`);
       }

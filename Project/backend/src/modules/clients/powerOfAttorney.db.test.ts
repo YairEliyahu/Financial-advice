@@ -6,7 +6,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closePool } from '../../db/pool.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
-import { closeOwnerPool, queryRows, withTenantTransaction } from '../../db/transaction.js';
+import { closeOwnerPool, queryRows, withOwnerTenantTransaction, withTenantTransaction } from '../../db/transaction.js';
 import { purgeTenant } from '../../test/purgeTenant.js';
 import { createClientAsset, listClientAssets, updateClientAsset } from '../assets/assets.service.js';
 import { parseDecimal, trailingPocketAgorot } from '../commission/money.js';
@@ -60,7 +60,7 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('power of attorn
     let insurerId = '';
     let houseId = '';
     let savingsId = '';
-    await withTenantTransaction(tenantId, async (db) => {
+    await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'טננט ייפוי')`, [tenantId]);
       await db.query(
         `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)
@@ -76,9 +76,9 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('power of attorn
         tenantId,
       ]);
       await db.query(`SELECT seed_settings_for_current_tenant()`);
-      const products = await queryRows<{ id: string }>(db, `SELECT id FROM products WHERE name_he = 'חיסכון'`, []);
-      const insurer = await queryRows<{ id: string }>(db, `SELECT id FROM manufacturers WHERE name_he = 'הפניקס'`, []);
-      const house = await queryRows<{ id: string }>(db, `SELECT id FROM manufacturers WHERE name_he = 'אנליסט'`, []);
+      const products = await queryRows<{ id: string }>(db, `SELECT id FROM products WHERE tenant_id = $1 AND name_he = 'חיסכון'`, [tenantId]);
+      const insurer = await queryRows<{ id: string }>(db, `SELECT id FROM manufacturers WHERE tenant_id = $1 AND name_he = 'הפניקס'`, [tenantId]);
+      const house = await queryRows<{ id: string }>(db, `SELECT id FROM manufacturers WHERE tenant_id = $1 AND name_he = 'אנליסט'`, [tenantId]);
       savingsId = products[0]?.id ?? '';
       insurerId = insurer[0]?.id ?? '';
       houseId = house[0]?.id ?? '';

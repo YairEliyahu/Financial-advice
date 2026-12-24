@@ -38,7 +38,7 @@ describe.skipIf(!databaseUrl)('settings row level security', () => {
     const pool = getPool();
     await ensureRlsTester(pool);
 
-    await withTenantTransaction(tenantA, async (db) => {
+    await withOwnerTenantTransaction(tenantA, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, $2)`, [tenantA, 'בדיקת בידוד']);
       await db.query(
         `INSERT INTO agreement_versions (

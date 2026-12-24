@@ -52,7 +52,7 @@ describe.skipIf(!databaseUrl)('expected deals and monthly targets', () => {
 
   it('estimates הכשרה one-time savings as 305085 agorot and converts once', async () => {
     const quoteDate = jerusalemToday();
-    await withTenantTransaction(tenantId, async (db) => {
+    await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'בדיקת צנרת')`, [tenantId]);
       for (const maker of [
         ['אלטשולר שחם', 'INVESTMENT_HOUSE'],

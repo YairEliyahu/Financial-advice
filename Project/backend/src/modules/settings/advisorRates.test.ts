@@ -139,7 +139,7 @@ describe.skipIf(!localShadow)('advisor rates on local shadow_test', () => {
     const versionId = randomUUID();
     const dealId = randomUUID();
     const snapshot = { frozen: true, gross: '111.11' };
-    await withTenantTransaction(pastTenant, async (db) => {
+    await withOwnerTenantTransaction(pastTenant, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'גרסת עבר')`, [pastTenant]);
       await db.query(
         `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)
@@ -302,7 +302,7 @@ describe.skipIf(!localShadow)('advisor rates on local shadow_test', () => {
   it('updates the open version in place when it already starts today', async () => {
     const versionId = randomUUID();
     const dealId = randomUUID();
-    await withTenantTransaction(todayTenant, async (db) => {
+    await withOwnerTenantTransaction(todayTenant, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'גרסת היום')`, [todayTenant]);
       await db.query(
         `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)
@@ -372,7 +372,7 @@ describe.skipIf(!localShadow)('advisor rates on local shadow_test', () => {
     const tenantId = randomUUID();
     const versionId = randomUUID();
     try {
-      await withTenantTransaction(tenantId, async (db) => {
+      await withOwnerTenantTransaction(tenantId, async (db) => {
         await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'סוגי מוסד')`, [tenantId]);
         await db.query(
           `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)

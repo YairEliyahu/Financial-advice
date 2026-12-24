@@ -4,7 +4,7 @@ import request from 'supertest';
 import { createApp } from '../../app/createApp.js';
 import { closePool } from '../../db/pool.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
-import { withTenantTransaction } from '../../db/transaction.js';
+import { withOwnerTenantTransaction } from '../../db/transaction.js';
 import { purgeTenant } from '../../test/purgeTenant.js';
 import { hashPassword } from '../auth/password.js';
 import { jerusalemToday } from '../dashboard/dates.js';
@@ -27,7 +27,7 @@ describe.skipIf(!databaseUrl)('task reminders', () => {
     if (!databaseUrl) return;
     const passwordHash = await hashPassword('reminders-test-password');
     const today = jerusalemToday();
-    await withTenantTransaction(tenantId, async (db) => {
+    await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'פיילוט תזכורות')`, [tenantId]);
       await db.query(`INSERT INTO users (id, tenant_id, phone, password_hash) VALUES ($1, $2, $3, $4)`, [
         userId,

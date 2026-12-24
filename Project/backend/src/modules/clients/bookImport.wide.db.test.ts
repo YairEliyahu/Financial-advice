@@ -42,7 +42,10 @@ const book: WideClient[] = [
 ];
 
 async function seedTenant(tenantId: string): Promise<void> {
-  await withTenantTransaction(tenantId, async (db) => {
+  // Production seeds catalog and rate rules as the owner. shadow_app cannot
+  // DELETE from rate_rules, which seed_settings_trailing_for_current_tenant()
+  // does while folding מוצר מנוהל into מוצר מובנה.
+  await withOwnerTenantTransaction(tenantId, async (db) => {
     await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'ייבוא תיק סינתטי')`, [tenantId]);
     await db.query(
       `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)
@@ -208,7 +211,11 @@ describe.skipIf(!databaseUrl)('wide client book import', () => {
          WHERE NOT EXISTS (SELECT 1 FROM manufacturers WHERE tenant_id = $2 AND name_he = 'הכשרה')`,
         [randomUUID(), tenantId],
       );
+    });
+    await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`SELECT seed_settings_for_current_tenant()`);
+    });
+    await withTenantTransaction(tenantId, async (db) => {
       await db.query(
         `UPDATE rate_rules SET rate_value = 8000
          WHERE tenant_id = $1 AND kind = 'scope' AND institution_id IN (SELECT id FROM manufacturers WHERE tenant_id = $1 AND name_he = 'הכשרה')`,
@@ -243,6 +250,8 @@ describe.skipIf(!databaseUrl)('wide client book import', () => {
          WHERE NOT EXISTS (SELECT 1 FROM manufacturers WHERE tenant_id = $2 AND name_he = 'הכשרה')`,
         [randomUUID(), tenantId],
       );
+    });
+    await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`SELECT seed_settings_for_current_tenant()`);
     });
     try {

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
 import { closePool } from '../../db/pool.js';
-import { closeOwnerPool, queryRows, withTenantTransaction } from '../../db/transaction.js';
+import { closeOwnerPool, queryRows, withOwnerTenantTransaction, withTenantTransaction } from '../../db/transaction.js';
 import { purgeTenant } from '../../test/purgeTenant.js';
 import { shekelsToAgorot } from '../commission/money.js';
 import { dashboard } from './dashboard.service.js';
@@ -33,7 +33,7 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('new-deal traili
   });
 
   it('adds absorbed trailing to עמלת נפרעים and to the trailing book once', async () => {
-    const catalog = await withTenantTransaction(tenantId, async (db) => {
+    const catalog = await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'נפרעים מגיוס')`, [tenantId]);
       await db.query(
         `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)

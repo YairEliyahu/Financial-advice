@@ -53,7 +53,7 @@ describe.skipIf(!databaseUrl)('phase 4 deal api', () => {
     const validFrom = `${year}-01-01`;
     const dealDate = `${year}-01-15`;
     const laterFrom = `${year}-06-01`;
-    await withTenantTransaction(tenantId, async (db) => {
+    await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`INSERT INTO tenants (id, name, clawback_enabled) VALUES ($1, 'פיילוט עסקאות', true)`, [tenantId]);
       await db.query(`INSERT INTO users (id, tenant_id, phone, password_hash) VALUES ($1, $2, $3, $4)`, [
         userId,

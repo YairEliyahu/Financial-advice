@@ -71,7 +71,7 @@ describe.skipIf(!databaseUrl)('Lior answers on a tenant database', () => {
     const excellenceId = randomUUID();
     const snapshot = { versionId, amounts: { scopeGrossAgorot: '900000' }, note: 'ישן' };
 
-    await withTenantTransaction(tenantId, async (db) => {
+    await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'ליאור')`, [tenantId]);
       await db.query(
         `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)
@@ -109,7 +109,7 @@ describe.skipIf(!databaseUrl)('Lior answers on a tenant database', () => {
          )`,
         [dealId, tenantId, clientId, excellenceId, versionId, JSON.stringify(snapshot)],
       );
-      const product = await db.query<{ id: string }>(`SELECT id FROM products WHERE name_he = 'חיסכון' LIMIT 1`);
+      const product = await db.query<{ id: string }>(`SELECT id FROM products WHERE tenant_id = $1 AND name_he = 'חיסכון' LIMIT 1`, [tenantId]);
       await db.query(
         `INSERT INTO client_assets (tenant_id, client_id, product_id, institution_id, managed_by_me, opened_on)
          VALUES ($1, $2, $3, $4, true, '2024-01-01')`,

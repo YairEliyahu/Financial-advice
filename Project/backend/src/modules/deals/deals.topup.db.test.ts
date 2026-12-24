@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
 import { closePool } from '../../db/pool.js';
-import { closeOwnerPool, queryRows, withTenantTransaction } from '../../db/transaction.js';
+import { closeOwnerPool, queryRows, withOwnerTenantTransaction, withTenantTransaction } from '../../db/transaction.js';
 import { purgeTenant } from '../../test/purgeTenant.js';
 import { agorotToNumeric, parseDecimal, perMillionGrossAgorot, percentGrossAgorot, scopeNetAgorot, shekelsToAgorot } from '../commission/money.js';
 import { dashboard } from '../dashboard/dashboard.service.js';
@@ -35,7 +35,7 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('top-up into an 
   });
 
   it('adds 50,000 to the 200,000 holding once, and prices scope on 50,000 only', async () => {
-    await withTenantTransaction(tenantId, async (db) => {
+    await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'הפקדה למוצר קיים')`, [tenantId]);
       await db.query(
         `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)
@@ -170,7 +170,7 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('top-up into an 
     const pensionClient = randomUUID();
     const pensionAsset = randomUUID();
     try {
-      const seeded = await withTenantTransaction(pensionTenant, async (db) => {
+      const seeded = await withOwnerTenantTransaction(pensionTenant, async (db) => {
         await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'הפקדה חודשית לפנסיה')`, [pensionTenant]);
         await db.query(
           `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)
@@ -285,7 +285,7 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('top-up into an 
     const topClient = randomUUID();
     const topAsset = randomUUID();
     try {
-      const ids = await withTenantTransaction(topTenant, async (db) => {
+      const ids = await withOwnerTenantTransaction(topTenant, async (db) => {
         await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'הפקדה מיידית')`, [topTenant]);
         await db.query(
           `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)

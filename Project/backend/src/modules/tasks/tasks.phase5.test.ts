@@ -75,7 +75,7 @@ describe.skipIf(!databaseUrl)('phase 5 tasks', () => {
     if (!databaseUrl) return;
     await applyTasksMigration();
     const passwordHash = await hashPassword('phase5-test-password');
-    await withTenantTransaction(tenantId, async (db) => {
+    await withOwnerTenantTransaction(tenantId, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'פיילוט משימות')`, [tenantId]);
       await db.query(`INSERT INTO users (id, tenant_id, phone, password_hash) VALUES ($1, $2, $3, $4)`, [
         userId,
