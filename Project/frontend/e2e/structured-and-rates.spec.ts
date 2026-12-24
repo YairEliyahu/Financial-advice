@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { runDatabaseScript } from './db';
 import { fillDateById } from './fillDate';
 import { assertNoLegacyProductName } from './textGuard';
+import { viewportFor } from './layout';
 
 test.afterEach(async ({ page }) => {
   await assertNoLegacyProductName(page);
@@ -28,7 +29,7 @@ async function rates(page: Page): Promise<Array<{ productName: string; kind: str
 
 test('structured product form and rate units', async ({ page }, info) => {
   const phone = info.project.name === 'iphone';
-  await page.setViewportSize({ width: phone ? 390 : 1440, height: phone ? 844 : 900 });
+  await page.setViewportSize(viewportFor(info.project.name));
   await runDatabaseScript('db/e2eReset.ts');
 
   await page.goto('/deals');

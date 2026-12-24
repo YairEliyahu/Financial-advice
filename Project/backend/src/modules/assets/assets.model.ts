@@ -11,6 +11,8 @@ export interface AssetRow {
   variantName: string | null;
   institutionId: string;
   institutionName: string;
+  manufacturerType: string | null;
+  institutionTypeName: string | null;
   trackName: string | null;
   investmentTrackId: string | null;
   investmentTrackName: string | null;
@@ -42,6 +44,8 @@ interface AssetSqlRow {
   variant_name: string | null;
   institution_id: string;
   institution_name: string;
+  manufacturer_type: string | null;
+  institution_type_name: string | null;
   track_name: string | null;
   investment_track_id: string | null;
   investment_track_name: string | null;
@@ -73,6 +77,7 @@ const ASSET_SELECT = `
   SELECT a.id, a.client_id, a.product_id, p.name_he AS product_name,
          a.variant_id, v.name_he AS variant_name,
          a.institution_id, m.name_he AS institution_name,
+         m.manufacturer_type, itype.name_he AS institution_type_name,
          a.track_name, a.investment_track_id, it.name_he AS investment_track_name,
          a.policy_number, a.deposit_kind, a.is_power_of_attorney, a.deal_kind_id, dk.name_he AS deal_kind_name,
          a.inheritance_origin, a.managed_by_me, m.outside_system, a.status, a.opened_on, a.closed_on,
@@ -80,6 +85,7 @@ const ASSET_SELECT = `
   FROM client_assets a
   JOIN products p ON p.id = a.product_id
   JOIN manufacturers m ON m.id = a.institution_id
+  LEFT JOIN institution_types itype ON itype.id = m.institution_type_id
   LEFT JOIN product_variants v ON v.id = a.variant_id
   LEFT JOIN investment_tracks it ON it.id = a.investment_track_id
   LEFT JOIN deal_kinds dk ON dk.id = a.deal_kind_id
@@ -109,6 +115,8 @@ function mapAsset(row: AssetSqlRow): AssetRow {
     variantName: row.variant_name,
     institutionId: row.institution_id,
     institutionName: row.institution_name,
+    manufacturerType: row.manufacturer_type,
+    institutionTypeName: row.institution_type_name,
     trackName: row.track_name,
     investmentTrackId: row.investment_track_id,
     investmentTrackName: row.investment_track_name,
@@ -344,24 +352,13 @@ export async function setAssetAppointment(
   );
 }
 
-export async function forgetAsset(db: Db, assetId: string): Promise<boolean> {
-  const found = await queryRows<{ id: string }>(db, `SELECT id FROM client_assets WHERE id = $1`, [assetId]);
-  if (!found[0]) return false;
-  const deals = await queryRows<{ id: string }>(db, `SELECT id FROM deals WHERE asset_id = $1`, [assetId]);
-  const dealIds = deals.map((deal) => deal.id);
-  if (dealIds.length > 0) {
-    await db.query(`DELETE FROM expected_deals WHERE linked_deal_id = ANY($1::uuid[])`, [dealIds]);
-    await db.query(
-      `DELETE FROM commission_lines WHERE deal_id = ANY($1::uuid[]) AND kind = 'clawback'`,
-      [dealIds],
-    );
-    await db.query(`DELETE FROM commission_lines WHERE deal_id = ANY($1::uuid[])`, [dealIds]);
-    await db.query(`DELETE FROM deals WHERE id = ANY($1::uuid[])`, [dealIds]);
-  }
-  await db.query(`UPDATE tasks SET asset_id = NULL WHERE asset_id = $1`, [assetId]);
-  await db.query(`DELETE FROM client_asset_balances WHERE asset_id = $1`, [assetId]);
-  await db.query(`DELETE FROM client_assets WHERE id = $1`, [assetId]);
-  return true;
+export async function forgetAsset(db: Db, assetId: string): Promise<'ok' | 'missing' | 'receipt' | 'linked'> {
+  const rows = await queryRows<{ result: 'ok' | 'missing' | 'receipt' | 'linked' }>(
+    db,
+    `SELECT forget_mistaken_client_asset($1) AS result`,
+    [assetId],
+  );
+  return rows[0]?.result ?? 'missing';
 }
 
 export async function patchImportedAsset(

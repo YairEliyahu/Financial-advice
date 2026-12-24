@@ -108,20 +108,32 @@ async function idsOf(tenantId: string, product: string, institution: string): Pr
 }
 
 async function clearClients(tenantId: string): Promise<void> {
-  await withOwnerTenantTransaction(tenantId, async (db) => {
-    await db.query(`DELETE FROM client_activity WHERE tenant_id = $1`, [tenantId]);
-    await db.query(`DELETE FROM client_asset_balances WHERE tenant_id = $1`, [tenantId]);
-    await db.query(`DELETE FROM commission_lines WHERE tenant_id = $1`, [tenantId]);
-    await db.query(`DELETE FROM deals WHERE tenant_id = $1`, [tenantId]);
-    await db.query(`DELETE FROM client_assets WHERE tenant_id = $1`, [tenantId]);
-    await db.query(`DELETE FROM clients WHERE tenant_id = $1`, [tenantId]);
-    await db.query(`DELETE FROM manufacturers WHERE tenant_id = $1 AND name_he = 'איילון'`, [tenantId]);
-    await db.query(
-      `DELETE FROM rate_rules WHERE tenant_id = $1 AND product_id IN (SELECT id FROM products WHERE tenant_id = $1 AND name_he = 'מוצר מנוהל')`,
-      [tenantId],
-    );
-    await db.query(`DELETE FROM products WHERE tenant_id = $1 AND name_he = 'מוצר מנוהל'`, [tenantId]);
-  });
+  let last: unknown;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    try {
+      await withOwnerTenantTransaction(tenantId, async (db) => {
+        await db.query(`DELETE FROM client_activity WHERE tenant_id = $1`, [tenantId]);
+        await db.query(`DELETE FROM client_asset_balances WHERE tenant_id = $1`, [tenantId]);
+        await db.query(`DELETE FROM commission_lines WHERE tenant_id = $1`, [tenantId]);
+        await db.query(`DELETE FROM deals WHERE tenant_id = $1`, [tenantId]);
+        await db.query(`DELETE FROM client_assets WHERE tenant_id = $1`, [tenantId]);
+        await db.query(`DELETE FROM clients WHERE tenant_id = $1`, [tenantId]);
+        await db.query(`DELETE FROM manufacturers WHERE tenant_id = $1 AND name_he = 'איילון'`, [tenantId]);
+        await db.query(
+          `DELETE FROM rate_rules WHERE tenant_id = $1 AND product_id IN (SELECT id FROM products WHERE tenant_id = $1 AND name_he = 'מוצר מנוהל')`,
+          [tenantId],
+        );
+        await db.query(`DELETE FROM products WHERE tenant_id = $1 AND name_he = 'מוצר מנוהל'`, [tenantId]);
+      });
+      return;
+    } catch (error) {
+      last = error;
+      const message = error instanceof Error ? error.message : '';
+      if (!message.includes('deadlock detected') || attempt === 5) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+    }
+  }
+  throw last;
 }
 
 async function snapshot(tenantId: string) {

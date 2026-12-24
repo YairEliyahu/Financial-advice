@@ -31,7 +31,7 @@ async function expectClean(page: Page, tapTargets: boolean): Promise<void> {
 
 test('one-time deposit uses scope commission and monthly deposit uses the ongoing rule', async ({ page }, info) => {
   const onPhone = info.project.name === 'iphone';
-  const date = onPhone ? '2024-08-02' : '2024-08-01';
+  const date = onPhone ? '2024-08-02' : info.project.name === 'laptop' ? '2024-08-03' : '2024-08-01';
   await page.goto('/deals');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   const form = page.locator('form.card');
@@ -77,12 +77,12 @@ test('one-time deposit uses scope commission and monthly deposit uses the ongoin
 
 test('archiving a client hides the row and restore brings it back', async ({ page }, info) => {
   const onPhone = info.project.name === 'iphone';
-  const name = onPhone ? 'לקוח ארכיון נייד' : 'לקוח ארכיון';
+  const name = onPhone ? 'לקוח ארכיון נייד' : info.project.name === 'laptop' ? 'לקוח ארכיון מחשב' : 'לקוח ארכיון';
   await page.goto('/clients');
   await tap(page.getByRole('button', { name: 'לקוח חדש' }));
   const drawer = page.getByRole('dialog', { name: 'לקוח חדש' });
   await drawer.locator('#fullName').fill(name);
-  await drawer.locator('#idNumber').fill(onPhone ? '100000018' : '100000009');
+  await drawer.locator('#idNumber').fill(onPhone ? '100000018' : info.project.name === 'laptop' ? '100000027' : '100000009');
   await tap(drawer.getByRole('button', { name: 'הוספת לקוח' }));
   await expect(drawer).toBeHidden();
   const row = page.locator('tr', { hasText: name });

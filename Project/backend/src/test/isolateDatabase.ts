@@ -32,6 +32,7 @@ if (testDatabaseUrl) {
   const powerOfAttorneySql = await readFile(path.join(migrationsDir, '032_power_of_attorney.sql'), 'utf8');
   const appointmentKindsSql = await readFile(path.join(migrationsDir, '034_agent_appointment_kinds.sql'), 'utf8');
   const remindersSql = await readFile(path.join(migrationsDir, '036_task_reminders.sql'), 'utf8');
+  const forgetMistakeSql = await readFile(path.join(migrationsDir, '037_forget_mistaken_asset.sql'), 'utf8');
   const pool = new pg.Pool({ connectionString: testDatabaseUrl, connectionTimeoutMillis: 2000 });
   try {
     const client = await pool.connect();
@@ -170,6 +171,10 @@ if (testDatabaseUrl) {
          ) AS ok`,
       );
       if (!reminders.rows[0]?.ok) await client.query(remindersSql);
+      const forgetMistake = await client.query<{ ok: boolean }>(
+        `SELECT to_regprocedure('public.forget_mistaken_client_asset(uuid)') IS NOT NULL AS ok`,
+      );
+      if (!forgetMistake.rows[0]?.ok) await client.query(forgetMistakeSql);
       await client.query('SELECT pg_advisory_unlock(842010)');
     } catch (error) {
       await client.query('SELECT pg_advisory_unlock(842010)').catch(() => undefined);

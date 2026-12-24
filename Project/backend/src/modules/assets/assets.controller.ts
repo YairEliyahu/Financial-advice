@@ -196,18 +196,32 @@ assetsRouter.post(
   }),
 );
 
-assetsRouter.post(
-  '/:id/mistake',
+async function forgetMistakenAsset(
+  req: { auth?: { tenantId: string } | undefined; params: { id?: string } },
+  res: { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
+) {
+  const tenantId = requireUser(req, res);
+  if (!tenantId) return;
+  const id = z.string().uuid().safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: 'פרטי הנכס לא תקינים' });
+    return;
+  }
+  await assetsService.forgetClientAsset(tenantId, id.data);
+  res.json({ ok: true });
+}
+
+assetsRouter.post('/:id/mistake', asyncHandler(forgetMistakenAsset));
+
+assetsRouter.delete(
+  '/:id',
   asyncHandler(async (req, res) => {
-    const tenantId = requireUser(req, res);
-    if (!tenantId) return;
-    const id = z.string().uuid().safeParse(req.params.id);
-    if (!id.success) {
-      res.status(400).json({ error: 'פרטי הנכס לא תקינים' });
+    const mode = queryValue(req.query.mode);
+    if (mode != null && mode !== 'mistake') {
+      res.status(400).json({ error: 'פרטי המחיקה לא תקינים' });
       return;
     }
-    await assetsService.forgetClientAsset(tenantId, id.data);
-    res.json({ ok: true });
+    await forgetMistakenAsset(req, res);
   }),
 );
 

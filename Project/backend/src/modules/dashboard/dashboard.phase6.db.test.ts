@@ -59,7 +59,8 @@ describe.skipIf(!databaseUrl || !ownerUrl)('phase 6 dashboard', () => {
         last = error;
         await db.query('ROLLBACK').catch(() => undefined);
         const message = error instanceof Error ? error.message : '';
-        if (!message.includes('tuple concurrently updated') || attempt === 5) {
+        const retryable = message.includes('tuple concurrently updated') || message.includes('deadlock detected');
+        if (!retryable || attempt === 5) {
           throw error;
         }
         await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
@@ -84,7 +85,8 @@ describe.skipIf(!databaseUrl || !ownerUrl)('phase 6 dashboard', () => {
         last = error;
         await db.query('ROLLBACK').catch(() => undefined);
         const message = error instanceof Error ? error.message : '';
-        if (!message.includes('tuple concurrently updated') || attempt === 5) {
+        const retryable = message.includes('tuple concurrently updated') || message.includes('deadlock detected');
+        if (!retryable || attempt === 5) {
           throw error;
         }
         await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));

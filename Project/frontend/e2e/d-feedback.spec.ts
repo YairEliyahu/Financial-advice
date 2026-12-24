@@ -68,7 +68,13 @@ test('notes keep the screen path and Hebrew title', async ({ page }, info) => {
   await tap(dashRow.getByRole('checkbox', { name: 'טופל' }));
   await expect(dashRow.getByRole('checkbox', { name: 'טופל' })).toBeChecked();
   await page.reload();
-  await tap(page.getByRole('button', { name: 'הערות ושיפורים' }));
+  await expect(page.getByRole('heading', { name: 'הגדרות' })).toBeVisible();
+  const notesTab = page.getByRole('button', { name: 'הערות ושיפורים' });
+  await expect(notesTab).toBeVisible();
+  await expect(async () => {
+    await notesTab.click();
+    await expect(notesTab).toHaveAttribute('aria-pressed', 'true');
+  }).toPass();
   await expect(page.locator('.feedback-notes').locator('tr', { hasText: dashText }).getByRole('checkbox', { name: 'טופל' })).toBeChecked();
 
   if (onPhone) {

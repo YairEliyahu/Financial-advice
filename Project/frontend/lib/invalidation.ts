@@ -60,6 +60,7 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
         queryRoots.deals,
         queryRoots.portfolio,
         queryRoots.dashboardTrailing,
+        queryRoots.forecast,
       ];
     case 'archiveClient':
     case 'restoreClient':
@@ -79,6 +80,7 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
       ];
     case 'saveHolding':
       return [
+        queryRoots.clients,
         scoped(queryRoots.client, scope.clientId),
         scoped(queryRoots.holdings, scope.clientId),
         queryRoots.deals,

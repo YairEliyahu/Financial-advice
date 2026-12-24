@@ -142,7 +142,7 @@ test('portfolio tabs drill into clients, a new holding updates the breakdown, an
   await tap(form.getByRole('button', { name: 'הוספת נכס' }));
   await expect(form).toBeHidden();
   await expect(drawer.getByText('250').first()).toBeVisible();
-  await tap(drawer.getByRole('button', { name: 'סגירה' }));
+  await tap(drawer.getByRole('button', { name: 'סגירה', exact: true }));
   await expect(drawer).toBeHidden();
 
   await openPortfolio(page, onPhone);

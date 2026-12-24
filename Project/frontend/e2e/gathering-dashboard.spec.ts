@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { formatDashboardIls } from '../lib/format';
 import { runDatabaseScript } from './db';
+import { viewportFor } from './layout';
 
 test.beforeAll(async () => {
   await runDatabaseScript('db/e2eWideGathering.ts');
@@ -14,8 +15,9 @@ test('dashboard shows imported new-gathering scope and trailing', async ({ page 
     trailing: number;
     newDealsTrailing: number;
   };
-  const width = info.project.name === 'iphone' ? 390 : 1440;
-  await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+  const viewport = viewportFor(info.project.name);
+  const width = viewport.width;
+  await page.setViewportSize(viewport);
   await page.goto('/dashboard?month=2026-12');
   const scopeTile = page.locator('article', { has: page.getByRole('heading', { name: 'עמלת היקף', exact: true }) });
   const trailingTile = page.locator('article', { has: page.getByRole('heading', { name: 'הכנסה חודשית מנפרעים', exact: true }) });

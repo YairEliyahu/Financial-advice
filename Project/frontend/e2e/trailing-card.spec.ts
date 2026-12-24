@@ -54,7 +54,7 @@ test('adding a holding raises base salary without a reload', async ({ page }) =>
   await form.locator('#asset-balance').fill('100000');
   await tap(form.getByRole('button', { name: 'הוספת נכס' }));
   await expect(dialog.getByText('100,000.00').first()).toBeVisible();
-  await dialog.getByRole('button', { name: 'סגירה' }).click();
+  await dialog.getByRole('button', { name: 'סגירה', exact: true }).click();
   await expect(dialog).toBeHidden();
 
   await page.getByRole('link', { name: 'דאשבורד' }).locator('visible=true').click();

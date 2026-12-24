@@ -24,7 +24,7 @@ async function createClient(page: Page, name: string, idNumber: string): Promise
   await dialog.getByRole('button', { name: '+ הוסף מוצר' }).click();
   await expect(dialog.getByRole('switch', { name: 'ייפוי כוח' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'הסבר על ייפוי כוח' })).toBeVisible();
-  await dialog.getByRole('button', { name: 'סגירה' }).click();
+  await dialog.getByRole('button', { name: 'סגירה', exact: true }).click();
   await expect(dialog).toBeHidden();
 
   await page.getByRole('button', { name: 'לקוח חדש' }).click();
@@ -40,8 +40,8 @@ test('a client row opens the card, and ייפוי כוח stays in the product ac
   await runDatabaseScript('db/e2eReset.ts');
   const phone = info.project.name === 'iphone';
   const stamp = Date.now().toString().slice(-7);
-  const name = phone ? `בדיקת שורה נ ${stamp}` : `בדיקת שורה מ ${stamp}`;
-  const idNumber = phone ? `81${stamp}` : `82${stamp}`;
+  const name = phone ? `בדיקת שורה נ ${stamp}` : info.project.name === 'laptop' ? `בדיקת שורה ל ${stamp}` : `בדיקת שורה מ ${stamp}`;
+  const idNumber = phone ? `81${stamp}` : info.project.name === 'laptop' ? `83${stamp}` : `82${stamp}`;
   await page.goto('/clients');
   await createClient(page, name, idNumber);
   await page.locator('#client-search').fill(name);
@@ -56,7 +56,7 @@ test('a client row opens the card, and ייפוי כוח stays in the product ac
   await row.locator('td[data-label="סטטוס"]').click();
   const card = page.getByRole('dialog', { name: 'כרטיס לקוח' });
   await expect(card).toBeVisible();
-  await card.getByRole('button', { name: 'סגירה' }).click();
+  await card.getByRole('button', { name: 'סגירה', exact: true }).click();
   await expect(card).toBeHidden();
 
   await row.focus();
@@ -78,6 +78,7 @@ test('a client row opens the card, and ייפוי כוח stays in the product ac
   await added.getByRole('switch', { name: 'ייפוי כוח' }).click();
   await expect(added.getByTestId('power-of-attorney-badge')).toBeVisible();
   await expect(added.getByTestId('power-of-attorney-badge')).toHaveText('ייפוי כוח');
+  await expect(added.getByTestId('power-of-attorney-hint')).toHaveText('ייפוי כוח בחברת ביטוח — נכלל בנפרעים החודשיים (ללא עמלת היקף)');
 
   await added.getByRole('button', { name: 'סגירת מוצר 1' }).click();
   await expect(added.getByLabel('יתרה צבורה')).toBeHidden();

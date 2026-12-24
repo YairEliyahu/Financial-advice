@@ -47,6 +47,8 @@ export interface AssetView {
   variantName: string | null;
   institutionId: string;
   institutionName: string;
+  manufacturerType: string | null;
+  institutionTypeName: string | null;
   trackName: string | null;
   investmentTrackId: string | null;
   investmentTrackName: string | null;
@@ -173,6 +175,8 @@ function presentAsset(row: assetsModel.AssetRow, readings: assetsModel.StoredRea
     variantName: row.variantName,
     institutionId: row.institutionId,
     institutionName: row.institutionName,
+    manufacturerType: row.manufacturerType,
+    institutionTypeName: row.institutionTypeName,
     trackName: row.trackName,
     investmentTrackId: row.investmentTrackId,
     investmentTrackName: row.investmentTrackName,
@@ -406,7 +410,10 @@ export async function updateClientAssetOn(db: Db, assetId: string, input: Update
 export async function forgetClientAsset(tenantId: string, assetId: string): Promise<void> {
   await withTenantTransaction(tenantId, async (db) => {
     const removed = await assetsModel.forgetAsset(db, assetId);
-    if (!removed) throw new DomainError('ASSET_NOT_FOUND');
+    if (removed === 'missing') throw new DomainError('ASSET_NOT_FOUND');
+    if (removed === 'receipt') throw new DomainError('ASSET_HAS_RECEIPT');
+    if (removed === 'linked') throw new DomainError('ASSET_HAS_LINKED_DEAL');
+    if (removed !== 'ok') throw new DomainError('ASSET_NOT_FOUND');
   });
 }
 

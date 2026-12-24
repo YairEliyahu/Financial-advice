@@ -51,6 +51,15 @@ const desktopUse = {
   baseURL: frontendOrigin,
 };
 
+const laptopUse = {
+  ...devices['Desktop Chrome'],
+  viewport: { width: 1280, height: 720 },
+  locale: 'he-IL',
+  timezoneId: 'Asia/Jerusalem',
+  storageState,
+  baseURL: frontendOrigin,
+};
+
 const iphoneUse = {
   ...devices['iPhone 13'],
   locale: 'he-IL',
@@ -89,8 +98,13 @@ export default defineConfig({
       use: desktopUse,
     },
     {
-      name: 'iphone',
+      name: 'laptop',
       dependencies: process.env.E2E_SKIP_PROJECT_DEPS ? [] : ['desktop'],
+      use: laptopUse,
+    },
+    {
+      name: 'iphone',
+      dependencies: process.env.E2E_SKIP_PROJECT_DEPS ? [] : ['laptop'],
       use: iphoneUse,
     },
   ],

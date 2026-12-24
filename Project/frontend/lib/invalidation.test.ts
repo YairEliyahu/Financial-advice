@@ -44,6 +44,7 @@ describe('invalidation map', () => {
       ['deals'],
       ['portfolio'],
       ['dashboard', 'trailing'],
+      ['forecast'],
     ]);
     for (const name of ['archiveClient', 'restoreClient'] as const) {
       expect(invalidationKeys(name, { clientId: 'c1' })).toEqual([
@@ -72,6 +73,7 @@ describe('invalidation map', () => {
 
   it('refreshes holdings, deals, targets, and the portfolio after a holding or a deal', () => {
     expect(invalidationKeys('saveHolding', { clientId: 'c1' })).toEqual([
+      ['clients'],
       ['client', 'c1'],
       ['holdings', 'c1'],
       ['deals'],
@@ -83,10 +85,7 @@ describe('invalidation map', () => {
       ['forecast'],
       ['clientActivity', 'c1'],
     ]);
-    expect(invalidationKeys('saveDeal', { clientId: 'c1' })).toEqual([
-      ['clients'],
-      ...invalidationKeys('saveHolding', { clientId: 'c1' }),
-    ]);
+    expect(invalidationKeys('saveDeal', { clientId: 'c1' })).toEqual(invalidationKeys('saveHolding', { clientId: 'c1' }));
   });
 
   it('refreshes the pipeline, the book, and the targets when an expected deal is executed', () => {

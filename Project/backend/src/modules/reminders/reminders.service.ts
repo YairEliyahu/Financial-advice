@@ -32,7 +32,7 @@ export async function listReminders(tenantId: string, userId: string, now = new 
 
     for (const task of tasks) {
       if (hidden.has(dismissalKey('task', task.id, task.remindOn))) continue;
-      const who = task.portfolioQuarter ? task.title : task.clientName || 'משימה כללית';
+      const who = task.portfolioQuarter ? task.title : task.clientName || task.title;
       items.push({
         id: task.id,
         kind: 'task',

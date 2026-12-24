@@ -52,6 +52,8 @@ const messages: Record<string, { status: number; error: string }> = {
   BALANCE_DATE_TAKEN: { status: 409, error: 'כבר קיימת יתרה לתאריך הזה. היסטוריה לא נדרסת.' },
   AMOUNT_REQUIRED: { status: 422, error: 'צריך להזין יתרה. במוצר סיכונים אפשר בלי סכום.' },
   ASSET_CLOSED: { status: 409, error: 'נכס סגור לא מקבל עדכון יתרה' },
+  ASSET_HAS_RECEIPT: { status: 409, error: 'אי אפשר למחוק מוצר שכבר נרשמה עליו עמלה שהתקבלה. אפשר לסגור אותו כפדיון.' },
+  ASSET_HAS_LINKED_DEAL: { status: 409, error: 'אי אפשר למחוק מוצר שמקושר לעסקה שכבר נקלטה או לפולואפ שנסגר. אפשר לסגור אותו כפדיון.' },
   RATE_LIMIT: { status: 429, error: 'אפשר לשלוח עד 20 הערות בשעה' },
   FEEDBACK_NOT_FOUND: { status: 404, error: 'ההערה לא נמצאה' },
   QUOTE_BLOCKED: { status: 422, error: 'אי אפשר לשמור את העסקה לפני שהחישוב נסגר' },

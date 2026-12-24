@@ -19,7 +19,7 @@ async function trailingShekels(page: Page): Promise<number> {
 test('appointment kinds quote trailing and save', async ({ page }, info) => {
   await runDatabaseScript('db/e2eReset.ts');
   const width = page.viewportSize()?.width ?? 0;
-  expect([1440, 390]).toContain(width);
+  expect([1440, 1280, 390]).toContain(width);
 
   await page.goto('/deals');
   const form = page.locator('form.card');

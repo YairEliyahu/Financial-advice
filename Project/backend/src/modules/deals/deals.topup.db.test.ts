@@ -279,4 +279,90 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('top-up into an 
       await purgeTenant(pensionTenant).catch(() => undefined);
     }
   });
+
+  it('absorbs a top-up onto the same holding and writes scope on that asset', async () => {
+    const topTenant = randomUUID();
+    const topClient = randomUUID();
+    const topAsset = randomUUID();
+    try {
+      const ids = await withTenantTransaction(topTenant, async (db) => {
+        await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'הפקדה מיידית')`, [topTenant]);
+        await db.query(
+          `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)
+           VALUES ($1, $2, '2020-01-01', 0.18, 0.10, 0.50)`,
+          [randomUUID(), topTenant],
+        );
+        await db.query(
+          `INSERT INTO manufacturers (id, tenant_id, name_he, manufacturer_type) VALUES ($1, $2, 'מור', 'INVESTMENT_HOUSE')`,
+          [randomUUID(), topTenant],
+        );
+        await db.query(`SELECT seed_settings_for_current_tenant()`);
+        await applyAdvisorRates(db);
+        const catalog = await queryRows<{ product_id: string; institution_id: string }>(
+          db,
+          `SELECT p.id AS product_id, m.id AS institution_id
+           FROM products p, manufacturers m
+           WHERE p.tenant_id = $1 AND p.name_he = 'גמל להשקעה'
+             AND m.tenant_id = $1 AND m.name_he = 'מור'`,
+          [topTenant],
+        );
+        const row = catalog[0];
+        if (!row) throw new Error('CATALOG');
+        await db.query(
+          `INSERT INTO clients (id, tenant_id, full_name, normalized_name, status)
+           VALUES ($1, $2, 'לקוח הפקדה מיידית', 'לקוח הפקדה מיידית', 'ACTIVE')`,
+          [topClient, topTenant],
+        );
+        await db.query(
+          `INSERT INTO client_assets (
+             id, tenant_id, client_id, product_id, institution_id, managed_by_me, status, opened_on
+           ) VALUES ($1, $2, $3, $4, $5, true, 'active', '2024-01-15')`,
+          [topAsset, topTenant, topClient, row.product_id, row.institution_id],
+        );
+        await db.query(
+          `INSERT INTO client_asset_balances (tenant_id, asset_id, as_of, balance_agorot, source)
+           VALUES ($1, $2, '2024-06-01', $3, 'import')`,
+          [topTenant, topAsset, shekelsToAgorot('200000').toString()],
+        );
+        return row;
+      });
+
+      const created = await createDeal(
+        topTenant,
+        {
+          clientId: topClient,
+          assetId: topAsset,
+          productId: ids.product_id,
+          manufacturerId: ids.institution_id,
+          dealDate: jerusalemToday(),
+          depositType: 'one_time',
+          oneTimeAmount: '50000',
+          aumAmount: '50000',
+          topUp: true,
+        },
+        undefined,
+        { absorbImmediately: true },
+      );
+      expect(created.assetId).toBe(topAsset);
+      expect(created.dealStatus).toBe('ABSORBED');
+
+      const snapshot = await withTenantTransaction(topTenant, (db) =>
+        queryRows<{ balance: string; scope_asset: string | null }>(
+          db,
+          `SELECT b.balance_agorot::text AS balance, d.asset_id::text AS scope_asset
+           FROM client_asset_balances b
+           JOIN deals d ON d.asset_id = b.asset_id
+           JOIN commission_lines c ON c.deal_id = d.id AND c.kind = 'scope'
+           WHERE b.asset_id = $1
+           ORDER BY b.as_of DESC
+           LIMIT 1`,
+          [topAsset],
+        ),
+      );
+      expect(snapshot[0]?.balance).toBe(shekelsToAgorot('250000').toString());
+      expect(snapshot[0]?.scope_asset).toBe(topAsset);
+    } finally {
+      await purgeTenant(topTenant).catch(() => undefined);
+    }
+  });
 });

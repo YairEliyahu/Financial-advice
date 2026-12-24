@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { assertNoLegacyProductName } from './textGuard';
+import { viewportFor } from './layout';
 
 const shots = path.join(process.cwd(), 'e2e/artifacts');
 
@@ -23,8 +24,9 @@ async function openTip(page: Page, row: Locator, fileName: string): Promise<void
 
 test('pension contribution help shows the annualized formula', async ({ page }, info) => {
   const iphone = info.project.name === 'iphone';
-  const width = iphone ? 390 : 1440;
-  await page.setViewportSize({ width, height: iphone ? 844 : 900 });
+  const viewport = viewportFor(info.project.name);
+  const width = viewport.width;
+  await page.setViewportSize(viewport);
 
   await page.goto('/deals');
   const form = page.locator('form.card');

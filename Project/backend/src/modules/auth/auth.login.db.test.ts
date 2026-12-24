@@ -86,7 +86,8 @@ describe.skipIf(!databaseUrl)('login under forced row level security', () => {
           break;
         } catch (error) {
           const message = error instanceof Error ? error.message : '';
-          if (!message.includes('tuple concurrently updated') || attempt === 5) throw error;
+          const retryable = message.includes('tuple concurrently updated') || message.includes('deadlock detected');
+          if (!retryable || attempt === 5) throw error;
           await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
         }
       }

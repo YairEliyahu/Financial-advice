@@ -72,7 +72,6 @@ async function saveSavingsDeal(page: Page, date: string): Promise<Locator> {
   const form = page.locator('form.card');
   await expect(form.getByText('3,813.56').first()).toBeVisible();
   await tap(form.getByRole('button', { name: 'שמירת עסקה' }));
-  const [year, month, day] = date.split('-');
   const card = page.locator('article.card', { hasText: `${day}/${month}/${year}` });
   await expect(card.getByText('3,813.56').first()).toBeVisible();
   return card;
@@ -115,9 +114,9 @@ test('client assets update totals and exclude a closed asset', async ({ page }) 
   await expect(holding(page, 'לא בניהולי')).toContainText('40,000.00');
 
   const openManaged = page.locator('.asset-card', { hasText: '250,000.00' });
-  await tap(openManaged.getByRole('button', { name: 'ביטול מוצר' }));
+  await tap(openManaged.getByRole('button', { name: 'פדיון / סגירה' }));
   await fillDate(openManaged.locator('form.asset-form .date-field'), '2026-11-01');
-  await tap(openManaged.getByRole('button', { name: 'אישור ביטול' }));
+  await tap(openManaged.getByRole('button', { name: 'אישור פדיון' }));
   await expect(openManaged.getByText('סגור')).toBeVisible();
   await expect(holding(page, 'בניהולי')).toContainText('0.00');
   await expect(holding(page, 'לא בניהולי')).toContainText('40,000.00');

@@ -10,6 +10,7 @@ import { closeOwnerPool, queryRows, withTenantTransaction } from '../../db/trans
 import { purgeTenant } from '../../test/purgeTenant.js';
 import { createClientAsset, listClientAssets, updateClientAsset } from '../assets/assets.service.js';
 import { parseDecimal, trailingPocketAgorot } from '../commission/money.js';
+import { dashboard } from '../dashboard/dashboard.service.js';
 import { loadTrailingBook, monthlyTrailingGrossAgorot, quoteTrailingNetAgorot } from '../dashboard/trailingBook.js';
 import { createClient, updateClient } from './clients.service.js';
 
@@ -28,10 +29,12 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('power of attorn
       'utf8',
     );
     const pool = new pg.Pool({ connectionString: databaseUrl });
+    const client = await pool.connect();
     try {
-      await pool.query(sql);
-      await pool.query(sql);
-      const flags = await pool.query<{ rls: boolean; forced: boolean }>(
+      await client.query('SELECT pg_advisory_lock(842010)');
+      await client.query(sql);
+      await client.query(sql);
+      const flags = await client.query<{ rls: boolean; forced: boolean }>(
         `SELECT c.relrowsecurity AS rls, c.relforcerowsecurity AS forced
          FROM pg_class c
          JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -39,6 +42,8 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('power of attorn
       );
       expect(flags.rows[0]).toMatchObject({ rls: true, forced: true });
     } finally {
+      await client.query('SELECT pg_advisory_unlock(842010)').catch(() => undefined);
+      client.release();
       await pool.end();
     }
   });
@@ -240,5 +245,65 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('power of attorn
     );
     expect(houseQuote).toBe(0);
     expect(insurerQuote).toBe(one);
+
+    const view = await dashboard(bookTenant, 2026, 12, 'month');
+    expect(view.cards.find((card) => card.id === 'baseSalary')?.value).toBe((one * 2) / 100);
+  }, 30000);
+
+  it('counts insurer ייפוי כוח trailing from the institution type when manufacturer_type is empty', async () => {
+    const tenantId = randomUUID();
+    const product = randomUUID();
+    const insurer = randomUUID();
+    const typeId = randomUUID();
+    const version = randomUUID();
+    const client = randomUUID();
+    const asset = randomUUID();
+    try {
+      await withTenantTransaction(tenantId, async (db) => {
+        await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'טננט סוג מוסד')`, [tenantId]);
+        await db.query(
+          `INSERT INTO institution_types (id, tenant_id, name_he) VALUES ($1, $2, 'חברות ביטוח')`,
+          [typeId, tenantId],
+        );
+        await db.query(
+          `INSERT INTO manufacturers (id, tenant_id, name_he, manufacturer_type, institution_type_id)
+           VALUES ($1, $2, 'מבטח בלי סוג', NULL, $3)`,
+          [insurer, tenantId, typeId],
+        );
+        await db.query(`INSERT INTO products (id, tenant_id, name_he) VALUES ($1, $2, 'חיסכון')`, [product, tenantId]);
+        await db.query(
+          `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)
+           VALUES ($1, $2, '2020-01-01', 0.18, 0.10, 0.50)`,
+          [version, tenantId],
+        );
+        await db.query(
+          `INSERT INTO rate_rules (
+             tenant_id, agreement_version_id, product_id, kind, rate_type, rate_value, calculation_base, payment_frequency
+           ) VALUES ($1, $2, $3, 'trailing', 'percent', 0.004, 'aum', 'monthly')`,
+          [tenantId, version, product],
+        );
+        await db.query(
+          `INSERT INTO clients (id, tenant_id, full_name, normalized_name, status) VALUES ($1, $2, 'בדיקת סוג', 'בדיקת סוג', 'ACTIVE')`,
+          [client, tenantId],
+        );
+        await db.query(
+          `INSERT INTO client_assets (
+             id, tenant_id, client_id, product_id, institution_id, managed_by_me, status, opened_on, is_power_of_attorney
+           ) VALUES ($1, $2, $3, $4, $5, false, 'active', '2026-01-01', true)`,
+          [asset, tenantId, client, product, insurer],
+        );
+        await db.query(
+          `INSERT INTO client_asset_balances (tenant_id, asset_id, as_of, balance_agorot) VALUES ($1, $2, '2026-11-01', 10000000)`,
+          [tenantId, asset],
+        );
+      });
+      const one = Number(
+        trailingPocketAgorot(monthlyTrailingGrossAgorot(10_000_000n, '0.004'), parseDecimal('0.18'), parseDecimal('0.10')),
+      );
+      const book = await withTenantTransaction(tenantId, (db) => loadTrailingBook(db, '2026-12-01', '2027-01-01'));
+      expect(book.monthlyNetAgorot).toBe(one);
+    } finally {
+      await purgeTenant(tenantId).catch(() => undefined);
+    }
   }, 30000);
 });

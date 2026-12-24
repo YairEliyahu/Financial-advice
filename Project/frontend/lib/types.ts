@@ -57,6 +57,8 @@ export interface ClientAsset {
   variantName: string | null;
   institutionId: string;
   institutionName: string;
+  manufacturerType?: string | null;
+  institutionTypeName?: string | null;
   trackName: string | null;
   investmentTrackId: string | null;
   investmentTrackName: string | null;

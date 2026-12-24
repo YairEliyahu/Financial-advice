@@ -16,7 +16,7 @@ export async function closeProduct(assetId: string, closedOn: string): Promise<v
 }
 
 export async function deleteMistakenProduct(assetId: string): Promise<void> {
-  await api(`/api/assets/${assetId}/mistake`, { method: 'POST' });
+  await api(`/api/assets/${assetId}?mode=mistake`, { method: 'DELETE' });
 }
 
 export function ProductRemovalPanel({
@@ -26,6 +26,8 @@ export function ProductRemovalPanel({
   onClosed,
   onDeleted,
   confirmLabel = text.closeConfirm,
+  allowDelete = true,
+  startWithDelete = false,
 }: {
   assetId: string;
   openedOn: string;
@@ -33,10 +35,13 @@ export function ProductRemovalPanel({
   onClosed: () => Promise<void> | void;
   onDeleted: () => Promise<void> | void;
   confirmLabel?: string;
+  allowDelete?: boolean;
+  startWithDelete?: boolean;
 }) {
   const [closedOn, setClosedOn] = useState(jerusalemToday());
   const [preview, setPreview] = useState('קלאוובק צפוי: ₪0 (0%)');
   const [error, setError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(startWithDelete);
   const gate = useFormPending();
 
   useEffect(() => {
@@ -59,27 +64,49 @@ export function ProductRemovalPanel({
   async function close(event: FormEvent) {
     event.preventDefault();
     await gate.run(async () => {
-    setError(null);
-    try {
-      if (closedOn < openedOn) throw new Error('התאריך מוקדם מתאריך פתיחת הנכס');
-      await closeProduct(assetId, closedOn);
-      await onClosed();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'הסגירה נכשלה');
-    }
+      setError(null);
+      try {
+        if (closedOn < openedOn) throw new Error('התאריך מוקדם מתאריך פתיחת הנכס');
+        await closeProduct(assetId, closedOn);
+        await onClosed();
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : 'הסגירה נכשלה');
+      }
     });
   }
 
   async function remove() {
     await gate.run(async () => {
-    setError(null);
-    try {
-      await deleteMistakenProduct(assetId);
-      await onDeleted();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'המחיקה נכשלה');
-    }
+      setError(null);
+      try {
+        await deleteMistakenProduct(assetId);
+        await onDeleted();
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : 'המחיקה נכשלה');
+      }
     });
+  }
+
+  if (confirmDelete) {
+    return (
+      <div className="asset-form">
+        <h3>{text.deleteMistakeTitle}</h3>
+        <p>{text.deleteMistakeConfirm}</p>
+        {error ? <p className="error">{error}</p> : null}
+        <div className="actions">
+          <button
+            className="btn btn-ghost"
+            type="button"
+            onClick={() => (startWithDelete ? onCancel() : setConfirmDelete(false))}
+          >
+            {text.cancel}
+          </button>
+          <PendingButton className="btn btn-danger" type="button" pending={gate.pending} onClick={() => void remove()}>
+            {text.deleteMistakeAction}
+          </PendingButton>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -97,9 +124,11 @@ export function ProductRemovalPanel({
         <PendingButton className="btn btn-danger" type="submit" pending={gate.pending}>
           {confirmLabel}
         </PendingButton>
-        <PendingButton className="btn btn-danger" type="button" pending={gate.pending} onClick={() => void remove()}>
-          {text.deleteMistake}
-        </PendingButton>
+        {allowDelete ? (
+          <PendingButton className="btn btn-danger" type="button" pending={gate.pending} onClick={() => setConfirmDelete(true)}>
+            {text.deleteMistake}
+          </PendingButton>
+        ) : null}
       </div>
     </form>
   );

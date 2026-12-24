@@ -110,10 +110,20 @@ async function realisticWideFile(): Promise<string> {
 
 async function openImport(page: Page, project: string): Promise<void> {
   await page.goto('/dashboard');
+  await expect(page.locator('h1').first()).toBeVisible();
   if (project === 'iphone') {
-    await page.getByRole('button', { name: 'עוד' }).click();
+    const more = page.getByRole('button', { name: 'עוד', exact: true });
+    await expect(more).toBeVisible();
+    await expect(async () => {
+      if (!(await page.locator('#more-nav').isVisible())) {
+        await more.click();
+      }
+      await expect(page.locator('#more-nav')).toBeVisible();
+    }).toPass();
+    await page.locator('#more-nav').getByRole('link', { name: 'ייבוא לקוחות' }).click();
+  } else {
+    await page.getByRole('link', { name: 'ייבוא לקוחות' }).click();
   }
-  await page.getByRole('link', { name: 'ייבוא לקוחות' }).click();
   await expect(page.getByRole('heading', { name: 'ייבוא לקוחות' })).toBeVisible();
 }
 

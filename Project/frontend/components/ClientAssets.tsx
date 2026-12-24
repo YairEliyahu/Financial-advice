@@ -9,6 +9,8 @@ import { DateField } from './DateField';
 import { PendingButton } from './PendingButton';
 import { useFormPending } from '../hooks/useFormPending';
 import { ProductRemovalPanel } from './ProductRemoval';
+import { canTopUpHolding, HoldingTopUpDialog } from './HoldingTopUp';
+import { powerOfAttorneyHint } from './PowerOfAttorneyHint';
 import { DepositKindFields, type DepositChoice } from './DepositKindFields';
 import { HelpTip } from './HelpTip';
 import { BalanceChart } from './BalanceChart';
@@ -180,11 +182,13 @@ export function ClientAssets({ clientId }: { clientId: string }) {
       ) : null}
       {payload && payload.assets.length === 0 ? <p className="empty">{text.empty}</p> : null}
       <HoldingGroups
+        clientId={clientId}
         assets={payload?.assets ?? []}
         products={products}
         variants={variants}
         institutions={institutions}
         save={(clientTask) => saveHolding.mutateAsync(clientTask)}
+        refresh={() => holdings.refetch()}
       />
     </section>
   );
@@ -257,17 +261,21 @@ function BalanceUpdateForm({
 }
 
 function HoldingGroups({
+  clientId,
   assets,
   products,
   variants,
   institutions,
   save,
+  refresh,
 }: {
+  clientId: string;
   assets: ClientAsset[];
   products: CatalogProduct[];
   variants: CatalogVariant[];
   institutions: CatalogInstitution[];
   save: (task: () => Promise<void>) => Promise<unknown>;
+  refresh: () => Promise<unknown>;
 }) {
   const total = assets.reduce((sum, asset) => sum + (asset.current?.balanceAgorot ?? 0), 0);
   const companies = new Map<string, ClientAsset[]>();
@@ -306,11 +314,13 @@ function HoldingGroups({
                     {productRows.map((asset) => (
                       <AssetCard
                         key={asset.id}
+                        clientId={clientId}
                         asset={asset}
                         products={products.filter((product) => product.active || product.id === asset.productId)}
                         variants={variants}
                         institutions={institutions}
                         save={save}
+                        refresh={refresh}
                       />
                     ))}
                   </div>
@@ -334,19 +344,23 @@ function shareLabel(part: number, total: number): string {
 }
 
 function AssetCard({
+  clientId,
   asset,
   products,
   variants,
   institutions,
   save,
+  refresh,
 }: {
+  clientId: string;
   asset: ClientAsset;
   products: CatalogProduct[];
   variants: CatalogVariant[];
   institutions: CatalogInstitution[];
   save: (task: () => Promise<void>) => Promise<unknown>;
+  refresh: () => Promise<unknown>;
 }) {
-  const [mode, setMode] = useState<'balance' | 'edit' | 'close' | null>(null);
+  const [mode, setMode] = useState<'balance' | 'edit' | 'close' | 'delete' | 'topup' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const history = [...asset.history].sort((left, right) => (left.asOf < right.asOf ? -1 : 1));
   const listed = [...history].reverse();
@@ -386,6 +400,11 @@ function AssetCard({
           </span>
         </span>
       </header>
+      {asset.powerOfAttorney ? (
+        <p className="poa-hint" data-testid="power-of-attorney-hint">
+          {powerOfAttorneyHint(asset)}
+        </p>
+      ) : null}
       <p className="asset-balance">{asset.current?.balanceLabel ?? (asset.amountOptional ? text.noAmount : text.noUpdate)}</p>
       <p className="asset-meta">
         {asset.managedLabel}
@@ -420,6 +439,11 @@ function AssetCard({
         <p className="muted">{text.noUpdate}</p>
       )}
       <div className="actions">
+        {canTopUpHolding(asset) ? (
+          <button className="btn btn-secondary" type="button" onClick={() => setMode('topup')}>
+            {text.topUp}
+          </button>
+        ) : null}
         {asset.status !== 'closed' ? (
           <button className="btn btn-secondary" type="button" onClick={() => setMode(mode === 'balance' ? null : 'balance')}>
             {text.updateBalance}
@@ -429,9 +453,14 @@ function AssetCard({
           {text.edit}
         </button>
         {asset.status !== 'closed' ? (
-          <button className="btn btn-ghost" type="button" onClick={() => setMode(mode === 'close' ? null : 'close')}>
-            {text.close}
-          </button>
+          <>
+            <button className="btn btn-ghost" type="button" onClick={() => setMode(mode === 'close' ? null : 'close')}>
+              {text.close}
+            </button>
+            <button className="btn btn-ghost" type="button" onClick={() => setMode(mode === 'delete' ? null : 'delete')}>
+              {text.deleteMistake}
+            </button>
+          </>
         ) : (
           <button
             className="btn btn-secondary"
@@ -465,9 +494,31 @@ function AssetCard({
         <ProductRemovalPanel
           assetId={asset.id}
           openedOn={asset.openedOn}
+          allowDelete={false}
           onCancel={() => setMode(null)}
           onClosed={() => run(async () => undefined)}
           onDeleted={() => run(async () => undefined)}
+        />
+      ) : null}
+      {mode === 'delete' ? (
+        <ProductRemovalPanel
+          assetId={asset.id}
+          openedOn={asset.openedOn}
+          startWithDelete
+          onCancel={() => setMode(null)}
+          onClosed={() => run(async () => undefined)}
+          onDeleted={() => run(async () => undefined)}
+        />
+      ) : null}
+      {mode === 'topup' ? (
+        <HoldingTopUpDialog
+          clientId={clientId}
+          asset={asset}
+          onClose={() => setMode(null)}
+          onSaved={async () => {
+            await save(async () => undefined);
+            await refresh();
+          }}
         />
       ) : null}
     </article>

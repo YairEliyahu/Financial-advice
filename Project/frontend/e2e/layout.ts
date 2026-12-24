@@ -151,8 +151,32 @@ export async function collectLayoutIssues(page: Page, options: { tapTargets: boo
         if (left.contains(right) || right.contains(left)) continue;
         const b = right.getBoundingClientRect();
         if (!visibleInScrollParent(right, b)) continue;
-        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        const clip = (el: HTMLElement, rect: DOMRect) => {
+          let left = rect.left;
+          let rightEdge = rect.right;
+          let top = rect.top;
+          let bottom = rect.bottom;
+          let node = el.parentElement;
+          while (node && node !== document.body) {
+            const style = getComputedStyle(node);
+            const clips = ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowY)
+              || ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowX)
+              || ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflow);
+            if (clips) {
+              const parent = node.getBoundingClientRect();
+              left = Math.max(left, parent.left);
+              rightEdge = Math.min(rightEdge, parent.right);
+              top = Math.max(top, parent.top);
+              bottom = Math.min(bottom, parent.bottom);
+            }
+            node = node.parentElement;
+          }
+          return { left, right: rightEdge, top, bottom };
+        };
+        const clippedA = clip(left, a);
+        const clippedB = clip(right, b);
+        const overlapX = Math.min(clippedA.right, clippedB.right) - Math.max(clippedA.left, clippedB.left);
+        const overlapY = Math.min(clippedA.bottom, clippedB.bottom) - Math.max(clippedA.top, clippedB.top);
         if (overlapX > 2 && overlapY > 2) {
           const fixedNav = left.closest('.bottom-nav') || right.closest('.bottom-nav');
           const scrolledToEnd = scrolling.scrollTop + window.innerHeight >= scrolling.scrollHeight - 2;
@@ -178,4 +202,10 @@ export async function collectLayoutIssues(page: Page, options: { tapTargets: boo
 
 export function formatLayoutIssues(issues: LayoutIssue[]): string {
   return issues.map((issue) => `${issue.kind}: ${issue.selector} — ${issue.detail}`).join('\n');
+}
+
+export function viewportFor(projectName: string): { width: number; height: number } {
+  if (projectName === 'iphone') return { width: 390, height: 844 };
+  if (projectName === 'laptop') return { width: 1280, height: 720 };
+  return { width: 1440, height: 900 };
 }

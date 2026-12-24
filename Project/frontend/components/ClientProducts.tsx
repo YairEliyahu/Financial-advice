@@ -13,6 +13,8 @@ import { APPOINTMENT_KIND, FOUR_SEASONS_KIND, isAppointmentKind } from '../../sh
 import { HelpTip } from './HelpTip';
 import { Drawer } from './Drawer';
 import { ProductRemovalDialog } from './ProductRemoval';
+import { powerOfAttorneyHint } from './PowerOfAttorneyHint';
+import { useAppMutation } from '../hooks/useAppMutation';
 
 const text = labels.clientProducts;
 
@@ -134,7 +136,7 @@ function ProductRow({
   row: ProductDraft;
   index: number;
   error?: string;
-  institutions: Array<{ id: string; nameHe: string }>;
+  institutions: Array<{ id: string; nameHe: string; manufacturerType?: string | null; institutionTypeName?: string | null }>;
   products: Array<{ id: string; nameHe: string; active: boolean; allowsInvestmentTrack?: boolean }>;
   tracks: Array<{ id: string; nameHe: string }>;
   kinds: Array<{ id: string; nameHe: string }>;
@@ -191,7 +193,8 @@ function ProductRow({
     if (error) setOpen(true);
   }, [error]);
 
-  const companyName = institutions.find((item) => item.id === row.institutionId)?.nameHe;
+  const company = institutions.find((item) => item.id === row.institutionId);
+  const companyName = company?.nameHe;
   const summary = [product?.nameHe, companyName].filter(Boolean).join(' · ');
   return (
     <article className={open ? 'product-row' : 'product-row is-collapsed'} aria-label={`מוצר ${index + 1}`}>
@@ -347,6 +350,11 @@ function ProductRow({
         </span>
         {row.powerOfAttorney ? <span className="chip poa">{text.powerOfAttorney}</span> : null}
       </div>
+      {row.powerOfAttorney && row.institutionId ? (
+        <p className="poa-hint" data-testid="power-of-attorney-hint">
+          {powerOfAttorneyHint(company ?? {})}
+        </p>
+      ) : null}
       {preview ? (
         <div className="product-preview">
           <p>
@@ -390,7 +398,13 @@ export function ClientProducts({
   const products = (catalog.data?.products ?? []) as Array<{ id: string; nameHe: string; active: boolean; allowsInvestmentTrack?: boolean }>;
   const tracks = (trackQuery.data?.tracks ?? []).filter((track) => track.active);
   const kinds = (kindQuery.data?.dealKinds ?? []) as Array<{ id: string; nameHe: string }>;
-  const companies = (institutions.data?.institutions ?? []) as Array<{ id: string; nameHe: string }>;
+  const companies = (institutions.data?.institutions ?? []) as Array<{
+    id: string;
+    nameHe: string;
+    manufacturerType?: string | null;
+    institutionTypeName?: string | null;
+  }>;
+  const saveHolding = useAppMutation('saveHolding', (task: () => Promise<void>) => task(), { clientId });
 
   useEffect(() => {
     if (!clientId || seeded.current || !holdings.data) return;
@@ -427,9 +441,10 @@ export function ClientProducts({
           assetId={removing.assetId}
           openedOn={removing.openedOn}
           onClose={() => setRemoving(null)}
-          onDone={() => {
+          onDone={async () => {
             onChange(rows.filter((item) => item.key !== removing.key));
             setRemoving(null);
+            await saveHolding.mutateAsync(async () => undefined);
           }}
         />
       ) : removing ? (

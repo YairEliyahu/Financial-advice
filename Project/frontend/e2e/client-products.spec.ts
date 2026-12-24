@@ -54,14 +54,16 @@ test('client form saves products and the dashboard follows', async ({ page }, in
   const aumBefore = await cardValue(page, /נכסים בניהול/);
   const salaryBefore = await cardValue(page, /הכנסה חודשית מנפרעים/);
 
-  const mark = info.project.name === 'iphone' ? 'נייד' : 'מסך';
+  const mark = info.project.name === 'iphone' ? 'נייד' : info.project.name === 'laptop' ? 'מחשב נייד' : 'מסך';
   const emptyName = `לקוח בלי מוצרים ${mark}`;
   const withProducts = `לקוח עם מוצרים ${mark}`;
-  await createClient(page, emptyName, info.project.name === 'iphone' ? '910000011' : '910000001');
+  const emptyId = info.project.name === 'iphone' ? '910000011' : info.project.name === 'laptop' ? '910000021' : '910000001';
+  const productsId = info.project.name === 'iphone' ? '910000012' : info.project.name === 'laptop' ? '910000022' : '910000002';
+  await createClient(page, emptyName, emptyId);
   await page.locator('#client-search').fill(emptyName);
   await expect(page.locator('tr', { hasText: emptyName })).toBeVisible();
 
-  await createClient(page, withProducts, info.project.name === 'iphone' ? '910000012' : '910000002', async (dialog) => {
+  await createClient(page, withProducts, productsId, async (dialog) => {
     await dialog.getByRole('button', { name: '+ הוסף מוצר' }).click();
     await dialog.getByRole('button', { name: '+ הוסף מוצר' }).click();
     const rows = dialog.locator('article.product-row');
@@ -96,10 +98,10 @@ test('client form saves products and the dashboard follows', async ({ page }, in
   await expect(existingRow).toBeVisible();
   await expect(existingRow.getByLabel('יתרה צבורה')).toBeHidden();
   await existingRow.getByRole('button', { name: 'הסרת מוצר' }).click();
-  const removal = page.getByRole('dialog', { name: 'ביטול מוצר / מחיקה (הוזן בטעות)' });
-  await expect(removal.getByRole('button', { name: 'ביטול מוצר' })).toBeVisible();
+  const removal = page.getByRole('dialog', { name: 'פדיון / סגירה' });
+  await expect(removal.getByRole('button', { name: 'אישור פדיון' })).toBeVisible();
   await expect(removal.getByRole('button', { name: 'מחיקה (הוזן בטעות)' })).toBeVisible();
-  await removal.getByRole('button', { name: 'סגירה' }).click();
+  await removal.getByRole('button', { name: 'סגירה', exact: true }).click();
   await expect(removal).toBeHidden();
   await existingRow.getByRole('button', { name: /פתיחת מוצר/ }).click();
   await existingRow.getByLabel('יתרה צבורה').fill('150000');

@@ -4,14 +4,18 @@ import { runDatabaseScript } from './db';
 import { collectLayoutIssues, formatLayoutIssues, type LayoutIssue } from './layout';
 import { assertNoLegacyProductName, findRawKeys } from './textGuard';
 
-const widths = [360, 390, 768, 1024, 1440] as const;
+const widths = [360, 390, 768, 1024, 1280, 1440] as const;
 
 test.beforeAll(async () => {
   await runDatabaseScript('db/e2eReset.ts');
 });
 
+test.beforeEach(async () => {
+  await runDatabaseScript('db/e2eReset.ts');
+});
+
 async function openScreen(page: Page, route: string, width: number): Promise<void> {
-  await page.setViewportSize({ width, height: width < 500 ? 844 : 900 });
+  await page.setViewportSize({ width, height: width < 500 ? 844 : width === 1280 ? 720 : 900 });
   await page.goto(route);
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.locator('h1').first()).toBeVisible();

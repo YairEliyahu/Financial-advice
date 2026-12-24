@@ -33,14 +33,25 @@ const APPOINTMENT_RATE_SQL = `
     WHEN dk.trailing_policy = 'insurer_only' AND m.manufacturer_type IS DISTINCT FROM 'INSURANCE' THEN '0'
     ELSE rule.rate_value::text
   END`;
-export function powerOfAttorneyTrailingApplies(manufacturerType: string | null | undefined): boolean {
-  return manufacturerType === 'INSURANCE';
+export function powerOfAttorneyTrailingApplies(
+  manufacturerType: string | null | undefined,
+  institutionTypeName?: string | null,
+): boolean {
+  return manufacturerType === 'INSURANCE' || institutionTypeName === 'חברות ביטוח';
 }
+
+const INSURER_SQL = `(m.manufacturer_type = 'INSURANCE' OR itype.name_he = 'חברות ביטוח')`;
 
 const POWER_OF_ATTORNEY_TRAILING_SQL = `
     AND (
       a.is_power_of_attorney = false
-      OR m.manufacturer_type = 'INSURANCE'
+      OR ${INSURER_SQL}
+    )`;
+
+const MANAGED_OR_POA_INSURER_SQL = `
+    AND (
+      a.managed_by_me
+      OR (a.is_power_of_attorney AND ${INSURER_SQL})
     )`;
 
 export function holdingTrailingNetAgorot(holding: TrailingHolding): number | null {
@@ -139,6 +150,7 @@ const HOLDING_SQL = `
     AND c.archive_reason IS DISTINCT FROM 'mistake'
     AND (c.archived_at IS NULL OR c.archive_reason = 'left')
   JOIN manufacturers m ON m.id = a.institution_id
+  LEFT JOIN institution_types itype ON itype.id = m.institution_type_id
   JOIN products prod ON prod.id = a.product_id AND prod.name_he NOT IN ('מוצר מובנה', 'מוצר מנוהל')
   LEFT JOIN deal_kinds dk ON dk.id = a.deal_kind_id
   LEFT JOIN version ON true
@@ -183,9 +195,9 @@ const HOLDING_SQL = `
     ORDER BY CASE WHEN s.product_id = a.product_id THEN 0 ELSE 1 END
     LIMIT 1
   ) split ON true
-  WHERE a.managed_by_me
-    AND a.opened_on < $1::date
+  WHERE a.opened_on < $1::date
     AND (a.closed_on IS NULL OR a.closed_on >= $2::date)
+    ${MANAGED_OR_POA_INSURER_SQL}
     ${POWER_OF_ATTORNEY_TRAILING_SQL}
 `;
 
@@ -199,16 +211,21 @@ export async function quoteTrailingNetAgorot(
     trailingPolicy?: 'standard' | 'none' | 'insurer_only';
   },
 ): Promise<number | null> {
-  const makers = await queryRows<{ manufacturer_type: string | null }>(
+  const makers = await queryRows<{ manufacturer_type: string | null; type_name: string | null }>(
     db,
-    `SELECT manufacturer_type FROM manufacturers WHERE id = $1`,
+    `SELECT m.manufacturer_type, t.name_he AS type_name
+     FROM manufacturers m
+     LEFT JOIN institution_types t ON t.id = m.institution_type_id
+     WHERE m.id = $1`,
     [input.institutionId],
   );
   const manufacturerType = makers[0]?.manufacturer_type ?? null;
-  if (input.powerOfAttorney && !powerOfAttorneyTrailingApplies(manufacturerType)) return 0;
+  const institutionTypeName = makers[0]?.type_name ?? null;
+  const insurer = powerOfAttorneyTrailingApplies(manufacturerType, institutionTypeName);
+  if (input.powerOfAttorney && !insurer) return 0;
   if (
     input.trailingPolicy === 'none' ||
-    (input.trailingPolicy === 'insurer_only' && manufacturerType !== 'INSURANCE')
+    (input.trailingPolicy === 'insurer_only' && !insurer)
   ) {
     return 0;
   }
@@ -309,6 +326,7 @@ const INSTITUTION_HOLDING_SQL = `
   JOIN manufacturers m ON m.id = a.institution_id
     AND m.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
     AND NOT m.outside_system
+  LEFT JOIN institution_types itype ON itype.id = m.institution_type_id
   JOIN products prod ON prod.id = a.product_id AND prod.name_he NOT IN ('מוצר מובנה', 'מוצר מנוהל')
   LEFT JOIN deal_kinds dk ON dk.id = a.deal_kind_id
   LEFT JOIN version ON true
@@ -355,9 +373,9 @@ const INSTITUTION_HOLDING_SQL = `
     LIMIT 1
   ) split ON true
   WHERE a.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
-    AND a.managed_by_me
     AND a.opened_on < $1::date
     AND (a.closed_on IS NULL OR a.closed_on >= $2::date)
+    ${MANAGED_OR_POA_INSURER_SQL}
     ${POWER_OF_ATTORNEY_TRAILING_SQL}
 `;
 
