@@ -14,6 +14,7 @@ export const memoKeys = {
   expected: (start: string, end: string) => `expected:${start}:${end}`,
   intake: (start: string, end: string) => `intake:${start}:${end}`,
   holdings: (monthStart: string, monthEnd: string) => `holdings:${monthStart}:${monthEnd}`,
+  trailingBreakdown: (monthStart: string, monthEnd: string) => `trailingBreakdown:${monthStart}:${monthEnd}`,
   institutions: (monthStart: string, monthEnd: string) => `institutions:${monthStart}:${monthEnd}`,
   forecastScope: (year: number) => `forecastScope:${year}`,
   forecastVat: 'forecastVat',

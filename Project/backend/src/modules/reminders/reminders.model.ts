@@ -24,7 +24,7 @@ export interface ReminderActionRow {
 
 export interface ReminderFollowUpRow {
   id: string;
-  clientId: string;
+  clientId: string | null;
   clientName: string;
   nextMeetingOn: string;
   note: string;
@@ -106,7 +106,7 @@ export async function listDueActions(db: Db, today: string): Promise<ReminderAct
 export async function listDueFollowUps(db: Db, today: string): Promise<ReminderFollowUpRow[]> {
   const rows = await queryRows<{
     id: string;
-    client_id: string;
+    client_id: string | null;
     client_name: string;
     next_meeting_on: string;
     note: string | null;
@@ -114,17 +114,17 @@ export async function listDueFollowUps(db: Db, today: string): Promise<ReminderF
     db,
     `SELECT f.id,
             f.client_id,
-            c.full_name AS client_name,
+            COALESCE(c.full_name, f.prospect_name) AS client_name,
             f.next_meeting_on::text AS next_meeting_on,
             f.note
      FROM sales_follow_ups f
-     JOIN clients c ON c.id = f.client_id
+     LEFT JOIN clients c ON c.id = f.client_id
      WHERE f.tenant_id = ${TENANT}
        AND f.archived_at IS NULL
        AND f.status = 'open'
        AND f.next_meeting_on IS NOT NULL
        AND f.next_meeting_on <= $1::date
-     ORDER BY f.next_meeting_on, c.full_name`,
+     ORDER BY f.next_meeting_on, COALESCE(c.full_name, f.prospect_name)`,
     [today],
   );
   return rows.map((row) => ({

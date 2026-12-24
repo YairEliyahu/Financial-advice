@@ -17,7 +17,7 @@ import { useAppMutation } from '../../hooks/useAppMutation';
 import { api } from '../../lib/api';
 import { formatCount, formatDashboardIls, formatDate, formatDateTime, formatIls, formatPercent, previousIsoDate } from '../../lib/format';
 import { labels, productName } from '../../../shared/labels';
-import type { BoardDelta, BoardKpi, Dashboard, DashboardRange, TrailingBreakdownLine } from '../../lib/types';
+import type { BoardDelta, BoardKpi, Dashboard, DashboardRange, MonthlyTrailingBreakdownLine, TrailingBreakdownLine } from '../../lib/types';
 
 const RANGES: Array<{ id: DashboardRange; label: string }> = [
   { id: 'month', label: 'חודש נוכחי' },
@@ -138,6 +138,8 @@ function DashboardBody({
   });
   const raisesYear = board.kpis.find((kpi) => kpi.id === 'raisesYear') ?? null;
   const trailing = board.kpis.find((kpi) => kpi.id === 'trailing') ?? null;
+  const trailingBreakdown = data.trailingBreakdown ?? [];
+  const trailingExcluded = data.trailingBreakdownExcludedCount ?? 0;
   const endLabel = formatDate(previousIsoDate(data.periodEnd));
 
   return (
@@ -204,6 +206,8 @@ function DashboardBody({
                   clientCount={data.clientCount}
                   raisesYear={raisesYear}
                   trailing={trailing}
+                  trailingBreakdown={trailingBreakdown}
+                  trailingExcluded={trailingExcluded}
                 />
               ))}
             </section>
@@ -212,7 +216,15 @@ function DashboardBody({
             </p>
 
             <section className="kpi-grid metric-strip" aria-label="מדדים נוספים">
-              {secondary.map((kpi) => <MetricTile key={kpi.id} kpi={kpi} />)}
+              {secondary.map((kpi) => (
+                <MetricTile
+                  key={kpi.id}
+                  kpi={kpi}
+                  trailingBreakdown={trailingBreakdown}
+                  trailingExcluded={trailingExcluded}
+                  trailingTotal={trailing && !trailing.missing ? trailing.value : 0}
+                />
+              ))}
             </section>
 
             <Targets board={board} />
@@ -287,16 +299,22 @@ function KpiCard({
   clientCount,
   raisesYear,
   trailing,
+  trailingBreakdown,
+  trailingExcluded,
 }: {
   kpi: BoardKpi;
   index: number;
   clientCount: number;
   raisesYear: BoardKpi | null;
   trailing: BoardKpi | null;
+  trailingBreakdown: MonthlyTrailingBreakdownLine[];
+  trailingExcluded: number;
 }) {
   const labelId = useId();
   const valueId = useId();
+  const [open, setOpen] = useState(false);
   const subtitle = kpiSubtitle(kpi, { clientCount, raisesYear, trailing });
+  const opensTrailingBook = kpi.id === 'trailingAdd' && trailing && !trailing.missing;
   return (
     <article className="panel kpi kpi-primary tile rise" style={{ animationDelay: `${index * 40}ms` }}>
       <div className="kpi-head">
@@ -307,23 +325,48 @@ function KpiCard({
         <ShownAmount kpi={kpi} />
       </Link>
       <div className="kpi-foot">
-        {subtitle ? <p className="kpi-sub">{subtitle}</p> : null}
+        {opensTrailingBook ? (
+          <p className="kpi-sub">
+            <button className="breakdown-link" type="button" onClick={() => setOpen(true)}>
+              {subtitle}
+            </button>
+          </p>
+        ) : subtitle ? <p className="kpi-sub">{subtitle}</p> : null}
         {kpi.id === 'netRaise' && kpi.note && subtitle !== kpi.note ? <p className="kpi-sub">{kpi.note}</p> : null}
         <Delta delta={kpi.delta} />
       </div>
+      {open && trailing ? (
+        <MonthlyTrailingDialog
+          total={trailing.value}
+          lines={trailingBreakdown}
+          excludedCount={trailingExcluded}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
     </article>
   );
 }
 
-function MetricTile({ kpi }: { kpi: BoardKpi }) {
+function MetricTile({
+  kpi,
+  trailingBreakdown,
+  trailingExcluded,
+  trailingTotal,
+}: {
+  kpi: BoardKpi;
+  trailingBreakdown: MonthlyTrailingBreakdownLine[];
+  trailingExcluded: number;
+  trailingTotal: number;
+}) {
   const labelId = useId();
   const valueId = useId();
   const [open, setOpen] = useState(false);
   const tip = kpi.expected?.missing ? kpi.expected.explanation : kpi.explanation;
-  const opensBreakdown = kpi.id === 'newDealsTrailing';
+  const opensNewDeals = kpi.id === 'newDealsTrailing';
+  const opensMonthlyBook = kpi.id === 'trailing';
   return (
-    <article className={opensBreakdown ? 'metric-tile metric-tile-action' : 'metric-tile'}>
-      {opensBreakdown ? (
+    <article className={opensNewDeals ? 'metric-tile metric-tile-action' : 'metric-tile'}>
+      {opensNewDeals ? (
         <button
           type="button"
           className="metric-hit"
@@ -335,7 +378,7 @@ function MetricTile({ kpi }: { kpi: BoardKpi }) {
         <h2 id={labelId} className="metric-label">{kpi.label}</h2>
         <HelpTip text={tip} />
       </div>
-      {opensBreakdown ? (
+      {opensNewDeals ? (
         <p id={valueId} className="metric-value"><ShownAmount kpi={kpi} /></p>
       ) : (
         <Link id={valueId} href={kpi.href} className="metric-value" aria-labelledby={`${labelId} ${valueId}`}>
@@ -348,6 +391,11 @@ function MetricTile({ kpi }: { kpi: BoardKpi }) {
           <p className="kpi-sub">{kpi.subLabel} {kpi.id === 'clients' ? formatCount(kpi.subValue) : formatDashboardIls(kpi.subValue)}</p>
         ) : null}
         {kpi.id === 'scope' || kpi.id === 'newDealsTrailing' ? <p className="kpi-sub">{labels.basis.absorbedMonth}</p> : null}
+        {opensMonthlyBook ? (
+          <button className="btn btn-ghost breakdown-open" type="button" onClick={() => setOpen(true)}>
+            פירוט חישוב
+          </button>
+        ) : null}
         {kpi.expected ? (
           <p className="kpi-expected">
             <span>{kpi.id === 'scope' ? labels.basis.expectedDeals : labels.basis.pendingDeals}</span>
@@ -355,10 +403,81 @@ function MetricTile({ kpi }: { kpi: BoardKpi }) {
           </p>
         ) : null}
       </div>
-      {open ? (
+      {open && opensNewDeals ? (
         <TrailingBreakdownDialog kpi={kpi} onClose={() => setOpen(false)} />
       ) : null}
+      {open && opensMonthlyBook ? (
+        <MonthlyTrailingDialog
+          total={trailingTotal || kpi.value}
+          lines={trailingBreakdown}
+          excludedCount={trailingExcluded}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
     </article>
+  );
+}
+
+function formatMonthlyRate(value: number): string {
+  return `${new Intl.NumberFormat('he-IL', { minimumFractionDigits: 2, maximumFractionDigits: 3 }).format(value)}%`;
+}
+
+function MonthlyTrailingDialog({
+  total,
+  lines,
+  excludedCount,
+  onClose,
+}: {
+  total: number;
+  lines: MonthlyTrailingBreakdownLine[];
+  excludedCount: number;
+  onClose: () => void;
+}) {
+  const totalAgorot = lines.reduce((sum, line) => sum + line.monthlyTrailingAgorot, 0);
+  return (
+    <Drawer title="הכנסה חודשית מנפרעים" onClose={onClose} wide>
+      <p className="breakdown-lead">סך הנפרעים החודשיים הצפויים מכל המוצרים הפעילים בתיק הלקוחות, נטו אחרי מטה, חלק שותף ומע״מ.</p>
+      {lines.length === 0 ? <p className="kpi-sub">אין מוצרים פעילים עם נפרעים החודש.</p> : (
+        <div className="table-scroll">
+          <table className="data-table trailing-book-table">
+            <thead>
+              <tr>
+                <th>סוג מוצר</th>
+                <th>מספר קופות</th>
+                <th>יתרה בניהול</th>
+                <th>שיעור חודשי אפקטיבי</th>
+                <th>נפרעים לחודש (₪)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((line) => (
+                <tr key={line.productNameHe}>
+                  <td data-label="סוג מוצר">{line.productNameHe}</td>
+                  <td data-label="מספר קופות">{formatCount(line.holdingsCount)}</td>
+                  <td data-label="יתרה בניהול">{formatIls(line.balanceAgorot / 100)}</td>
+                  <td data-label="שיעור חודשי אפקטיבי">{formatMonthlyRate(line.effectiveMonthlyPct)}</td>
+                  <td data-label="נפרעים לחודש (₪)">{formatIls(line.monthlyTrailingAgorot / 100)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th>סה״כ</th>
+                <td data-label="מספר קופות">{formatCount(lines.reduce((sum, line) => sum + line.holdingsCount, 0))}</td>
+                <td data-label="יתרה בניהול">{formatIls(lines.reduce((sum, line) => sum + line.balanceAgorot, 0) / 100)}</td>
+                <td data-label="שיעור חודשי אפקטיבי"></td>
+                <td data-label="נפרעים לחודש (₪)">{formatIls(totalAgorot / 100)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+      <p className="breakdown-total">
+        <span>סה״כ בכרטיס</span>
+        <strong className="ils">{formatIls(total)}</strong>
+      </p>
+      {excludedCount > 0 ? <p className="kpi-sub">{formatCount(excludedCount)} קופות בלי נפרעים חודשיים לא נכללו בפירוט.</p> : null}
+    </Drawer>
   );
 }
 
@@ -782,7 +901,7 @@ function HeroCharts({
           <div>
             <h2>
               הכנסה חודשית
-              <HelpTip text="נפרעים נטו מול עמלת היקף בפועל. צפוי לא נכנס לתרשים." />
+              <HelpTip text="העמודות מציגות שתי סדרות: עמלות היקף מגיוסים חדשים שנקלטו, ונפרעים — ההכנסה החודשית מנפרעים של התיק." />
             </h2>
             <p className="chart-kicker">הכנסות וגיוסים — 12 חודשים</p>
           </div>

@@ -7,6 +7,21 @@ export interface TrailingHolding {
   balanceAgorot: bigint;
   annualRate: string | null;
   rates: WaterfallRates;
+  productNameHe?: string;
+}
+
+export interface TrailingProductBreakdown {
+  productNameHe: string;
+  holdingsCount: number;
+  balanceAgorot: number;
+  monthlyTrailingAgorot: number;
+  effectiveMonthlyPct: number;
+}
+
+export interface TrailingBreakdown {
+  lines: TrailingProductBreakdown[];
+  excludedHoldingsCount: number;
+  monthlyTrailingAgorot: number;
 }
 
 export interface TrailingBook {
@@ -97,6 +112,7 @@ interface HoldingRow {
   vat_rate: string | null;
   hq_overhead_rate: string | null;
   split_rate: string | null;
+  product_name?: string | null;
 }
 
 interface InstitutionHoldingRow extends HoldingRow {
@@ -126,7 +142,41 @@ export function holdingsFromRows(rows: readonly HoldingRow[]): TrailingHolding[]
       hqOverheadRate: rateNumber(row.hq_overhead_rate, 0.1),
       partnerSplitRate: rateNumber(row.split_rate, 0.5),
     },
+    ...(row.product_name ? { productNameHe: row.product_name } : {}),
   }));
+}
+
+export function summarizeTrailingBreakdown(holdings: readonly TrailingHolding[]): TrailingBreakdown {
+  const grouped = new Map<string, TrailingProductBreakdown>();
+  let excludedHoldingsCount = 0;
+  let monthlyTrailingAgorot = 0;
+  for (const holding of holdings) {
+    const net = holdingTrailingNetAgorot(holding);
+    if (net == null || net <= 0) {
+      excludedHoldingsCount += 1;
+      continue;
+    }
+    const productNameHe = holding.productNameHe?.trim() || 'מוצר';
+    const current = grouped.get(productNameHe) ?? {
+      productNameHe,
+      holdingsCount: 0,
+      balanceAgorot: 0,
+      monthlyTrailingAgorot: 0,
+      effectiveMonthlyPct: 0,
+    };
+    current.holdingsCount += 1;
+    current.balanceAgorot += Number(holding.balanceAgorot);
+    current.monthlyTrailingAgorot += net;
+    monthlyTrailingAgorot += net;
+    grouped.set(productNameHe, current);
+  }
+  const lines = [...grouped.values()]
+    .map((line) => ({
+      ...line,
+      effectiveMonthlyPct: line.balanceAgorot > 0 ? (line.monthlyTrailingAgorot / line.balanceAgorot) * 100 : 0,
+    }))
+    .sort((left, right) => right.monthlyTrailingAgorot - left.monthlyTrailingAgorot || left.productNameHe.localeCompare(right.productNameHe, 'he'));
+  return { lines, excludedHoldingsCount, monthlyTrailingAgorot };
 }
 
 const HOLDING_SQL = `
@@ -143,7 +193,8 @@ const HOLDING_SQL = `
     ${APPOINTMENT_RATE_SQL} AS rate_value,
     version.vat_rate,
     version.hq_overhead_rate,
-    COALESCE(split.rate::text, version.partner_split_rate, '0.50') AS split_rate
+    COALESCE(split.rate::text, version.partner_split_rate, '0.50') AS split_rate,
+    prod.name_he AS product_name
   FROM client_assets a
   JOIN clients c ON c.id = a.client_id
     AND c.merged_into_client_id IS NULL
@@ -432,6 +483,11 @@ export async function primeTrailingCuts(
   for (const cut of unique) {
     primeMemo(memoKeys.holdings(cut.monthStart, cut.monthEnd), []);
     primeMemo(memoKeys.institutions(cut.monthStart, cut.monthEnd), []);
+    primeMemo(memoKeys.trailingBreakdown(cut.monthStart, cut.monthEnd), {
+      lines: [],
+      excludedHoldingsCount: 0,
+      monthlyTrailingAgorot: 0,
+    });
   }
   if (unique.length === 0) return;
   const rows = await queryRows<{
@@ -445,6 +501,7 @@ export async function primeTrailingCuts(
     split_rate: string | null;
     institution_id: string | null;
     institution_name: string | null;
+    product_name: string | null;
   }>(
     db,
     `WITH cuts AS (
@@ -453,7 +510,7 @@ export async function primeTrailingCuts(
      )
      SELECT 'book'::text AS kind, cuts.month_start::text AS month_start, cuts.month_end::text AS month_end,
             book.balance_agorot, book.rate_value, book.vat_rate, book.hq_overhead_rate, book.split_rate,
-            NULL::text AS institution_id, NULL::text AS institution_name
+            NULL::text AS institution_id, NULL::text AS institution_name, book.product_name
      FROM cuts
      CROSS JOIN LATERAL (
        SELECT * FROM (${bindCut(HOLDING_SQL)}) holding
@@ -461,7 +518,7 @@ export async function primeTrailingCuts(
      UNION ALL
      SELECT 'inst'::text, cuts.month_start::text, cuts.month_end::text,
             inst.balance_agorot, inst.rate_value, inst.vat_rate, inst.hq_overhead_rate, inst.split_rate,
-            inst.institution_id, inst.institution_name
+            inst.institution_id, inst.institution_name, NULL::text AS product_name
      FROM cuts
      CROSS JOIN LATERAL (
        SELECT * FROM (${bindCut(INSTITUTION_HOLDING_SQL)}) institution
@@ -484,8 +541,10 @@ export async function primeTrailingCuts(
   }
   for (const cut of unique) {
     const key = `${cut.monthStart}|${cut.monthEnd}`;
-    primeMemo(memoKeys.holdings(cut.monthStart, cut.monthEnd), holdingsFromRows(books.get(key) ?? []));
+    const holdings = holdingsFromRows(books.get(key) ?? []);
+    primeMemo(memoKeys.holdings(cut.monthStart, cut.monthEnd), holdings);
     primeMemo(memoKeys.institutions(cut.monthStart, cut.monthEnd), institutionsFromRows(institutions.get(key) ?? []));
+    primeMemo(memoKeys.trailingBreakdown(cut.monthStart, cut.monthEnd), summarizeTrailingBreakdown(holdings));
   }
 }
 
@@ -503,4 +562,11 @@ export async function loadTrailingBook(db: Db, monthStart: string, monthEnd: str
     ...book,
     previousMonthlyNetAgorot: summarizeTrailingBook(previous).monthlyNetAgorot,
   };
+}
+
+export async function loadTrailingBreakdown(db: Db, monthStart: string, monthEnd: string): Promise<TrailingBreakdown> {
+  return memoized(memoKeys.trailingBreakdown(monthStart, monthEnd), async () => {
+    const holdings = await loadTrailingHoldings(db, monthStart, monthEnd);
+    return summarizeTrailingBreakdown(holdings);
+  });
 }

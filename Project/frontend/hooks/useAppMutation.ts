@@ -30,6 +30,9 @@ const saved: Record<MutationName, string> = {
   saveAgreement: 'ההסכם נשמר',
   saveCompany: 'החברה נשמרה',
   saveFollowUp: 'הפולואפ נשמר',
+  winFollowUp: 'נוסף לרשימת הלקוחות',
+  loseFollowUp: 'הפולואפ עודכן',
+  updateFollowUp: 'הפולואפ עודכן',
   dismissReminder: 'התזכורת הוסתרה',
 };
 

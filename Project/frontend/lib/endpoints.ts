@@ -305,8 +305,11 @@ export function fetchFollowUps(filter: { status?: string; archived?: boolean } =
 
 export interface FollowUpRow {
   id: string;
-  clientId: string;
+  clientId: string | null;
   clientName: string;
+  displayName: string;
+  prospectPhone: string | null;
+  isProspect: boolean;
   meetingOn: string;
   potential: number;
   nextMeetingOn: string | null;

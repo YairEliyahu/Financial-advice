@@ -33,6 +33,7 @@ if (testDatabaseUrl) {
   const appointmentKindsSql = await readFile(path.join(migrationsDir, '034_agent_appointment_kinds.sql'), 'utf8');
   const remindersSql = await readFile(path.join(migrationsDir, '036_task_reminders.sql'), 'utf8');
   const forgetMistakeSql = await readFile(path.join(migrationsDir, '037_forget_mistaken_asset.sql'), 'utf8');
+  const followupProspectsSql = await readFile(path.join(migrationsDir, '038_followup_prospects.sql'), 'utf8');
   const pool = new pg.Pool({ connectionString: testDatabaseUrl, connectionTimeoutMillis: 2000 });
   try {
     const client = await pool.connect();
@@ -175,6 +176,22 @@ if (testDatabaseUrl) {
         `SELECT to_regprocedure('public.forget_mistaken_client_asset(uuid)') IS NOT NULL AS ok`,
       );
       if (!forgetMistake.rows[0]?.ok) await client.query(forgetMistakeSql);
+      const followupProspects = await client.query<{ ok: boolean }>(
+        `SELECT (
+           EXISTS (
+             SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'sales_follow_ups' AND column_name = 'prospect_name'
+           )
+           AND EXISTS (
+             SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public'
+               AND table_name = 'sales_follow_ups'
+               AND column_name = 'client_id'
+               AND is_nullable = 'YES'
+           )
+         ) AS ok`,
+      );
+      if (!followupProspects.rows[0]?.ok) await client.query(followupProspectsSql);
       await client.query('SELECT pg_advisory_unlock(842010)');
     } catch (error) {
       await client.query('SELECT pg_advisory_unlock(842010)').catch(() => undefined);

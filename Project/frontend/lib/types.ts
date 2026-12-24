@@ -282,6 +282,14 @@ export interface TrailingBreakdownLine {
   formula: string | null;
 }
 
+export interface MonthlyTrailingBreakdownLine {
+  productNameHe: string;
+  holdingsCount: number;
+  balanceAgorot: number;
+  monthlyTrailingAgorot: number;
+  effectiveMonthlyPct: number;
+}
+
 export interface BoardSlice {
   id: string;
   name: string;
@@ -391,6 +399,8 @@ export interface Dashboard {
   todayTaskCount: number;
   cards: DashboardCard[];
   board: DashboardBoard;
+  trailingBreakdown: MonthlyTrailingBreakdownLine[];
+  trailingBreakdownExcludedCount?: number;
   discrepancies: Array<{
     id: string;
     clientName: string;

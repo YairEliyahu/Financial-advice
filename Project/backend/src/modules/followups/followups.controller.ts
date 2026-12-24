@@ -39,9 +39,11 @@ followUpsRouter.post(
     if (!tenant) return;
     const parsed = z
       .object({
-        clientId: z.string().uuid(),
+        clientId: z.string().uuid().optional(),
+        prospectName: z.string().max(120).optional(),
+        prospectPhone: z.string().max(40).nullable().optional(),
         meetingOn: day,
-        potentialShekels: money,
+        potentialShekels: money.optional(),
         nextMeetingOn: day.nullable().optional(),
         note: z.string().max(2000).nullable().optional(),
       })
@@ -50,15 +52,61 @@ followUpsRouter.post(
       res.status(400).json({ error: 'פרטי הפולואפ לא תקינים' });
       return;
     }
+    const prospectName = parsed.data.prospectName?.trim() ?? '';
+    if (!parsed.data.clientId && !prospectName) {
+      res.status(400).json({ error: 'צריך שם מתעניין או לקוח קיים' });
+      return;
+    }
     res.status(201).json({
       followUp: await followUps.createFollowUp(tenant, {
-        clientId: parsed.data.clientId,
+        clientId: parsed.data.clientId ?? null,
+        prospectName: prospectName || null,
+        prospectPhone: parsed.data.prospectPhone ?? null,
         meetingOn: parsed.data.meetingOn,
-        potentialShekels: parsed.data.potentialShekels,
+        potentialShekels: parsed.data.potentialShekels ?? '0',
         nextMeetingOn: parsed.data.nextMeetingOn ?? null,
         note: parsed.data.note ?? null,
       }),
     });
+  }),
+);
+
+followUpsRouter.patch(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    const tenant = tenantId(req, res);
+    if (!tenant) return;
+    const id = z.string().uuid().safeParse(req.params.id);
+    const parsed = z
+      .object({
+        nextMeetingOn: day.nullable().optional(),
+        note: z.string().max(2000).nullable().optional(),
+      })
+      .safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: 'פרטי הפולואפ לא תקינים' });
+      return;
+    }
+    res.json({
+      followUp: await followUps.updateFollowUp(tenant, id.data, {
+        ...(parsed.data.nextMeetingOn !== undefined ? { nextMeetingOn: parsed.data.nextMeetingOn } : {}),
+        ...(parsed.data.note !== undefined ? { note: parsed.data.note } : {}),
+      }),
+    });
+  }),
+);
+
+followUpsRouter.post(
+  '/:id/won',
+  asyncHandler(async (req, res) => {
+    const tenant = tenantId(req, res);
+    if (!tenant) return;
+    const id = z.string().uuid().safeParse(req.params.id);
+    if (!id.success) {
+      res.status(400).json({ error: 'פרטי הפולואפ לא תקינים' });
+      return;
+    }
+    res.json(await followUps.markFollowUpWon(tenant, id.data));
   }),
 );
 

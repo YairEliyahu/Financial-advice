@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { WaterfallRates } from '../commission/commission.rules.js';
 import { parseDecimal, trailingPocketAgorot } from '../commission/money.js';
-import { holdingTrailingNetAgorot, monthlyTrailingGrossAgorot, summarizeTrailingBook, type TrailingHolding } from './trailingBook.js';
+import { holdingTrailingNetAgorot, monthlyTrailingGrossAgorot, summarizeTrailingBook, summarizeTrailingBreakdown, type TrailingHolding } from './trailingBook.js';
 
 const rates: WaterfallRates = { vatRate: 0.18, hqOverheadRate: 0.1, partnerSplitRate: 0.5 };
 
@@ -29,5 +29,21 @@ describe('trailing book', () => {
     expect(book.annualNetAgorot).toBe(book.monthlyNetAgorot * 12);
     expect(book.missingRuleCount).toBe(1);
     expect(perHolding[2]).toBeNull();
+  });
+
+  it('groups contributing holdings by product and keeps the monthly sum', () => {
+    const holdings: TrailingHolding[] = [
+      { balanceAgorot: 10_000_000n, annualRate: '0.004', rates, productNameHe: 'חיסכון' },
+      { balanceAgorot: 5_000_000n, annualRate: '0.004', rates, productNameHe: 'חיסכון' },
+      { balanceAgorot: 2_000_000n, annualRate: null, rates, productNameHe: 'השתלמות' },
+      { balanceAgorot: 0n, annualRate: '0.004', rates, productNameHe: 'חיסכון' },
+    ];
+    const book = summarizeTrailingBook(holdings);
+    const breakdown = summarizeTrailingBreakdown(holdings);
+    expect(breakdown.monthlyTrailingAgorot).toBe(book.monthlyNetAgorot);
+    expect(breakdown.lines).toHaveLength(1);
+    expect(breakdown.lines[0]?.productNameHe).toBe('חיסכון');
+    expect(breakdown.lines[0]?.holdingsCount).toBe(2);
+    expect(breakdown.excludedHoldingsCount).toBe(2);
   });
 });

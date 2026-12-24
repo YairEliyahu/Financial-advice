@@ -48,25 +48,16 @@ test('product-group targets, follow-ups, and the dashboard', async ({ page }, in
 
   await page.goto('/today');
   await expect(page.getByRole('heading', { name: 'פולואפים' })).toBeVisible();
-  await page.locator('#follow-client').click();
-  await page.locator('#follow-client').fill('לקוח בדיקה 1');
-  await page.getByRole('option', { name: 'לקוח בדיקה 1' }).click();
+  await page.locator('#follow-prospect').fill('מתעניין בדיקה');
   await fillDateById(page, 'follow-meeting', '2026-12-08');
-  await page.locator('#follow-potential').fill('250000');
   await page.locator('#follow-note').fill('לחזור עם מסמכים');
-  await tap(page.getByRole('button', { name: 'שמירת פולואפ' }));
-  const row = page.locator('tr', { hasText: 'לקוח בדיקה 1' }).first();
+  await tap(page.getByRole('button', { name: 'הוסף פולואפ' }));
+  const row = page.locator('tr', { hasText: 'מתעניין בדיקה' }).first();
   await expect(row).toBeVisible();
-  await tap(row.getByRole('link', { name: 'סגר' }));
-  await expect(page).toHaveURL(/followUp=/);
-  await expect(page.locator('#clientId')).not.toHaveValue('');
-  await expect(page.locator('#expectedAmount')).toHaveValue('250000');
-  await page.goto('/today');
-  await tap(row.getByRole('button', { name: 'לא סגר' }));
-  await expect(row).toHaveClass(/follow-up-lost/);
-  await tap(page.getByRole('button', { name: 'לא סגר', exact: true }));
-  await expect(row).toBeVisible();
-  await expect(row).toHaveClass(/follow-up-lost/);
+  await expect(row).toContainText('בהמתנה');
+  await tap(row.getByRole('button', { name: 'לא בוצע' }));
+  await tap(page.getByRole('button', { name: 'לא בוצע', exact: true }));
+  await expect(page.locator('tr', { hasText: 'מתעניין בדיקה' }).first()).toBeVisible();
   await shot(page, `today-${suffix}`);
 
   await page.goto('/dashboard');

@@ -5,7 +5,7 @@ import { ensureRlsTester } from '../../db/rlsTester.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
 import { queryRows, withOwnerTenantTransaction, withTenantTransaction } from '../../db/transaction.js';
 import { DomainError } from '../../domain/errors.js';
-import { linkFollowUp, listFollowUps, markFollowUpLost } from './followups.service.js';
+import { createFollowUp, linkFollowUp, listFollowUps, markFollowUpLost, markFollowUpWon } from './followups.service.js';
 
 installTestDatabaseEnv();
 
@@ -99,5 +99,83 @@ describe.skipIf(!databaseUrl)('sales follow-ups', () => {
 
     const stillThere = await listFollowUps(tenantId, { status: 'lost' });
     expect(stillThere).toHaveLength(1);
+  });
+
+  it('creates a prospect, converts a won follow-up into a client, and isolates tenants', async () => {
+    const prospectTenant = randomUUID();
+    const prospectOther = randomUUID();
+    await ensureRlsTester();
+    await withTenantTransaction(prospectTenant, async (db) => {
+      await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'מתעניינים')`, [prospectTenant]);
+    });
+
+    const created = await createFollowUp(prospectTenant, {
+      prospectName: 'מתעניין חדש',
+      prospectPhone: '0501234567',
+      meetingOn: '2026-12-10',
+    });
+    expect(created.isProspect).toBe(true);
+    expect(created.clientId).toBeNull();
+    expect(created.displayName).toBe('מתעניין חדש');
+    expect(created.prospectPhone).toBe('0501234567');
+    expect(created.status).toBe('open');
+    expect(created.potential).toBe(0);
+
+    const lostProspect = await createFollowUp(prospectTenant, {
+      prospectName: 'מתעניין שלא נסגר',
+      meetingOn: '2026-12-11',
+      potentialShekels: '1000',
+    });
+    const lost = await markFollowUpLost(prospectTenant, lostProspect.id);
+    expect(lost.status).toBe('lost');
+    expect(lost.isProspect).toBe(true);
+
+    const won = await markFollowUpWon(prospectTenant, created.id);
+    expect(won.followUp.status).toBe('won');
+    expect(won.followUp.clientId).toBe(won.client.id);
+    expect(won.client.fullName).toBe('מתעניין חדש');
+    expect(won.client.phone).toBe('0501234567');
+    const again = await markFollowUpWon(prospectTenant, created.id);
+    expect(again.client.id).toBe(won.client.id);
+
+    const stored = await withTenantTransaction(prospectTenant, async (db) => {
+      const clients = await queryRows<{ id: string; full_name: string; phone: string | null }>(
+        db,
+        `SELECT id, full_name, phone FROM clients WHERE tenant_id = $1 ORDER BY full_name`,
+        [prospectTenant],
+      );
+      const follow = await queryRows<{ client_id: string | null; status: string }>(
+        db,
+        `SELECT client_id, status FROM sales_follow_ups WHERE id = $1`,
+        [created.id],
+      );
+      return { clients, follow: follow[0] };
+    });
+    expect(stored.clients).toEqual([{ id: won.client.id, full_name: 'מתעניין חדש', phone: '0501234567' }]);
+    expect(stored.follow).toEqual({ client_id: won.client.id, status: 'won' });
+
+    const listed = await listFollowUps(prospectTenant, { status: 'won' });
+    expect(listed[0]?.displayName).toBe('מתעניין חדש');
+    expect(listed[0]?.isProspect).toBe(false);
+
+    await withTenantTransaction(prospectOther, async (db) => {
+      await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'דייר מתעניינים')`, [prospectOther]);
+    });
+    const hidden = await withTenantTransaction(prospectOther, async (db) => {
+      await db.query(`SET LOCAL ROLE shadow_rls_tester`);
+      const rows = await queryRows<{ count: number }>(db, `SELECT count(*)::int AS count FROM sales_follow_ups`);
+      const clients = await queryRows<{ count: number }>(db, `SELECT count(*)::int AS count FROM clients`);
+      return { followUps: rows[0]?.count ?? 0, clients: clients[0]?.count ?? 0 };
+    });
+    expect(hidden).toEqual({ followUps: 0, clients: 0 });
+
+    await withOwnerTenantTransaction(prospectTenant, async (db) => {
+      await db.query(`DELETE FROM sales_follow_ups WHERE tenant_id = $1`, [prospectTenant]);
+      await db.query(`DELETE FROM clients WHERE tenant_id = $1`, [prospectTenant]);
+      await db.query(`DELETE FROM tenants WHERE id = $1`, [prospectTenant]);
+    }).catch(() => undefined);
+    await withOwnerTenantTransaction(prospectOther, async (db) => {
+      await db.query(`DELETE FROM tenants WHERE id = $1`, [prospectOther]);
+    }).catch(() => undefined);
   });
 });

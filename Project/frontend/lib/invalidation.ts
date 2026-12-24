@@ -22,6 +22,9 @@ export const mutationNames = [
   'saveAgreement',
   'saveCompany',
   'saveFollowUp',
+  'winFollowUp',
+  'loseFollowUp',
+  'updateFollowUp',
   'recordContact',
   'dismissReminder',
 ] as const;
@@ -154,7 +157,11 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
     case 'saveTarget':
       return [queryRoots.targets, queryRoots.dashboard];
     case 'saveFollowUp':
+    case 'loseFollowUp':
+    case 'updateFollowUp':
       return [queryRoots.followUps, queryRoots.dashboard, queryRoots.reminders];
+    case 'winFollowUp':
+      return [queryRoots.followUps, queryRoots.clients, queryRoots.dashboard, queryRoots.reminders];
     case 'dismissReminder':
       return [queryRoots.reminders];
     case 'saveSettings':

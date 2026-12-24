@@ -72,14 +72,22 @@ function TodayBody() {
   );
 }
 
-const STATUS_LABEL = { open: 'פתוח', won: 'סגר', lost: 'לא סגר' } as const;
+const STATUS_LABEL = { open: 'בהמתנה', won: 'נסגר', lost: 'לא בוצע' } as const;
 
 function FollowUps() {
-  const [filter, setFilter] = useState<'all' | 'open' | 'won' | 'lost' | 'archived'>('all');
-  const query = useFollowUps(filter === 'all' ? {} : filter === 'archived' ? { archived: true } : { status: filter });
+  const [filter, setFilter] = useState<'open' | 'won' | 'lost'>('open');
+  const query = useFollowUps({ status: filter });
   const clients = useClientOptions().data ?? [];
   const save = useAppMutation('saveFollowUp', (body: object) => api('/api/follow-ups', { method: 'POST', body: JSON.stringify(body) }));
+  const win = useAppMutation('winFollowUp', (id: string) => api(`/api/follow-ups/${id}/won`, { method: 'POST', body: '{}' }));
+  const lose = useAppMutation('loseFollowUp', (id: string) => api(`/api/follow-ups/${id}/lost`, { method: 'POST', body: '{}' }));
+  const update = useAppMutation('updateFollowUp', (input: { id: string; body: object }) =>
+    api(`/api/follow-ups/${input.id}`, { method: 'PATCH', body: JSON.stringify(input.body) }),
+  );
+  const [pickExisting, setPickExisting] = useState(false);
   const [clientId, setClientId] = useState('');
+  const [prospectName, setProspectName] = useState('');
+  const [prospectPhone, setProspectPhone] = useState('');
   const [meetingOn, setMeetingOn] = useState('');
   const [potential, setPotential] = useState('');
   const [nextMeetingOn, setNextMeetingOn] = useState('');
@@ -92,26 +100,19 @@ function FollowUps() {
     setError(null);
     try {
       await save.mutateAsync({
-        clientId,
+        ...(pickExisting ? { clientId } : { prospectName, prospectPhone: prospectPhone || null }),
         meetingOn,
-        potentialShekels: potential,
+        ...(potential.trim() ? { potentialShekels: potential } : {}),
         nextMeetingOn: nextMeetingOn || null,
         note,
       });
+      setProspectName('');
+      setProspectPhone('');
       setPotential('');
       setNote('');
+      setClientId('');
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'שמירת הפולואפ נכשלה');
-    }
-  }
-
-  async function act(path: string) {
-    setError(null);
-    try {
-      await api(path, { method: 'POST', body: '{}' });
-      await query.refetch();
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'עדכון הפולואפ נכשל');
     }
   }
 
@@ -126,17 +127,30 @@ function FollowUps() {
       {error || query.error ? <p className="error">{error ?? (query.error instanceof Error ? query.error.message : '')}</p> : null}
       <form className="card follow-up-form" onSubmit={(event) => void create(event)}>
         <div className="form-grid follow-up-grid">
-          <div className="follow-client">
-            <label htmlFor="follow-client">לקוח</label>
-            <SearchSelect
-              id="follow-client"
-              value={clientId}
-              onChange={setClientId}
-              required
-              placeholder="חיפוש לקוח"
-              options={clients.map((client) => ({ value: client.id, label: client.fullName }))}
-            />
-          </div>
+          {pickExisting ? (
+            <div className="follow-client">
+              <label htmlFor="follow-client">לקוח קיים</label>
+              <SearchSelect
+                id="follow-client"
+                value={clientId}
+                onChange={setClientId}
+                required
+                placeholder="חיפוש לקוח"
+                options={clients.map((client) => ({ value: client.id, label: client.fullName }))}
+              />
+            </div>
+          ) : (
+            <>
+              <div className="follow-client">
+                <label htmlFor="follow-prospect">שם המתעניין</label>
+                <input id="follow-prospect" value={prospectName} onChange={(event) => setProspectName(event.target.value)} required />
+              </div>
+              <div>
+                <label htmlFor="follow-phone">טלפון</label>
+                <input id="follow-phone" inputMode="tel" value={prospectPhone} onChange={(event) => setProspectPhone(event.target.value)} />
+              </div>
+            </>
+          )}
           <div>
             <label htmlFor="follow-meeting">תאריך פגישה</label>
             <DateField id="follow-meeting" value={meetingOn} onChange={setMeetingOn} required ariaLabel="תאריך פגישה" />
@@ -147,22 +161,25 @@ function FollowUps() {
           </div>
           <div>
             <label htmlFor="follow-potential">פוטנציאל (₪)</label>
-            <input id="follow-potential" inputMode="decimal" value={potential} onChange={(event) => setPotential(event.target.value)} required />
+            <input id="follow-potential" inputMode="decimal" value={potential} onChange={(event) => setPotential(event.target.value)} />
           </div>
           <div>
             <label htmlFor="follow-note">הערה</label>
             <input id="follow-note" value={note} onChange={(event) => setNote(event.target.value)} />
           </div>
         </div>
-        <PendingButton className="btn" type="submit" pending={save.isPending}>שמירת פולואפ</PendingButton>
+        <p className="follow-up-switch">
+          <button className="btn btn-ghost" type="button" onClick={() => setPickExisting((value) => !value)}>
+            {pickExisting ? 'רישום מתעניין חדש' : 'בחירה מלקוחות קיימים'}
+          </button>
+        </p>
+        <PendingButton className="btn" type="submit" pending={save.isPending}>הוסף פולואפ</PendingButton>
       </form>
       <div className="follow-up-filters filter-pills" role="group" aria-label="סינון פולואפים">
         {([
-          ['all', 'הכל'],
-          ['open', 'פתוח'],
-          ['won', 'סגר'],
-          ['lost', 'לא סגר'],
-          ['archived', 'ארכיון'],
+          ['open', 'בהמתנה'],
+          ['won', 'נסגרו'],
+          ['lost', 'לא בוצע'],
         ] as const).map(([key, label]) => (
           <button key={key} className={filter === key ? 'btn' : 'btn btn-ghost'} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
             {label}
@@ -176,7 +193,7 @@ function FollowUps() {
         <table className="data-table">
           <thead>
             <tr>
-              <th>לקוח</th>
+              <th>שם</th>
               <th>תאריך פגישה</th>
               <th>פוטנציאל (₪)</th>
               <th>פגישה הבאה</th>
@@ -187,7 +204,20 @@ function FollowUps() {
           </thead>
           <tbody>
             {rows.map((row) => (
-              <FollowUpLine key={row.id} row={row} onAct={act} />
+              <FollowUpLine
+                key={row.id}
+                row={row}
+                pending={win.isPending || lose.isPending || update.isPending}
+                onWin={async () => {
+                  await win.mutateAsync(row.id);
+                }}
+                onLose={async () => {
+                  await lose.mutateAsync(row.id);
+                }}
+                onUpdate={async (body) => {
+                  await update.mutateAsync({ id: row.id, body });
+                }}
+              />
             ))}
           </tbody>
         </table>
@@ -197,22 +227,65 @@ function FollowUps() {
   );
 }
 
-function FollowUpLine({ row, onAct }: { row: FollowUpRow; onAct: (path: string) => Promise<void> }) {
+function FollowUpLine({
+  row,
+  pending,
+  onWin,
+  onLose,
+  onUpdate,
+}: {
+  row: FollowUpRow;
+  pending: boolean;
+  onWin: () => Promise<void>;
+  onLose: () => Promise<void>;
+  onUpdate: (body: { nextMeetingOn?: string | null; note?: string | null }) => Promise<void>;
+}) {
   const gate = useFormPending();
-  const closed = `/deals?client=${row.clientId}&amount=${row.potential}&followUp=${row.id}`;
+  const [editing, setEditing] = useState(false);
+  const [nextMeetingOn, setNextMeetingOn] = useState(row.nextMeetingOn ?? '');
+  const [note, setNote] = useState(row.note);
+  const name = row.displayName || row.clientName;
   return (
     <tr className={row.status === 'lost' ? 'follow-up-lost' : undefined}>
-      <td data-label="לקוח">{row.clientName}</td>
+      <td data-label="שם">
+        {row.clientId ? <Link href={`/clients?client=${row.clientId}`}>{name}</Link> : name}
+        {row.prospectPhone ? <small className="follow-up-phone"> · {row.prospectPhone}</small> : null}
+      </td>
       <td data-label="תאריך פגישה">{formatDate(row.meetingOn)}</td>
       <td data-label="פוטנציאל (₪)">{formatIls(row.potential)}</td>
-      <td data-label="פגישה הבאה">{row.nextMeetingOn ? formatDate(row.nextMeetingOn) : '—'}</td>
-      <td data-label="סטטוס">{STATUS_LABEL[row.status]}</td>
-      <td data-label="הערה">{row.note || '—'}</td>
+      <td data-label="פגישה הבאה">
+        {editing ? (
+          <DateField id={`follow-next-${row.id}`} value={nextMeetingOn} onChange={setNextMeetingOn} ariaLabel="פגישה הבאה" />
+        ) : row.nextMeetingOn ? formatDate(row.nextMeetingOn) : '—'}
+      </td>
+      <td data-label="סטטוס"><span className={`follow-up-status follow-up-status-${row.status}`}>{STATUS_LABEL[row.status]}</span></td>
+      <td data-label="הערה">
+        {editing ? <input value={note} onChange={(event) => setNote(event.target.value)} aria-label="הערה" /> : row.note || '—'}
+      </td>
       <td data-label="פעולות">
         <div className="follow-up-actions">
-          {row.status === 'open' ? <Link className="btn btn-ghost" href={closed}>סגר</Link> : null}
-          {row.status === 'open' ? <PendingButton className="btn btn-ghost" type="button" pending={gate.pending} onClick={() => void gate.run(() => onAct(`/api/follow-ups/${row.id}/lost`))}>לא סגר</PendingButton> : null}
-          <PendingButton className="btn btn-ghost" type="button" pending={gate.pending} onClick={() => void gate.run(() => onAct(`/api/follow-ups/${row.id}/archive`))}>ארכיון</PendingButton>
+          {row.status === 'open' ? (
+            <PendingButton className="btn" type="button" pending={pending || gate.pending} onClick={() => void gate.run(() => onWin())}>נסגר</PendingButton>
+          ) : null}
+          {row.status === 'open' ? (
+            <PendingButton className="btn btn-ghost" type="button" pending={pending || gate.pending} onClick={() => void gate.run(() => onLose())}>לא בוצע</PendingButton>
+          ) : null}
+          {row.status === 'open' && !editing ? (
+            <button className="btn btn-ghost" type="button" onClick={() => setEditing(true)}>עדכון</button>
+          ) : null}
+          {row.status === 'open' && editing ? (
+            <PendingButton
+              className="btn btn-ghost"
+              type="button"
+              pending={pending || gate.pending}
+              onClick={() => void gate.run(async () => {
+                await onUpdate({ nextMeetingOn: nextMeetingOn || null, note });
+                setEditing(false);
+              })}
+            >
+              שמירה
+            </PendingButton>
+          ) : null}
         </div>
       </td>
     </tr>

@@ -72,6 +72,8 @@ const messages: Record<string, { status: number; error: string }> = {
   FOLLOW_UP_NOT_FOUND: { status: 404, error: 'הפולואפ לא נמצא' },
   FOLLOW_UP_CLIENT: { status: 400, error: 'הלקוח לא תואם לפולואפ' },
   FOLLOW_UP_ALREADY_LINKED: { status: 409, error: 'הפולואפ כבר מקושר לעסקה' },
+  FOLLOW_UP_PROSPECT: { status: 400, error: 'צריך שם מתעניין או לקוח קיים' },
+  FOLLOW_UP_CLOSED: { status: 409, error: 'הפולואפ כבר נסגר או לא בוצע' },
 };
 
 export function describeError(error: unknown): { status: number; error: string } {

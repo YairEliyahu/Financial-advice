@@ -17,6 +17,7 @@ import * as dealsModel from '../deals/deals.model.js';
 import { loadBoard } from './dashboard.board.js';
 import { loadCards } from './dashboard.cards.js';
 import { hebrewMonthLabel, jerusalemToday, monthBounds, previousPeriod, rangeBounds, rangeLabel, yearBounds, type DashboardRange } from './dates.js';
+import { loadTrailingBreakdown } from './trailingBook.js';
 
 function inRange(date: string | null, start: string, end: string): boolean {
   return date != null && date >= start && date < end;
@@ -311,6 +312,10 @@ export async function dashboard(
     });
     const clientCount = cards.find((card) => card.id === 'clients')?.value ?? 0;
     const todayTaskCount = cards.find((card) => card.id === 'tasksToday')?.value ?? 0;
+    const lastDay = new Date(`${selected.end}T00:00:00Z`);
+    lastDay.setUTCDate(lastDay.getUTCDate() - 1);
+    const trailMonth = monthBounds(lastDay.getUTCFullYear(), lastDay.getUTCMonth() + 1);
+    const trailingBreakdown = await loadTrailingBreakdown(db, trailMonth.start, trailMonth.end);
     const monthRewards = rewardsFor(deals, monthRange.start, monthRange.end);
     const rewards = rewardsFor(deals, selected.start, selected.end);
     const shekels = (value: number) => formatAgorotWords(jsonMoneyToAgorot(value));
@@ -329,6 +334,8 @@ export async function dashboard(
       todayTaskCount,
       cards,
       board,
+      trailingBreakdown: trailingBreakdown.lines,
+      trailingBreakdownExcludedCount: trailingBreakdown.excludedHoldingsCount,
       discrepancies,
       activity,
       aum: { total: aumTotal, base, partnership },
