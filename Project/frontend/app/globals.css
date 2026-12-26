@@ -2959,6 +2959,79 @@ textarea:focus {
 .rate-card > input { flex: 1 1 8rem; width: auto; max-width: 100%; }
 .rate-unit { max-width: 100%; }
 .rate-unit button { flex: 1 1 auto; }
+.rate-value-cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.55rem 0.7rem;
+  flex: 1 1 100%;
+  width: 100%;
+  padding: 0.6rem 0.7rem 0.7rem;
+  border-radius: 1rem;
+  border: 1px solid color-mix(in srgb, var(--mint) 42%, var(--edge));
+  background: color-mix(in srgb, var(--mint) 10%, transparent);
+}
+.rate-value-input {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+.rate-value-input input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 5.5rem;
+  max-width: 100%;
+  min-height: 44px;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.rate-unit-block {
+  display: grid;
+  gap: 0.15rem;
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+.rate-unit-block .field-label {
+  margin: 0;
+  color: var(--text);
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+.rate-unit-prominent {
+  width: 100%;
+  border-color: color-mix(in srgb, var(--mint) 50%, var(--edge-hi));
+  background: color-mix(in srgb, var(--glass-strong) 80%, transparent);
+}
+.rate-save-preview {
+  flex: 1 1 100%;
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.rate-warn-dialog {
+  position: fixed;
+  z-index: 41;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(28rem, calc(100vw - 2rem));
+  max-height: min(90vh, 32rem);
+  overflow: auto;
+  padding: 1.1rem 1.15rem 1.2rem;
+  background: var(--glass-strong);
+  color: var(--text);
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  box-shadow: var(--overlay-shadow), inset 0 1px 1px var(--edge-hi);
+}
+.rate-warn-dialog h2 {
+  margin: 0 0 0.7rem;
+  font-size: 1.15rem;
+  line-height: 1.35;
+}
+.rate-warn-dialog p { margin: 0 0 0.9rem; font-weight: 650; }
 .rate-readout-controls {
   display: grid;
   gap: 0.75rem;
@@ -3036,6 +3109,9 @@ textarea:focus {
   .rate-card > .rate-unit,
   .rate-card > select,
   .rate-card > input { flex: 1 1 100%; }
+  .rate-value-cluster { align-items: stretch; }
+  .rate-value-input,
+  .rate-unit-block { flex: 1 1 100%; }
   .manufacturer-row { align-items: stretch; }
   .manufacturer-row .btn { width: 100%; }
   .import-dropzone { padding: 1rem 0.9rem 1.1rem; }

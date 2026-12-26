@@ -64,7 +64,9 @@ test('structured product form and rate units', async ({ page }, info) => {
   await row.getByRole('group', { name: 'בסיס' }).getByRole('button', { name: 'ברוטו' }).click();
   const rateInput = row.locator('input').first();
   await expect(rateInput).toHaveValue('0.35');
+  await expect(row.getByTestId('rate-save-preview')).toHaveText('יישמר: 0.35% שנתי ברוטו (= 0.0222% חודשי נטו)');
   await tap(row.getByRole('button', { name: 'שמירה' }));
+  await expect(page.getByRole('dialog', { name: 'התעריף שהוזן גבוה מהרגיל — ודא שבחרת חודשי/שנתי נכון' })).toHaveCount(0);
   await expect(row.getByRole('status')).toContainText('נשמר: 0.35% שנתי ברוטו');
   await expect(row.getByRole('status')).toContainText('חודשי נטו');
   await expect(row.getByRole('group', { name: 'תקופה' }).getByRole('button', { name: 'שנתי' })).toHaveAttribute('aria-pressed', 'true');

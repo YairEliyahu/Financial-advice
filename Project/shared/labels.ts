@@ -290,6 +290,9 @@ export const labels = {
   periodAnnual: 'שנתי',
   basisNet: 'נטו – אחרי מע״מ והוצאות מטה',
   basisGross: 'ברוטו',
+  trailingHighRateWarning: 'התעריף שהוזן גבוה מהרגיל — ודא שבחרת חודשי/שנתי נכון',
+  trailingHighRateConfirm: 'שמירה בכל זאת',
+  trailingHighRateCancel: 'ביטול',
   rateUndefined: 'לא הוגדר תעריף',
   structuredScopeNote:
     'עמלת ההיקף של מוצר מובנה מחושבת בכל עסקה מעמלת ההנפקה. המינימום 3%, וחלק השותפות הוא חצי מעמלת ההנפקה. אין שכר בסיס.',

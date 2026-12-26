@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import { labels, type CommissionKind } from '../../../shared/labels';
 import { DateField } from '../../components/DateField';
 import { HelpTip } from '../../components/HelpTip';
@@ -16,6 +17,7 @@ import { api, ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { formatPercentPoints, percentPoints, percentPointsToDecimal, rateInputToStored, showRate } from '../../lib/humanRates';
 import { fromCanonicalAnnualGross, toCanonicalAnnualGross, type RateBasis, type RatePeriod } from '../../../shared/rateBasis';
+import { trailingAnnualGrossExceedsWarn, trailingSavePreviewLine } from '../../lib/trailingRateGuard';
 
 interface Product {
   id: string;
@@ -805,11 +807,62 @@ function RateEditor({
   const [base, setBase] = useState(rate.calculationBase ?? '');
   const [frequency, setFrequency] = useState(rate.paymentFrequency);
   const [error, setError] = useState<string | null>(null);
+  const [highRateWarn, setHighRateWarn] = useState<{ canonical: string; preview: string } | null>(null);
   const gate = useFormPending();
   useEffect(() => {
     if (typed || !trailing || rateType !== 'percent' || !rate.rateValue) return;
     setValue(pointsFor(rate.rateValue, period, basis, vatRate, hqRate));
   }, [typed, trailing, rateType, rate.rateValue, period, basis, vatRate, hqRate]);
+
+  function canonicalForSave(): string | null {
+    if (trailing && rateType === 'percent') {
+      return typed || !rate.rateValue
+        ? toCanonicalAnnualGross({ percentPoints: value, period, basis, vatRate, hqRate })
+        : rate.rateValue;
+    }
+    return rateInputToStored(rateType, value);
+  }
+
+  function previewLine(): string | null {
+    if (!(trailing && rateType === 'percent')) return null;
+    try {
+      const canonical = canonicalForSave();
+      if (typeof canonical !== 'string' || canonical === '') return null;
+      return trailingSavePreviewLine({ canonical, vatRate, hqRate });
+    } catch {
+      return null;
+    }
+  }
+
+  async function persist(canonical: string | null) {
+    await onSave({
+      ruleId: rate.id,
+      productId: rate.productId,
+      variantId: rate.variantId,
+      institutionTypeId: rate.institutionTypeId,
+      institutionId: rate.institutionId,
+      kind: rate.kind,
+      rateType,
+      rateValue: canonical,
+      capShekels: cap.trim() === '' ? null : cap.replace(/,/g, ''),
+      calculationBase: base || null,
+      paymentFrequency: frequency,
+      requiresManualAmount: rate.requiresManualAmount,
+    });
+    setTyped(false);
+    setHighRateWarn(null);
+    if (trailing && rateType === 'percent' && typeof canonical === 'string') {
+      const shown = pointsFor(canonical, period, basis, vatRate, hqRate);
+      const monthlyNet = pointsFor(canonical, 'monthly', 'net', vatRate, hqRate);
+      const periodLabel = period === 'annual' ? 'שנתי' : 'חודשי';
+      const basisLabel = basis === 'gross' ? 'ברוטו' : 'נטו';
+      onView({ period, basis, notice: `נשמר: ${shown}% ${periodLabel} ${basisLabel} (= ${monthlyNet}% חודשי נטו)` });
+      setValue(shown);
+    }
+  }
+
+  const savePreview = previewLine();
+
   return (
     <form
       className="actions rate-entry rate-card"
@@ -817,35 +870,15 @@ function RateEditor({
         event.preventDefault();
         void gate.run(async () => {
         try {
-          const canonical =
-            trailing && rateType === 'percent'
-              ? typed || !rate.rateValue
-                ? toCanonicalAnnualGross({ percentPoints: value, period, basis, vatRate, hqRate })
-                : rate.rateValue
-              : rateInputToStored(rateType, value);
-          await onSave({
-            ruleId: rate.id,
-            productId: rate.productId,
-            variantId: rate.variantId,
-            institutionTypeId: rate.institutionTypeId,
-            institutionId: rate.institutionId,
-            kind: rate.kind,
-            rateType,
-            rateValue: canonical,
-            capShekels: cap.trim() === '' ? null : cap.replace(/,/g, ''),
-            calculationBase: base || null,
-            paymentFrequency: frequency,
-            requiresManualAmount: rate.requiresManualAmount,
-          });
-          setTyped(false);
-          if (trailing && rateType === 'percent' && typeof canonical === 'string') {
-            const shown = pointsFor(canonical, period, basis, vatRate, hqRate);
-            const monthlyNet = pointsFor(canonical, 'monthly', 'net', vatRate, hqRate);
-            const periodLabel = period === 'annual' ? 'שנתי' : 'חודשי';
-            const basisLabel = basis === 'gross' ? 'ברוטו' : 'נטו';
-            onView({ period, basis, notice: `נשמר: ${shown}% ${periodLabel} ${basisLabel} (= ${monthlyNet}% חודשי נטו)` });
-            setValue(shown);
+          const canonical = canonicalForSave();
+          if (trailing && rateType === 'percent' && typeof canonical === 'string' && trailingAnnualGrossExceedsWarn(canonical)) {
+            setHighRateWarn({
+              canonical,
+              preview: trailingSavePreviewLine({ canonical, vatRate, hqRate }),
+            });
+            return;
           }
+          await persist(canonical);
         } catch (caught) {
           setError(caught instanceof Error ? caught.message : 'התעריף לא תקין');
         }
@@ -853,62 +886,73 @@ function RateEditor({
       }}
     >
       <span>{trailing && rateType === 'percent' ? `${value}%` : showRate(rate.rateType, rate.rateValue)}</span>
-      {trailing && rateType === 'percent' ? (
-        <>
-          <div className="segmented seg rate-unit" role="group" aria-label={labels.ratePeriod}>
-            <button
-              type="button"
-              className={period === 'monthly' ? 'active' : undefined}
-              aria-pressed={period === 'monthly'}
-              onClick={() => onView({ period: 'monthly', basis, notice: null })}
-            >
-              {labels.periodMonthly}
-            </button>
-            <button
-              type="button"
-              className={period === 'annual' ? 'active' : undefined}
-              aria-pressed={period === 'annual'}
-              onClick={() => onView({ period: 'annual', basis, notice: null })}
-            >
-              {labels.periodAnnual}
-            </button>
-          </div>
-          <div className="segmented seg rate-unit" role="group" aria-label={labels.rateBasis}>
-            <button
-              type="button"
-              className={basis === 'net' ? 'active' : undefined}
-              aria-pressed={basis === 'net'}
-              onClick={() => onView({ period, basis: 'net', notice: null })}
-            >
-              נטו
-            </button>
-            <button
-              type="button"
-              className={basis === 'gross' ? 'active' : undefined}
-              aria-pressed={basis === 'gross'}
-              onClick={() => onView({ period, basis: 'gross', notice: null })}
-            >
-              {labels.basisGross}
-            </button>
-          </div>
-          <HelpTip text={labels.trailingEntryHelp} />
-        </>
-      ) : null}
+      <div className="rate-value-cluster">
+        <div className="rate-value-input">
+          <input
+            aria-label={rate.institutionName ?? rate.productName}
+            value={value}
+            onChange={(event) => {
+              setTyped(true);
+              setValue(event.target.value);
+            }}
+          />
+          {rateType === 'percent' ? <span className="muted">%</span> : null}
+        </div>
+        {trailing && rateType === 'percent' ? (
+          <>
+            <div className="rate-unit-block">
+              <p className="field-label" id={`rate-period-${rate.id}`}>{labels.ratePeriod}</p>
+              <div className="segmented seg rate-unit rate-unit-prominent" role="group" aria-labelledby={`rate-period-${rate.id}`} aria-label={labels.ratePeriod}>
+                <button
+                  type="button"
+                  className={period === 'monthly' ? 'active' : undefined}
+                  aria-pressed={period === 'monthly'}
+                  onClick={() => onView({ period: 'monthly', basis, notice: null })}
+                >
+                  {labels.periodMonthly}
+                </button>
+                <button
+                  type="button"
+                  className={period === 'annual' ? 'active' : undefined}
+                  aria-pressed={period === 'annual'}
+                  onClick={() => onView({ period: 'annual', basis, notice: null })}
+                >
+                  {labels.periodAnnual}
+                </button>
+              </div>
+            </div>
+            <div className="rate-unit-block">
+              <p className="field-label" id={`rate-basis-${rate.id}`}>{labels.rateBasis}</p>
+              <div className="segmented seg rate-unit rate-unit-prominent" role="group" aria-labelledby={`rate-basis-${rate.id}`} aria-label={labels.rateBasis}>
+                <button
+                  type="button"
+                  className={basis === 'net' ? 'active' : undefined}
+                  aria-pressed={basis === 'net'}
+                  onClick={() => onView({ period, basis: 'net', notice: null })}
+                >
+                  נטו
+                </button>
+                <button
+                  type="button"
+                  className={basis === 'gross' ? 'active' : undefined}
+                  aria-pressed={basis === 'gross'}
+                  onClick={() => onView({ period, basis: 'gross', notice: null })}
+                >
+                  {labels.basisGross}
+                </button>
+              </div>
+            </div>
+            <HelpTip text={labels.trailingEntryHelp} />
+          </>
+        ) : null}
+      </div>
+      {savePreview ? <p className="rate-save-preview" data-testid="rate-save-preview">{savePreview}</p> : null}
       <select aria-label="סוג תעריף" value={rateType} onChange={(event) => setRateType(event.target.value as RateRow['rateType'])}>
         <option value="per_million">₪ למיליון</option>
         <option value="percent">אחוז</option>
         <option value="fixed">₪ קבוע</option>
         <option value="none">ללא תעריף</option>
       </select>
-      <input
-        aria-label={rate.institutionName ?? rate.productName}
-        value={value}
-        onChange={(event) => {
-          setTyped(true);
-          setValue(event.target.value);
-        }}
-      />
-      {rateType === 'percent' ? <span className="muted">%</span> : null}
       <input aria-label="תקרה" value={cap} onChange={(event) => setCap(event.target.value)} placeholder="תקרה" />
       <select aria-label="בסיס" value={base} onChange={(event) => setBase(event.target.value)}>
         <option value="">ללא בסיס</option>
@@ -927,6 +971,38 @@ function RateEditor({
       {rate.pendingConfirmation ? <span>{labels.pendingConfirmation}</span> : null}
       {notice ? <p role="status">{notice}</p> : null}
       {error ? <p className="error">{error}</p> : null}
+      {highRateWarn ? (
+        <Dialog.Root open onOpenChange={(open) => { if (!open) setHighRateWarn(null); }}>
+          <Dialog.Portal>
+            <Dialog.Overlay className="overlay" />
+            <Dialog.Content className="rate-warn-dialog" aria-modal="true" aria-describedby={`rate-warn-preview-${rate.id}`}>
+              <Dialog.Title>{labels.trailingHighRateWarning}</Dialog.Title>
+              <p id={`rate-warn-preview-${rate.id}`}>{highRateWarn.preview}</p>
+              <div className="actions">
+                <button className="btn btn-ghost" type="button" onClick={() => setHighRateWarn(null)}>
+                  {labels.trailingHighRateCancel}
+                </button>
+                <PendingButton
+                  className="btn btn-primary"
+                  type="button"
+                  pending={gate.pending}
+                  onClick={() => {
+                    void gate.run(async () => {
+                      try {
+                        await persist(highRateWarn.canonical);
+                      } catch (caught) {
+                        setError(caught instanceof Error ? caught.message : 'התעריף לא תקין');
+                      }
+                    });
+                  }}
+                >
+                  {labels.trailingHighRateConfirm}
+                </PendingButton>
+              </div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      ) : null}
     </form>
   );
 }
