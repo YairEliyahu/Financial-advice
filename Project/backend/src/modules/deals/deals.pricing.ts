@@ -214,6 +214,7 @@ export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal
     isException: rate.isException,
     requiresManualAmount: rate.requiresManualAmount,
     pendingConfirmation: rate.pendingConfirmation,
+    trailingPartnerSplit: rate.trailingPartnerSplit === true,
   }));
   const decisions = context.decisions.flatMap((decision) => {
     const key = decision.key as DecisionKey;

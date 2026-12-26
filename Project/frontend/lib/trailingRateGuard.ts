@@ -30,6 +30,7 @@ export function trailingSavePreviewLine(input: {
   canonical: string;
   vatRate: string;
   hqRate: string;
+  partnerSplitRate?: string | null;
 }): string {
   const annualGross = formatPercentPoints(
     fromCanonicalAnnualGross({
@@ -38,6 +39,7 @@ export function trailingSavePreviewLine(input: {
       basis: 'gross',
       vatRate: input.vatRate,
       hqRate: input.hqRate,
+      partnerSplitRate: input.partnerSplitRate,
     }),
   );
   const monthlyNet = formatPercentPoints(
@@ -47,6 +49,7 @@ export function trailingSavePreviewLine(input: {
       basis: 'net',
       vatRate: input.vatRate,
       hqRate: input.hqRate,
+      partnerSplitRate: input.partnerSplitRate,
     }),
   );
   return `יישמר: ${annualGross}% שנתי ברוטו (= ${monthlyNet}% חודשי נטו)`;

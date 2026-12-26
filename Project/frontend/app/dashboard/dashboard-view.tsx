@@ -436,7 +436,7 @@ function MonthlyTrailingDialog({
   const totalAgorot = lines.reduce((sum, line) => sum + line.monthlyTrailingAgorot, 0);
   return (
     <Drawer title="הכנסה חודשית מנפרעים" onClose={onClose} wide>
-      <p className="breakdown-lead">סך הנפרעים החודשיים הצפויים מכל המוצרים הפעילים בתיק הלקוחות, נטו אחרי מטה, חלק שותף ומע״מ.</p>
+      <p className="breakdown-lead">{labels.trailingBreakdownLead}</p>
       {lines.length === 0 ? <p className="kpi-sub">אין מוצרים פעילים עם נפרעים החודש.</p> : (
         <div className="table-scroll">
           <table className="data-table trailing-book-table">

@@ -8,6 +8,7 @@ export interface TrailingHolding {
   annualRate: string | null;
   rates: WaterfallRates;
   productNameHe?: string;
+  trailingPartnerSplit?: boolean;
 }
 
 export interface TrailingProductBreakdown {
@@ -77,6 +78,7 @@ export function holdingTrailingNetAgorot(holding: TrailingHolding): number | nul
       monthlyTrailingGrossAgorot(holding.balanceAgorot, holding.annualRate),
       parseDecimal(String(holding.rates.vatRate)),
       parseDecimal(String(holding.rates.hqOverheadRate)),
+      holding.trailingPartnerSplit ? parseDecimal(String(holding.rates.partnerSplitRate)) : null,
     ),
   );
 }
@@ -113,6 +115,11 @@ interface HoldingRow {
   hq_overhead_rate: string | null;
   split_rate: string | null;
   product_name?: string | null;
+  trailing_partner_split?: boolean | string | null;
+}
+
+function splitApplies(value: boolean | string | null | undefined): boolean {
+  return value === true || value === 't' || value === 'true';
 }
 
 interface InstitutionHoldingRow extends HoldingRow {
@@ -143,6 +150,7 @@ export function holdingsFromRows(rows: readonly HoldingRow[]): TrailingHolding[]
       partnerSplitRate: rateNumber(row.split_rate, 0.5),
     },
     ...(row.product_name ? { productNameHe: row.product_name } : {}),
+    trailingPartnerSplit: splitApplies(row.trailing_partner_split),
   }));
 }
 
@@ -194,7 +202,8 @@ const HOLDING_SQL = `
     version.vat_rate,
     version.hq_overhead_rate,
     COALESCE(split.rate::text, version.partner_split_rate, '0.50') AS split_rate,
-    prod.name_he AS product_name
+    prod.name_he AS product_name,
+    COALESCE(rule.trailing_partner_split, false) AS trailing_partner_split
   FROM client_assets a
   JOIN clients c ON c.id = a.client_id
     AND c.merged_into_client_id IS NULL
@@ -214,7 +223,7 @@ const HOLDING_SQL = `
     LIMIT 1
   ) latest ON true
   LEFT JOIN LATERAL (
-    SELECT r.rate_value
+    SELECT r.rate_value, r.trailing_partner_split
     FROM rate_rules r
     WHERE version.id IS NOT NULL
       AND r.agreement_version_id = version.id
@@ -295,11 +304,12 @@ export async function quoteTrailingNetAgorot(
        rule.rate_value::text AS rate_value,
        version.vat_rate,
        version.hq_overhead_rate,
-       COALESCE(split.rate::text, version.partner_split_rate, '0.50') AS split_rate
+       COALESCE(split.rate::text, version.partner_split_rate, '0.50') AS split_rate,
+       COALESCE(rule.trailing_partner_split, false) AS trailing_partner_split
      FROM manufacturers m
      LEFT JOIN version ON true
      LEFT JOIN LATERAL (
-       SELECT r.rate_value
+       SELECT r.rate_value, r.trailing_partner_split
        FROM rate_rules r
        WHERE version.id IS NOT NULL
          AND r.agreement_version_id = version.id
@@ -367,7 +377,8 @@ const INSTITUTION_HOLDING_SQL = `
     ${APPOINTMENT_RATE_SQL} AS rate_value,
     version.vat_rate,
     version.hq_overhead_rate,
-    COALESCE(split.rate::text, version.partner_split_rate, '0.50') AS split_rate
+    COALESCE(split.rate::text, version.partner_split_rate, '0.50') AS split_rate,
+    COALESCE(rule.trailing_partner_split, false) AS trailing_partner_split
   FROM client_assets a
   JOIN clients c ON c.id = a.client_id
     AND c.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
@@ -391,7 +402,7 @@ const INSTITUTION_HOLDING_SQL = `
     LIMIT 1
   ) latest ON true
   LEFT JOIN LATERAL (
-    SELECT r.rate_value
+    SELECT r.rate_value, r.trailing_partner_split
     FROM rate_rules r
     WHERE version.id IS NOT NULL
       AND r.agreement_version_id = version.id
@@ -437,6 +448,7 @@ function monthlyNetAgorot(holding: TrailingHolding): bigint | null {
     monthlyTrailingGrossAgorot(holding.balanceAgorot, holding.annualRate),
     parseDecimal(String(holding.rates.vatRate)),
     parseDecimal(String(holding.rates.hqOverheadRate)),
+    holding.trailingPartnerSplit ? parseDecimal(String(holding.rates.partnerSplitRate)) : null,
   );
 }
 
@@ -499,6 +511,7 @@ export async function primeTrailingCuts(
     vat_rate: string | null;
     hq_overhead_rate: string | null;
     split_rate: string | null;
+    trailing_partner_split: boolean | string | null;
     institution_id: string | null;
     institution_name: string | null;
     product_name: string | null;
@@ -510,6 +523,7 @@ export async function primeTrailingCuts(
      )
      SELECT 'book'::text AS kind, cuts.month_start::text AS month_start, cuts.month_end::text AS month_end,
             book.balance_agorot, book.rate_value, book.vat_rate, book.hq_overhead_rate, book.split_rate,
+            book.trailing_partner_split,
             NULL::text AS institution_id, NULL::text AS institution_name, book.product_name
      FROM cuts
      CROSS JOIN LATERAL (
@@ -518,6 +532,7 @@ export async function primeTrailingCuts(
      UNION ALL
      SELECT 'inst'::text, cuts.month_start::text, cuts.month_end::text,
             inst.balance_agorot, inst.rate_value, inst.vat_rate, inst.hq_overhead_rate, inst.split_rate,
+            inst.trailing_partner_split,
             inst.institution_id, inst.institution_name, NULL::text AS product_name
      FROM cuts
      CROSS JOIN LATERAL (

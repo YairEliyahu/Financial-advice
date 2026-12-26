@@ -115,6 +115,7 @@ export interface DealFigures {
   ongoingPocketAgorot: string | null;
   pensionOneTime: boolean;
   ongoingExpectedPayment: string | null;
+  trailingPartnerSplit?: boolean;
 }
 
 export interface DealQuote {
@@ -256,11 +257,18 @@ export function scopeWaterfallLines(gross: bigint, hqRate: string, splitRate: st
   ];
 }
 
-export function trailingWaterfallLines(annualGross: bigint, vatRate: string, hqRate: string): QuoteLine[] {
-  const net = trailingPocketAgorot(annualGross, parseDecimal(vatRate), parseDecimal(hqRate));
+export function trailingWaterfallLines(
+  annualGross: bigint,
+  vatRate: string,
+  hqRate: string,
+  splitRate?: string | null,
+): QuoteLine[] {
+  const split = splitRate ? parseDecimal(splitRate) : null;
+  const net = trailingPocketAgorot(annualGross, parseDecimal(vatRate), parseDecimal(hqRate), split);
   return [
     moneyLine(labels.annualTrailing, annualGross),
     { text: `${labels.afterHq} ${formatRatePlain(hqRate)}` },
+    ...(splitRate ? [{ text: `${labels.afterSplit} ${formatRatePlain(splitRate)}` }] : []),
     moneyLine(labels.vatExtracted, net),
     moneyLine(labels.agentNet, net),
   ];
@@ -311,6 +319,7 @@ function emptyFigures(): DealFigures {
     ongoingPocketAgorot: null,
     pensionOneTime: false,
     ongoingExpectedPayment: null,
+    trailingPartnerSplit: false,
   };
 }
 
@@ -356,6 +365,7 @@ function explanationsFor(input: {
   const trailingNet = words(input.figures.trailingAnnualNetAgorot);
   const trailingMonthly = words(input.figures.trailingMonthlyGrossAgorot);
   const trailingMonthlyNet = words(input.figures.trailingMonthlyNetAgorot);
+  const trailingSplit = input.figures.trailingPartnerSplit ? split : null;
   const ongoing = words(input.figures.ongoingAnnualGrossAgorot);
   const due = gross ?? formatAgorotWords(0n);
   const received = formatAgorotWords(0n);
@@ -364,12 +374,19 @@ function explanationsFor(input: {
     scope: pensionHelp ?? (scope && input.successFeeOpen ? `${scope} ${successFeeOpenExplanation()}` : scope),
     trailingAnnual:
       trailingGross && trailingNet
-        ? trailingAnnualExplanation({ gross: trailingGross, hq, vat, net: trailingNet, versionDate })
+        ? trailingAnnualExplanation({
+            gross: trailingGross,
+            hq,
+            vat,
+            net: trailingNet,
+            versionDate,
+            partnerSplit: trailingSplit,
+          })
         : null,
     trailingMonthly: trailingGross && trailingMonthly ? trailingMonthlyExplanation({ annual: trailingGross, monthly: trailingMonthly }) : null,
     trailingNet:
       trailingMonthly && trailingMonthlyNet
-        ? trailingNetExplanation({ gross: trailingMonthly, hq, vat, net: trailingMonthlyNet })
+        ? trailingNetExplanation({ gross: trailingMonthly, hq, vat, net: trailingMonthlyNet, partnerSplit: trailingSplit })
         : null,
     agencyShare: afterHq && agency ? agencyShareExplanation({ hq, afterHq, agencyPercent: formatComplementPlain(input.splitRate), agency, versionDate }) : null,
     myShare: pensionHelp ? null : scope ?? (net ? myShareExplanation({ net, hq, split, vat, versionDate }) : null),
@@ -720,14 +737,19 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     const monthly = roundDiv(annual, 12n);
     const vat = parseDecimal(version.vatRate);
     const hq = parseDecimal(version.hqOverheadRate);
+    const trailingSplit = matched.trailing?.trailingPartnerSplit === true
+      ? splitRateFor(version.id, input.productId, input.splits)
+      : null;
+    const splitDecimal = trailingSplit ? parseDecimal(trailingSplit) : null;
+    figures.trailingPartnerSplit = trailingSplit != null;
     figures.trailingAnnualGrossAgorot = annual.toString();
-    figures.trailingAnnualNetAgorot = trailingPocketAgorot(annual, vat, hq).toString();
+    figures.trailingAnnualNetAgorot = trailingPocketAgorot(annual, vat, hq, splitDecimal).toString();
     figures.trailingMonthlyGrossAgorot = monthly.toString();
-    figures.trailingMonthlyNetAgorot = trailingPocketAgorot(monthly, vat, hq).toString();
+    figures.trailingMonthlyNetAgorot = trailingPocketAgorot(monthly, vat, hq, splitDecimal).toString();
     lines.push(
       { text: labels.kind.trailing },
       ...descriptive(trailingQuote.lines).filter((line) => !line.text.startsWith(labels.monthlyTrailing)),
-      ...trailingWaterfallLines(annual, version.vatRate, version.hqOverheadRate),
+      ...trailingWaterfallLines(annual, version.vatRate, version.hqOverheadRate, trailingSplit),
     );
   }
 

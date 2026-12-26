@@ -120,10 +120,14 @@ export function trailingNetAgorot(grossAgorot: bigint, vat: Decimal): bigint {
   return roundDiv(grossAgorot * vat.den, vat.den + vat.num);
 }
 
-// Pocket trailing: after HQ expenses and VAT, without the partner split.
-export function trailingPocketAgorot(grossAgorot: bigint, vat: Decimal, hq: Decimal): bigint {
+// Pocket trailing: after HQ expenses and VAT. The partner split is applied only
+// when the trailing rule is stored as annual gross before that split.
+export function trailingPocketAgorot(grossAgorot: bigint, vat: Decimal, hq: Decimal, split?: Decimal | null): bigint {
   const afterHq = hq.den - hq.num;
-  return roundDiv(grossAgorot * afterHq * vat.den, hq.den * (vat.den + vat.num));
+  if (split == null) {
+    return roundDiv(grossAgorot * afterHq * vat.den, hq.den * (vat.den + vat.num));
+  }
+  return roundDiv(grossAgorot * afterHq * split.num * vat.den, hq.den * split.den * (vat.den + vat.num));
 }
 
 export function perMillionGrossAgorot(baseAgorot: bigint, shekelsPerMillion: string): bigint {

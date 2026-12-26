@@ -46,4 +46,40 @@ describe('trailing book', () => {
     expect(breakdown.lines[0]?.holdingsCount).toBe(2);
     expect(breakdown.excludedHoldingsCount).toBe(2);
   });
+
+  it('halves only ניהול תיקים trailing when the partner-split flag is on', () => {
+    const savings: TrailingHolding = {
+      balanceAgorot: 100_000_000n,
+      annualRate: '0.004',
+      rates,
+      productNameHe: 'חיסכון',
+    };
+    const portfolio: TrailingHolding = {
+      balanceAgorot: 89_458_300n,
+      annualRate: '0.0035',
+      rates,
+      productNameHe: 'ניהול תיקים',
+      trailingPartnerSplit: true,
+    };
+    const unsplitPortfolio = holdingTrailingNetAgorot({ ...portfolio, trailingPartnerSplit: false });
+    const splitPortfolio = holdingTrailingNetAgorot(portfolio);
+    expect(holdingTrailingNetAgorot(savings)).toBe(
+      Number(
+        trailingPocketAgorot(
+          monthlyTrailingGrossAgorot(savings.balanceAgorot, savings.annualRate ?? '0'),
+          parseDecimal(String(rates.vatRate)),
+          parseDecimal(String(rates.hqOverheadRate)),
+        ),
+      ),
+    );
+    expect(splitPortfolio).toBe(9950);
+    expect(unsplitPortfolio).not.toBe(splitPortfolio);
+    const breakdown = summarizeTrailingBreakdown([savings, portfolio]);
+    const book = summarizeTrailingBook([savings, portfolio]);
+    expect(breakdown.monthlyTrailingAgorot).toBe(book.monthlyNetAgorot);
+    expect(breakdown.lines.find((line) => line.productNameHe === 'ניהול תיקים')?.monthlyTrailingAgorot).toBe(9950);
+    expect(breakdown.lines.find((line) => line.productNameHe === 'חיסכון')?.monthlyTrailingAgorot).toBe(
+      holdingTrailingNetAgorot(savings),
+    );
+  });
 });

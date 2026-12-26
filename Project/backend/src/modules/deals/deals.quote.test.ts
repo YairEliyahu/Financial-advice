@@ -1036,6 +1036,126 @@ describe('phase 4 deal quotes', () => {
     expect(gemelQuote.legacy.netMonthly).toBe('135.00');
   });
 
+  it('keeps חיסכון and גמל להשקעה trailing net unchanged when the partner-split flag is off', () => {
+    const savingsRate = toCanonicalAnnualGross({
+      percentPoints: '0.018',
+      period: 'monthly',
+      basis: 'net',
+      vatRate: '0.18',
+      hqRate: '0.10',
+    });
+    const investmentRate = toCanonicalAnnualGross({
+      percentPoints: '0.0135',
+      period: 'monthly',
+      basis: 'net',
+      vatRate: '0.18',
+      hqRate: '0.10',
+    });
+    const savingsQuote = buildDealQuote(
+      request({
+        productId: savings,
+        productName: 'חיסכון',
+        institutionId: phoenix,
+        institutionTypeId: insurance,
+        aumAgorot: shekelsToAgorot('1000000'),
+        rules: [
+          rule({
+            id: 'trail-savings-unchanged',
+            versionId: early.id,
+            productId: savings,
+            variantId: null,
+            institutionTypeId: null,
+            institutionId: null,
+            kind: 'trailing',
+            rateType: 'percent',
+            rateValue: savingsRate,
+            capShekels: null,
+            calculationBase: 'aum',
+            paymentFrequency: 'monthly',
+            isException: false,
+            requiresManualAmount: false,
+            pendingConfirmation: false,
+          }),
+        ],
+      }),
+    );
+    const investmentQuote = buildDealQuote(
+      request({
+        productId: investment,
+        productName: 'גמל להשקעה',
+        institutionId: altshuler,
+        institutionTypeId: house,
+        aumAgorot: shekelsToAgorot('1000000'),
+        rules: [
+          rule({
+            id: 'trail-investment-net',
+            versionId: early.id,
+            productId: investment,
+            variantId: null,
+            institutionTypeId: null,
+            institutionId: null,
+            kind: 'trailing',
+            rateType: 'percent',
+            rateValue: investmentRate,
+            capShekels: null,
+            calculationBase: 'aum',
+            paymentFrequency: 'monthly',
+            isException: false,
+            requiresManualAmount: false,
+            pendingConfirmation: false,
+          }),
+        ],
+      }),
+    );
+    expect(savingsQuote.legacy.netMonthly).toBe('180.00');
+    expect(investmentQuote.legacy.netMonthly).toBe('135.00');
+    expect(savingsQuote.explanations.trailingNet).toContain('חלק השותף לא יורד');
+    expect(investmentQuote.explanations.trailingNet).toContain('חלק השותף לא יורד');
+    expect(savingsQuote.figures.trailingPartnerSplit).toBe(false);
+    expect(investmentQuote.figures.trailingPartnerSplit).toBe(false);
+  });
+
+  it('prices ניהול תיקים trailing of 894,583 ₪ as 1,194.04 annual net and 99.50 monthly net', () => {
+    const quote = buildDealQuote(
+      request({
+        productId: portfolio,
+        productName: 'ניהול תיקים',
+        institutionId: analyst,
+        institutionTypeId: house,
+        aumAgorot: shekelsToAgorot('894583'),
+        rules: [
+          ...rules,
+          rule({
+            id: 'trail-portfolio',
+            versionId: early.id,
+            productId: portfolio,
+            variantId: null,
+            institutionTypeId: null,
+            institutionId: null,
+            kind: 'trailing',
+            rateType: 'percent',
+            rateValue: '0.0035',
+            capShekels: null,
+            calculationBase: 'aum',
+            paymentFrequency: 'monthly',
+            isException: false,
+            requiresManualAmount: false,
+            pendingConfirmation: false,
+            trailingPartnerSplit: true,
+          }),
+        ],
+      }),
+    );
+    expect(quote.legacy.annualGross).toBe('3131.04');
+    expect(quote.legacy.annualNet).toBe('1194.04');
+    expect(quote.legacy.netMonthly).toBe('99.50');
+    expect(quote.figures.trailingPartnerSplit).toBe(true);
+    expect(quote.explanations.trailingAnnual).toContain('ירד חלק השותף');
+    expect(quote.explanations.trailingNet).toContain('ירד חלק השותף');
+    expect(quote.explanations.trailingAnnual).not.toContain('חלק השותף לא יורד');
+    expect(quote.legacy.netScope).toBeTruthy();
+  });
+
   it('prices pension transfer gross at 3,000 for Menora and 0 for Clal', () => {
     const menora = buildDealQuote(
       request({

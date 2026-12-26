@@ -67,13 +67,13 @@ test('trailing rate editor confirms units and blocks a 12× monthly mistake', as
   await tap(period.getByRole('button', { name: 'חודשי' }));
   await tap(basis.getByRole('button', { name: 'ברוטו' }));
   await rateInput.fill('0.35');
-  await expect(preview).toHaveText('יישמר: 4.2% שנתי ברוטו (= 0.2669% חודשי נטו)');
+  await expect(preview).toHaveText('יישמר: 4.2% שנתי ברוטו (= 0.1335% חודשי נטו)');
 
   await tap(row.getByRole('button', { name: 'שמירה' }));
   const dialog = page.getByRole('dialog', { name: 'התעריף שהוזן גבוה מהרגיל — ודא שבחרת חודשי/שנתי נכון' });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('התעריף שהוזן גבוה מהרגיל — ודא שבחרת חודשי/שנתי נכון');
-  await expect(dialog).toContainText('יישמר: 4.2% שנתי ברוטו (= 0.2669% חודשי נטו)');
+  await expect(dialog).toContainText('יישמר: 4.2% שנתי ברוטו (= 0.1335% חודשי נטו)');
   await expect(row.getByRole('status')).toHaveCount(0);
 
   const dialogIssues = await collectLayoutIssues(page, { tapTargets: phone });

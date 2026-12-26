@@ -123,6 +123,14 @@ test.describe('responsive screens', () => {
           maxDiffPixels: 4000,
         });
       }
+      const trailingCard = page.locator('article', { has: page.getByRole('heading', { name: 'הכנסה חודשית מנפרעים', exact: true }) });
+      if (await trailingCard.getByRole('button', { name: 'פירוט חישוב' }).count()) {
+        await trailingCard.getByRole('button', { name: 'פירוט חישוב' }).click();
+        await expect(page.getByRole('dialog', { name: 'הכנסה חודשית מנפרעים' })).toContainText(
+          'סך הנפרעים החודשיים הצפויים מכל המוצרים הפעילים, נטו אחרי מטה ומע״מ. בניהול תיקים יורד גם חלק השותף.',
+        );
+        await page.keyboard.press('Escape');
+      }
     });
 
     test(`dashboard empty month ${width}`, async ({ page }, info) => {
@@ -284,6 +292,8 @@ test.describe('responsive screens', () => {
           maxDiffPixels: 4000,
         });
       }
+      await page.getByRole('button', { name: 'תעריפים' }).click();
+      await expect(page.getByText('0.35% שנתי ברוטו, לפני מטה, חלק שותף ומע״מ').first()).toBeVisible();
     });
   }
 });

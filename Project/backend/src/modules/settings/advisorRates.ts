@@ -606,11 +606,11 @@ export async function copySplitGemelStudy(db: Db, versionId: string | null): Pro
     `INSERT INTO rate_rules (
        tenant_id, agreement_version_id, product_id, variant_id, institution_type_id, institution_id,
        kind, rate_type, rate_value, cap_shekels, calculation_base, payment_frequency,
-       is_exception, requires_manual_amount, pending_confirmation, active
+       is_exception, requires_manual_amount, pending_confirmation, active, trailing_partner_split
      )
      SELECT r.tenant_id, r.agreement_version_id, target.id, target_variant.id, r.institution_type_id, r.institution_id,
             r.kind, r.rate_type, r.rate_value, r.cap_shekels, r.calculation_base, r.payment_frequency,
-            r.is_exception, r.requires_manual_amount, r.pending_confirmation, r.active
+            r.is_exception, r.requires_manual_amount, r.pending_confirmation, r.active, r.trailing_partner_split
      FROM rate_rules r
      JOIN products source ON source.id = r.product_id AND source.tenant_id = r.tenant_id AND source.name_he = $2
      JOIN products target ON target.tenant_id = r.tenant_id AND target.name_he = ANY($3::text[])
@@ -693,11 +693,11 @@ export async function copyInvestmentGemelScope(db: Db, versionId: string | null)
     `INSERT INTO rate_rules (
        tenant_id, agreement_version_id, product_id, variant_id, institution_type_id, institution_id,
        kind, rate_type, rate_value, cap_shekels, calculation_base, payment_frequency,
-       is_exception, requires_manual_amount, pending_confirmation, active
+       is_exception, requires_manual_amount, pending_confirmation, active, trailing_partner_split
      )
      SELECT r.tenant_id, r.agreement_version_id, target.id, target_variant.id, r.institution_type_id, r.institution_id,
             r.kind, r.rate_type, r.rate_value, r.cap_shekels, r.calculation_base, r.payment_frequency,
-            r.is_exception, r.requires_manual_amount, r.pending_confirmation, r.active
+            r.is_exception, r.requires_manual_amount, r.pending_confirmation, r.active, r.trailing_partner_split
      FROM rate_rules r
      JOIN products source ON source.id = r.product_id AND source.tenant_id = r.tenant_id AND source.name_he = $2
      JOIN products target ON target.tenant_id = r.tenant_id AND target.name_he = $3

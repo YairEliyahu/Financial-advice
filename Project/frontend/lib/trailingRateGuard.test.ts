@@ -39,6 +39,9 @@ describe('trailing rate save guard', () => {
     expect(trailingSavePreviewLine({ canonical, vatRate, hqRate })).toBe(
       'יישמר: 4.2% שנתי ברוטו (= 0.2669% חודשי נטו)',
     );
+    expect(trailingSavePreviewLine({ canonical, vatRate, hqRate, partnerSplitRate: '0.50' })).toBe(
+      'יישמר: 4.2% שנתי ברוטו (= 0.1335% חודשי נטו)',
+    );
   });
 
   it('keeps a 0.35% annual gross trailing rate under the warning threshold', () => {
@@ -53,6 +56,9 @@ describe('trailing rate save guard', () => {
     expect(trailingAnnualGrossExceedsWarn(canonical)).toBe(false);
     expect(trailingSavePreviewLine({ canonical, vatRate, hqRate })).toBe(
       'יישמר: 0.35% שנתי ברוטו (= 0.0222% חודשי נטו)',
+    );
+    expect(trailingSavePreviewLine({ canonical, vatRate, hqRate, partnerSplitRate: '0.50' })).toBe(
+      'יישמר: 0.35% שנתי ברוטו (= 0.0111% חודשי נטו)',
     );
   });
 });

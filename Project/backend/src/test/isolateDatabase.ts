@@ -34,6 +34,7 @@ if (testDatabaseUrl) {
   const remindersSql = await readFile(path.join(migrationsDir, '036_task_reminders.sql'), 'utf8');
   const forgetMistakeSql = await readFile(path.join(migrationsDir, '037_forget_mistaken_asset.sql'), 'utf8');
   const followupProspectsSql = await readFile(path.join(migrationsDir, '038_followup_prospects.sql'), 'utf8');
+  const trailingPartnerSplitSql = await readFile(path.join(migrationsDir, '039_trailing_partner_split.sql'), 'utf8');
   const pool = new pg.Pool({ connectionString: testDatabaseUrl, connectionTimeoutMillis: 2000 });
   try {
     const client = await pool.connect();
@@ -192,6 +193,13 @@ if (testDatabaseUrl) {
          ) AS ok`,
       );
       if (!followupProspects.rows[0]?.ok) await client.query(followupProspectsSql);
+      const trailingPartnerSplit = await client.query<{ ok: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'rate_rules' AND column_name = 'trailing_partner_split'
+         ) AS ok`,
+      );
+      if (!trailingPartnerSplit.rows[0]?.ok) await client.query(trailingPartnerSplitSql);
       await client.query('SELECT pg_advisory_unlock(842010)');
     } catch (error) {
       await client.query('SELECT pg_advisory_unlock(842010)').catch(() => undefined);

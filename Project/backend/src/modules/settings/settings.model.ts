@@ -59,6 +59,7 @@ export interface RateRow {
   isException: boolean;
   requiresManualAmount: boolean;
   pendingConfirmation: boolean;
+  trailingPartnerSplit: boolean;
 }
 
 export interface SplitRow {
@@ -499,6 +500,7 @@ export async function listRates(db: Db, versionId: string): Promise<RateRow[]> {
     is_exception: boolean;
     requires_manual_amount: boolean;
     pending_confirmation: boolean;
+    trailing_partner_split: boolean;
   }>(
     db,
     `SELECT r.id, r.agreement_version_id, r.product_id, p.name_he AS product_name,
@@ -506,7 +508,7 @@ export async function listRates(db: Db, versionId: string): Promise<RateRow[]> {
             r.institution_type_id, t.name_he AS type_name,
             r.institution_id, m.name_he AS institution_name,
             r.kind, r.rate_type, r.rate_value, r.cap_shekels, r.calculation_base, r.payment_frequency,
-            r.is_exception, r.requires_manual_amount, r.pending_confirmation
+            r.is_exception, r.requires_manual_amount, r.pending_confirmation, r.trailing_partner_split
      FROM rate_rules r
      JOIN products p ON p.id = r.product_id
      LEFT JOIN product_variants v ON v.id = r.variant_id
@@ -537,6 +539,7 @@ export async function listRates(db: Db, versionId: string): Promise<RateRow[]> {
     isException: row.is_exception,
     requiresManualAmount: row.requires_manual_amount,
     pendingConfirmation: row.pending_confirmation,
+    trailingPartnerSplit: row.trailing_partner_split === true,
   }));
 }
 
@@ -696,8 +699,13 @@ export async function insertRate(db: Db, tenantId: string, versionId: string, in
     `INSERT INTO rate_rules (
        tenant_id, agreement_version_id, product_id, variant_id, institution_type_id, institution_id,
        kind, rate_type, rate_value, cap_shekels, calculation_base, payment_frequency,
-       is_exception, requires_manual_amount, pending_confirmation, active
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, false, true)
+       is_exception, requires_manual_amount, pending_confirmation, active, trailing_partner_split
+     ) VALUES (
+       $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, false, true,
+       ($7 = 'trailing' AND EXISTS (
+         SELECT 1 FROM products p WHERE p.id = $3 AND p.name_he = 'ניהול תיקים'
+       ))
+     )
      RETURNING id`,
     [
       tenantId,
@@ -871,11 +879,11 @@ export async function copySettingsVersion(db: Db, fromVersionId: string, toVersi
     `INSERT INTO rate_rules (
        tenant_id, agreement_version_id, product_id, variant_id, institution_type_id, institution_id,
        kind, rate_type, rate_value, cap_shekels, calculation_base, payment_frequency,
-       is_exception, requires_manual_amount, pending_confirmation, active
+       is_exception, requires_manual_amount, pending_confirmation, active, trailing_partner_split
      )
      SELECT tenant_id, $2, product_id, variant_id, institution_type_id, institution_id,
             kind, rate_type, rate_value, cap_shekels, calculation_base, payment_frequency,
-            is_exception, requires_manual_amount, pending_confirmation, active
+            is_exception, requires_manual_amount, pending_confirmation, active, trailing_partner_split
      FROM rate_rules WHERE agreement_version_id = $1`,
     [fromVersionId, toVersionId],
   );

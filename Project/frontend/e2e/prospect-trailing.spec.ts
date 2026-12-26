@@ -63,7 +63,7 @@ test('prospect follow-up closes into clients and trailing breakdown opens', asyn
   await tap(card.getByRole('button', { name: 'פירוט חישוב' }));
   const dialog = page.getByRole('dialog', { name: 'הכנסה חודשית מנפרעים' });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('סך הנפרעים החודשיים הצפויים מכל המוצרים הפעילים בתיק הלקוחות, נטו אחרי מטה, חלק שותף ומע״מ.');
+  await expect(dialog).toContainText('סך הנפרעים החודשיים הצפויים מכל המוצרים הפעילים, נטו אחרי מטה ומע״מ. בניהול תיקים יורד גם חלק השותף.');
   await expect(dialog.locator('td[data-label="סוג מוצר"]').first()).toBeVisible();
   await expect(dialog.locator('td[data-label="מספר קופות"]').first()).toBeVisible();
   await expect(dialog.locator('td[data-label="יתרה בניהול"]').first()).toBeVisible();

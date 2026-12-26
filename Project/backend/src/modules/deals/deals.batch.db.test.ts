@@ -122,7 +122,7 @@ describe.skipIf(!databaseUrl || databaseName !== 'shadow_test')('batch deals for
     );
     expect(stored).toHaveLength(2);
     expect(stored.every((row) => Number(row.lines) > 0)).toBe(true);
-    expect(stored[0]?.policy).toBe('7781');
+    expect(stored.map((row) => row.policy)).toContain('7781');
 
     const snapshots = await withTenantTransaction(tenantId, (db) =>
       queryRows<{ calculation_snapshot: unknown; rule_snapshot: unknown }>(

@@ -83,6 +83,7 @@ interface RateRow {
   paymentFrequency: 'one_time' | 'annual' | 'monthly';
   requiresManualAmount: boolean;
   pendingConfirmation: boolean;
+  trailingPartnerSplit?: boolean;
 }
 
 interface ClawbackTier {
@@ -124,8 +125,19 @@ function rateViewKey(rate: { productId: string; variantId: string | null; instit
   return [rate.productId, rate.variantId ?? '', rate.institutionTypeId ?? '', rate.institutionId ?? '', rate.kind].join('|');
 }
 
-function pointsFor(canonical: string, period: RatePeriod, basis: RateBasis, vatRate: string, hqRate: string): string {
-  return formatPercentPoints(fromCanonicalAnnualGross({ canonical, period, basis, vatRate, hqRate }));
+function pointsFor(
+  canonical: string,
+  period: RatePeriod,
+  basis: RateBasis,
+  vatRate: string,
+  hqRate: string,
+  partnerSplitRate?: string | null,
+): string {
+  return formatPercentPoints(fromCanonicalAnnualGross({ canonical, period, basis, vatRate, hqRate, partnerSplitRate }));
+}
+
+function trailingSplitRate(rate: { trailingPartnerSplit?: boolean }, partnerSplitRate: string): string | null {
+  return rate.trailingPartnerSplit ? partnerSplitRate : null;
 }
 
 export default function SettingsPage() {
@@ -386,6 +398,7 @@ function SettingsBody() {
                       rate={rate}
                       vatRate={detail.version.vatRate}
                       hqRate={detail.version.hqOverheadRate}
+                      partnerSplitRate={detail.version.partnerSplitRate}
                       period={rateViews[rateViewKey(rate)]?.period ?? 'monthly'}
                       basis={rateViews[rateViewKey(rate)]?.basis ?? 'net'}
                       notice={rateViews[rateViewKey(rate)]?.notice ?? null}
@@ -414,6 +427,7 @@ function SettingsBody() {
           <AddRate
             vatRate={detail.version.vatRate}
             hqRate={detail.version.hqOverheadRate}
+            partnerSplitRate={detail.version.partnerSplitRate}
             products={products}
             variants={variants}
             institutions={institutions}
@@ -776,6 +790,7 @@ function RateEditor({
   rate,
   vatRate,
   hqRate,
+  partnerSplitRate,
   period,
   basis,
   notice,
@@ -786,6 +801,7 @@ function RateEditor({
   rate: RateRow;
   vatRate: string;
   hqRate: string;
+  partnerSplitRate: string;
   period: RatePeriod;
   basis: RateBasis;
   notice: string | null;
@@ -794,11 +810,12 @@ function RateEditor({
   onDelete: () => Promise<void>;
 }) {
   const trailing = rate.kind === 'trailing';
+  const splitRate = trailingSplitRate(rate, partnerSplitRate);
   const [rateType, setRateType] = useState(rate.rateType);
   const [typed, setTyped] = useState(false);
   const [value, setValue] = useState(
     trailing && rate.rateType === 'percent' && rate.rateValue
-      ? pointsFor(rate.rateValue, period, basis, vatRate, hqRate)
+      ? pointsFor(rate.rateValue, period, basis, vatRate, hqRate, splitRate)
       : rate.rateType === 'percent'
         ? percentPoints(rate.rateValue)
         : (rate.rateValue ?? ''),
@@ -811,13 +828,13 @@ function RateEditor({
   const gate = useFormPending();
   useEffect(() => {
     if (typed || !trailing || rateType !== 'percent' || !rate.rateValue) return;
-    setValue(pointsFor(rate.rateValue, period, basis, vatRate, hqRate));
-  }, [typed, trailing, rateType, rate.rateValue, period, basis, vatRate, hqRate]);
+    setValue(pointsFor(rate.rateValue, period, basis, vatRate, hqRate, splitRate));
+  }, [typed, trailing, rateType, rate.rateValue, period, basis, vatRate, hqRate, splitRate]);
 
   function canonicalForSave(): string | null {
     if (trailing && rateType === 'percent') {
       return typed || !rate.rateValue
-        ? toCanonicalAnnualGross({ percentPoints: value, period, basis, vatRate, hqRate })
+        ? toCanonicalAnnualGross({ percentPoints: value, period, basis, vatRate, hqRate, partnerSplitRate: splitRate })
         : rate.rateValue;
     }
     return rateInputToStored(rateType, value);
@@ -828,7 +845,7 @@ function RateEditor({
     try {
       const canonical = canonicalForSave();
       if (typeof canonical !== 'string' || canonical === '') return null;
-      return trailingSavePreviewLine({ canonical, vatRate, hqRate });
+      return trailingSavePreviewLine({ canonical, vatRate, hqRate, partnerSplitRate: splitRate });
     } catch {
       return null;
     }
@@ -852,8 +869,8 @@ function RateEditor({
     setTyped(false);
     setHighRateWarn(null);
     if (trailing && rateType === 'percent' && typeof canonical === 'string') {
-      const shown = pointsFor(canonical, period, basis, vatRate, hqRate);
-      const monthlyNet = pointsFor(canonical, 'monthly', 'net', vatRate, hqRate);
+      const shown = pointsFor(canonical, period, basis, vatRate, hqRate, splitRate);
+      const monthlyNet = pointsFor(canonical, 'monthly', 'net', vatRate, hqRate, splitRate);
       const periodLabel = period === 'annual' ? 'שנתי' : 'חודשי';
       const basisLabel = basis === 'gross' ? 'ברוטו' : 'נטו';
       onView({ period, basis, notice: `נשמר: ${shown}% ${periodLabel} ${basisLabel} (= ${monthlyNet}% חודשי נטו)` });
@@ -874,7 +891,7 @@ function RateEditor({
           if (trailing && rateType === 'percent' && typeof canonical === 'string' && trailingAnnualGrossExceedsWarn(canonical)) {
             setHighRateWarn({
               canonical,
-              preview: trailingSavePreviewLine({ canonical, vatRate, hqRate }),
+              preview: trailingSavePreviewLine({ canonical, vatRate, hqRate, partnerSplitRate: splitRate }),
             });
             return;
           }
@@ -947,6 +964,7 @@ function RateEditor({
         ) : null}
       </div>
       {savePreview ? <p className="rate-save-preview" data-testid="rate-save-preview">{savePreview}</p> : null}
+      {trailing && rate.productName === 'ניהול תיקים' ? <p className="meta">{labels.trailingPortfolioGrossNote}</p> : null}
       <select aria-label="סוג תעריף" value={rateType} onChange={(event) => setRateType(event.target.value as RateRow['rateType'])}>
         <option value="per_million">₪ למיליון</option>
         <option value="percent">אחוז</option>
@@ -1010,6 +1028,7 @@ function RateEditor({
 function AddRate({
   vatRate,
   hqRate,
+  partnerSplitRate,
   products,
   variants,
   institutions,
@@ -1018,6 +1037,7 @@ function AddRate({
 }: {
   vatRate: string;
   hqRate: string;
+  partnerSplitRate: string;
   products: Product[];
   variants: Variant[];
   institutions: Institution[];
@@ -1050,7 +1070,14 @@ function AddRate({
             rateType,
             rateValue:
               kind === 'trailing' && rateType === 'percent'
-                ? toCanonicalAnnualGross({ percentPoints: value, period: 'monthly', basis: 'net', vatRate, hqRate })
+                ? toCanonicalAnnualGross({
+                    percentPoints: value,
+                    period: 'monthly',
+                    basis: 'net',
+                    vatRate,
+                    hqRate,
+                    partnerSplitRate: products.find((product) => product.id === productId)?.nameHe === 'ניהול תיקים' ? partnerSplitRate : null,
+                  })
                 : rateInputToStored(rateType, value),
             paymentFrequency: kind === 'trailing' ? 'monthly' : 'one_time',
             calculationBase: kind === 'ongoing_deposits' ? 'annual_deposits' : 'aum',

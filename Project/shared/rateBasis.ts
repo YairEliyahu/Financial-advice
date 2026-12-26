@@ -50,14 +50,27 @@ function percentPointsToFraction(points: string): Rational {
   return div(parse(points), { num: BigInt(100), den: BigInt(1) });
 }
 
-function adjustBasis(rate: Rational, basis: RateBasis, vat: string, hq: string, towardGross: boolean): Rational {
+function adjustBasis(
+  rate: Rational,
+  basis: RateBasis,
+  vat: string,
+  hq: string,
+  towardGross: boolean,
+  partnerSplitRate?: string | null,
+): Rational {
   if (basis === 'gross') return rate;
   const vatRate = parse(vat);
   const hqRate = parse(hq);
   const onePlusVat = { num: vatRate.den + vatRate.num, den: vatRate.den };
   const oneMinusHq = { num: hqRate.den - hqRate.num, den: hqRate.den };
   if (oneMinusHq.num <= BigInt(0)) throw new Error('BAD_RATE');
-  return towardGross ? div(mul(rate, onePlusVat), oneMinusHq) : div(mul(rate, oneMinusHq), onePlusVat);
+  let adjusted = towardGross ? div(mul(rate, onePlusVat), oneMinusHq) : div(mul(rate, oneMinusHq), onePlusVat);
+  if (partnerSplitRate != null && partnerSplitRate.trim() !== '') {
+    const split = parse(partnerSplitRate);
+    if (split.num <= BigInt(0)) throw new Error('BAD_RATE');
+    adjusted = towardGross ? div(adjusted, split) : mul(adjusted, split);
+  }
+  return adjusted;
 }
 
 /** Annual gross percent, the value stored on a trailing rate rule. */
@@ -67,10 +80,11 @@ export function toCanonicalAnnualGross(input: {
   basis: RateBasis;
   vatRate: string;
   hqRate: string;
+  partnerSplitRate?: string | null;
 }): string {
   let rate = percentPointsToFraction(input.percentPoints);
   if (input.period === 'monthly') rate = mul(rate, { num: BigInt(12), den: BigInt(1) });
-  rate = adjustBasis(rate, input.basis, input.vatRate, input.hqRate, true);
+  rate = adjustBasis(rate, input.basis, input.vatRate, input.hqRate, true, input.partnerSplitRate);
   return formatRational(rate);
 }
 
@@ -81,9 +95,10 @@ export function fromCanonicalAnnualGross(input: {
   basis: RateBasis;
   vatRate: string;
   hqRate: string;
+  partnerSplitRate?: string | null;
 }): string {
   let rate = parse(input.canonical);
-  rate = adjustBasis(rate, input.basis, input.vatRate, input.hqRate, false);
+  rate = adjustBasis(rate, input.basis, input.vatRate, input.hqRate, false, input.partnerSplitRate);
   if (input.period === 'monthly') rate = div(rate, { num: BigInt(12), den: BigInt(1) });
   return formatRational(mul(rate, { num: BigInt(100), den: BigInt(1) }));
 }

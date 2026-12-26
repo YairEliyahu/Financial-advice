@@ -124,7 +124,8 @@ export function loadQuoteBundle(db: Db): Promise<QuoteBundle> {
              'paymentFrequency', r.payment_frequency,
              'isException', r.is_exception,
              'requiresManualAmount', r.requires_manual_amount,
-             'pendingConfirmation', r.pending_confirmation
+             'pendingConfirmation', r.pending_confirmation,
+             'trailingPartnerSplit', r.trailing_partner_split
            ) ORDER BY av.valid_from DESC, p.sort_order, p.name_he, r.kind, m.name_he NULLS FIRST)
            FROM rate_rules r
            JOIN products p ON p.id = r.product_id
@@ -197,6 +198,7 @@ export function loadQuoteBundle(db: Db): Promise<QuoteBundle> {
           capShekels: nullableText(row.capShekels),
           calculationBase: nullableText(row.calculationBase),
           paymentFrequency: text(row.paymentFrequency),
+          trailingPartnerSplit: row.trailingPartnerSplit === true,
         })),
         splits: list<SplitRow>(payload.splits).map((row) => ({ ...row, rate: text(row.rate) })),
         decisions: list<DecisionRow>(payload.decisions),

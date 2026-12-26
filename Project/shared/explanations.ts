@@ -38,7 +38,11 @@ export function trailingAnnualExplanation(input: {
   vat: string;
   net: string;
   versionDate: string;
+  partnerSplit?: string | null;
 }): string {
+  if (input.partnerSplit) {
+    return `מהסכום ${input.gross} הורדנו ${input.hq} הוצאות מטה, ירד חלק השותף ולקחנו את החלק שלך (${input.partnerSplit}), ואז מע״מ ${input.vat} ← ${input.net} נטו. לפי ההסכם שבתוקף מ-${input.versionDate}.`;
+  }
   return `מהסכום ${input.gross} הורדנו ${input.hq} הוצאות מטה ואז מע״מ ${input.vat} ← ${input.net} נטו. חלק השותף לא יורד משכר הבסיס. לפי ההסכם שבתוקף מ-${input.versionDate}.`;
 }
 
@@ -46,7 +50,16 @@ export function trailingMonthlyExplanation(input: { annual: string; monthly: str
   return `הסכום השנתי ${input.annual} חלקי 12 ← ${input.monthly} ברוטו, לפני הוצאות מטה ומע״מ.`;
 }
 
-export function trailingNetExplanation(input: { gross: string; hq: string; vat: string; net: string }): string {
+export function trailingNetExplanation(input: {
+  gross: string;
+  hq: string;
+  vat: string;
+  net: string;
+  partnerSplit?: string | null;
+}): string {
+  if (input.partnerSplit) {
+    return `מהברוטו ${input.gross} הורדנו ${input.hq} הוצאות מטה, ירד חלק השותף ולקחנו את החלק שלך (${input.partnerSplit}), ואז מע״מ ${input.vat} ← ${input.net} נטו.`;
+  }
   return `מהברוטו ${input.gross} הורדנו ${input.hq} הוצאות מטה ואז מע״מ ${input.vat} ← ${input.net} נטו. חלק השותף לא יורד משכר הבסיס.`;
 }
 
@@ -142,7 +155,7 @@ export function scopeForecastExplanation(): string {
 }
 
 export function trailingAddExplanation(): string {
-  return 'צפי תוספת הנפרעים החודשית נטו מעסקאות שנקלטו בתקופה ומעסקאות שממתינות לביצוע שתאריך העסקה שלהן בתקופה. זו התוספת לנפרעים החודשיים, לא שכר הבסיס של כל התיק. הנטו מחושב כמו שכר הבסיס: הוצאות מטה ואז חילוץ מע״מ. חלק השותף לא יורד.';
+  return 'צפי תוספת הנפרעים החודשית נטו מעסקאות שנקלטו בתקופה ומעסקאות שממתינות לביצוע שתאריך העסקה שלהן בתקופה. זו התוספת לנפרעים החודשיים, לא שכר הבסיס של כל התיק. הנטו מחושב כמו שכר הבסיס: הוצאות מטה ואז חילוץ מע״מ. חלק השותף יורד רק בניהול תיקים.';
 }
 
 export function partnerRewardExplanation(): string {

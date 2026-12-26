@@ -38,6 +38,7 @@ export interface SettingsRateRule {
   isException: boolean;
   requiresManualAmount: boolean;
   pendingConfirmation: boolean;
+  trailingPartnerSplit?: boolean;
 }
 
 export interface SettingsSplitRule {
@@ -245,13 +246,19 @@ export function quoteSettings(input: QuoteRequest): SettingsQuote {
 
   const vat = parseDecimal(version.vatRate);
   const hq = parseDecimal(version.hqOverheadRate);
+  const split = splitFor(version.id, input.productId, input.splits);
+  const splitRate = parseDecimal(split?.rate ?? '0.50');
   if (input.kind === 'trailing') {
+    const partnerSplit = chosen.trailingPartnerSplit === true ? splitRate : null;
     const monthlyGross = roundDiv(gross, 12n);
-    const monthlyNet = trailingPocketAgorot(monthlyGross, vat, hq);
-    const annualNet = trailingPocketAgorot(gross, vat, hq);
+    const monthlyNet = trailingPocketAgorot(monthlyGross, vat, hq, partnerSplit);
+    const annualNet = trailingPocketAgorot(gross, vat, hq, partnerSplit);
     lines.push({ text: `${labels.annualTrailing}: ${formatAgorot(gross)} ₪` });
     lines.push({ text: `${labels.monthlyTrailing}: ${formatAgorot(monthlyGross)} ₪` });
     lines.push({ text: `${labels.afterHq} ${formatRatePercent(version.hqOverheadRate)}` });
+    if (partnerSplit) {
+      lines.push({ text: `${labels.afterSplit} ${formatRatePercent(split?.rate ?? '0.50')}` });
+    }
     lines.push({ text: `${labels.vatExtracted}: ${formatAgorot(monthlyNet)} ₪` });
     lines.push({ text: `${labels.agentNet}: ${formatAgorot(monthlyNet)} ₪` });
     return {
@@ -270,8 +277,6 @@ export function quoteSettings(input: QuoteRequest): SettingsQuote {
     };
   }
 
-  const split = splitFor(version.id, input.productId, input.splits);
-  const splitRate = parseDecimal(split?.rate ?? '0.50');
   const net = scopeNetAgorot(gross, hq, splitRate, vat);
   lines.push({ text: `${labels.grossInclVat}: ${formatAgorot(gross)} ₪` });
   lines.push({ text: `${labels.afterHq} ${formatRatePercent(version.hqOverheadRate)}` });
@@ -324,14 +329,22 @@ function emptyQuote(blocked: boolean): SettingsQuote {
   };
 }
 
-export function waterfallLines(kind: 'scope' | 'trailing', grossShekels: string, hq: string, split: string, vat: string): QuoteLine[] {
+export function waterfallLines(
+  kind: 'scope' | 'trailing',
+  grossShekels: string,
+  hq: string,
+  split: string,
+  vat: string,
+  trailingPartnerSplit = false,
+): QuoteLine[] {
   const gross = shekelsToAgorot(grossShekels);
   const vatRate = parseDecimal(vat);
   if (kind === 'trailing') {
-    const net = trailingPocketAgorot(gross, vatRate, parseDecimal(hq));
+    const net = trailingPocketAgorot(gross, vatRate, parseDecimal(hq), trailingPartnerSplit ? parseDecimal(split) : null);
     return [
       { text: `${labels.grossInclVat}: ${formatAgorot(gross)} ₪` },
       { text: `${labels.afterHq} ${formatRatePercent(hq)}` },
+      ...(trailingPartnerSplit ? [{ text: `${labels.afterSplit} ${formatRatePercent(split)}` }] : []),
       { text: `${labels.vatExtracted}: ${formatAgorot(net)} ₪` },
       { text: `${labels.agentNet}: ${formatAgorot(net)} ₪` },
     ];
