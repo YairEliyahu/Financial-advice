@@ -31,6 +31,18 @@ async function waitQuiet(page: Page): Promise<void> {
   await page.locator('[data-sonner-toast]').waitFor({ state: 'detached', timeout: 8_000 }).catch(() => undefined);
 }
 
+/** The drawer scrolls, so lift its height cap to show every product in one image at the same width. */
+async function captureFull(page: Page, drawer: Locator, target: Locator, file: string): Promise<void> {
+  const size = page.viewportSize()!;
+  const style = await page.addStyleTag({ content: '.drawer { max-height: none !important; }' });
+  const content = await drawer.locator('.drawer-body').evaluate((el) => el.scrollHeight);
+  await page.setViewportSize({ width: size.width, height: content + 400 });
+  await page.waitForTimeout(400);
+  await target.screenshot({ path: file });
+  await style.evaluate((el) => (el as Element).remove());
+  await page.setViewportSize(size);
+}
+
 async function createMixedClient(page: Page, name: string, idNumber: string): Promise<void> {
   await page.goto('/clients');
   await page.getByRole('button', { name: 'לקוח חדש' }).click();
@@ -73,7 +85,7 @@ async function createMixedClient(page: Page, name: string, idNumber: string): Pr
 }
 
 test('client card shows commission tabs at desktop and phone and keeps product editing', async ({ page }, info) => {
-  test.setTimeout(240_000);
+  test.setTimeout(420_000);
   await runDatabaseScript('db/e2eReset.ts');
   const mark = info.project.name === 'iphone' ? 'נייד' : 'מסך';
   const name = `לקוח כרטיס עמלות ${mark}`;
@@ -136,12 +148,14 @@ test('client card shows commission tabs at desktop and phone and keeps product e
   await mkdir(dir, { recursive: true });
   await waitQuiet(page);
   await reopened.screenshot({ path: path.join(dir, `client-card-commissions-main-${info.project.name}.png`) });
+  await captureFull(page, reopened, reopened.getByTestId('client-commission-summary'), path.join(dir, `client-card-commissions-main-full-${info.project.name}.png`));
 
   const helpButton = reopened.getByTestId('client-commission-summary').getByRole('button', { name: 'איך זה מחושב' }).first();
   await helpButton.click();
   const helpPop = page.locator('.help-tip-pop');
   await expect(helpPop).toBeVisible();
-  await expect(helpPop).not.toHaveText('');
+  await expect(helpPop).toContainText('3,813.56');
+  await expect(helpPop).not.toContainText('כל העסקאות');
   await waitQuiet(page);
   // Help tip is portaled to document.body — capture the page so the explanation is visible.
   await page.screenshot({ path: path.join(dir, `client-card-commissions-help-${info.project.name}.png`) });
@@ -152,6 +166,7 @@ test('client card shows commission tabs at desktop and phone and keeps product e
   await expect(reopened.getByTestId('client-commission-details')).toBeVisible();
   await waitQuiet(page);
   await reopened.screenshot({ path: path.join(dir, `client-card-commissions-details-${info.project.name}.png`) });
+  await captureFull(page, reopened, reopened, path.join(dir, `client-card-commissions-details-full-${info.project.name}.png`));
 
   await reopened.getByRole('tab', { name: 'כרטיס' }).click();
   const productRow = reopened.locator('article.product-row').first();
