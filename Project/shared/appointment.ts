@@ -13,6 +13,8 @@ export type InheritanceOrigin = (typeof INHERITANCE_CHOICES)[number];
 export const INHERITANCE_REQUIRED = 'בחרו ירושה – ניוד או ירושה – מינוי סוכן';
 export const TRANSFER_HELP = 'נפרעים גם בבתי השקעות וגם בחברות ביטוח';
 export const APPOINTMENT_HELP = 'נפרעים בחברות ביטוח בלבד';
+/** Same wording as labels.pensionAppointmentNote — kept here so the frontend can import this file without labels.js. */
+export const PENSION_APPOINTMENT_NOTE = 'מינוי סוכן על פנסיה: אין עמלה';
 
 export const DEAL_KIND_ORDER = ['כסף חדש', 'ניוד פנימי', APPOINTMENT_KIND, FOUR_SEASONS_KIND] as const;
 
@@ -43,7 +45,9 @@ export function appointmentRuleText(input: {
   kindName: string;
   origin: InheritanceOrigin | null;
   insurer: boolean;
+  productNameHe?: string | null;
 }): string {
+  if (input.productNameHe === 'פנסיה') return PENSION_APPOINTMENT_NOTE;
   if (input.kindName === FOUR_SEASONS_KIND && input.origin === INHERITANCE_TRANSFER) {
     return 'מינוי סוכן (ארבע עונות), ירושה – ניוד: אין עמלת היקף ואין גיוס. שכר בסיס (נפרעים) משולם גם בבית השקעות וגם בחברת ביטוח.';
   }

@@ -147,6 +147,7 @@ export async function applyFormProducts(db: Db, tenantId: string, clientId: stri
 export async function previewFormProduct(db: Db, input: FormProductInput): Promise<ProductPreview> {
   const today = jerusalemToday();
   const balance = input.balanceAgorot ?? null;
+  const product = await findProduct(db, input.productId);
   const kind = await chosenKind(db, input.dealKindId);
   const origin = isInheritanceOrigin(input.inheritanceOrigin) ? input.inheritanceOrigin : null;
   if (kind?.nameHe === FOUR_SEASONS_KIND && origin == null) {
@@ -159,19 +160,8 @@ export async function previewFormProduct(db: Db, input: FormProductInput): Promi
       message: INHERITANCE_REQUIRED,
     };
   }
-  const product = await findProduct(db, input.productId);
-  const pensionAppointment = product?.nameHe.trim() === 'פנסיה' && kind != null && isAppointmentKind(kind.nameHe);
-  if (pensionAppointment) {
-    return {
-      trailingLabel: shekelLabel(0),
-      trailingHelp: labels.pensionAppointmentNote,
-      missingTrailing: false,
-      scopeLabel: shekelLabel(0),
-      scopeHelp: labels.pensionAppointmentNote,
-      message: labels.pensionAppointmentNote,
-    };
-  }
-  const institutions = kind && isAppointmentKind(kind.nameHe) ? await settingsModel.listInstitutions(db) : [];
+  const appointmentLike = Boolean(kind && (isAppointmentKind(kind.nameHe) || kind.paysScope === false));
+  const institutions = appointmentLike ? await settingsModel.listInstitutions(db) : [];
   const insurer = institutions.find((item) => item.id === input.institutionId)?.manufacturerType === 'INSURANCE';
   const trailingPolicy = kind ? effectiveTrailingPolicy(kind.nameHe, kind.trailingPolicy, origin) : undefined;
   const trailing =
@@ -182,15 +172,18 @@ export async function previewFormProduct(db: Db, input: FormProductInput): Promi
           balanceAgorot: BigInt(balance),
           ...(input.powerOfAttorney === true ? { powerOfAttorney: true } : {}),
           ...(trailingPolicy ? { trailingPolicy } : {}),
+          ...(product?.nameHe ? { productNameHe: product.nameHe } : {}),
+          ...(kind ? { paysScope: kind.paysScope } : {}),
         })
       : balance === 0
         ? 0
         : null;
-  const rule = kind && isAppointmentKind(kind.nameHe)
+  const rule = appointmentLike && kind
     ? appointmentRuleText({
         kindName: kind.nameHe,
         origin,
         insurer,
+        productNameHe: product?.nameHe ?? null,
       })
     : null;
   const missingTrailing = balance != null && balance > 0 && trailing == null;

@@ -42,8 +42,10 @@ export function DealKindFields({
   const visible = orderedDealKinds(kinds);
   const selected = visible.find((kind) => kind.id === dealKindId);
   const fourSeasons = selected?.nameHe === FOUR_SEASONS_KIND;
-  const appointmentNote =
-    productNameHe === 'פנסיה' ? labels.pensionAppointmentNote : labels.agentAppointmentNote;
+  const pensionAppointment = productNameHe === 'פנסיה';
+  const appointmentNote = pensionAppointment ? labels.pensionAppointmentNote : labels.agentAppointmentNote;
+  const transferHelp = pensionAppointment ? labels.pensionAppointmentNote : TRANSFER_HELP;
+  const appointmentHelp = pensionAppointment ? labels.pensionAppointmentNote : APPOINTMENT_HELP;
   return (
     <div>
       <label htmlFor={kindId}>{labels.dealKind}</label>
@@ -54,8 +56,11 @@ export function DealKindFields({
         onChange={(event) => {
           const nextId = event.target.value;
           const next = visible.find((kind) => kind.id === nextId);
+          const leavingFourSeasons = fourSeasons && next?.nameHe !== FOUR_SEASONS_KIND;
           onDealKindId(nextId);
-          if (next?.nameHe !== FOUR_SEASONS_KIND) onInheritanceOrigin('');
+          // Only clear when leaving ארבע עונות. A second onChange with a stale row
+          // would wipe dealKindId in parents that replace the whole draft object.
+          if (leavingFourSeasons) onInheritanceOrigin('');
         }}
       >
         <option value="">בחירה</option>
@@ -70,7 +75,11 @@ export function DealKindFields({
           <legend>
             מקור הירושה
             <HelpTip
-              text={`${FOUR_SEASONS_KIND}: ${TRANSFER_HELP}. ${INHERITANCE_APPOINTMENT}: ${APPOINTMENT_HELP}.`}
+              text={
+                pensionAppointment
+                  ? labels.pensionAppointmentNote
+                  : `${FOUR_SEASONS_KIND}: ${TRANSFER_HELP}. ${INHERITANCE_APPOINTMENT}: ${APPOINTMENT_HELP}.`
+              }
               label="הסבר על ירושה"
             />
           </legend>
@@ -85,7 +94,7 @@ export function DealKindFields({
             />
             <span>
               {INHERITANCE_TRANSFER}
-              <small className="muted">{TRANSFER_HELP}</small>
+              <small className="muted">{transferHelp}</small>
             </span>
           </label>
           <label>
@@ -99,7 +108,7 @@ export function DealKindFields({
             />
             <span>
               {INHERITANCE_APPOINTMENT}
-              <small className="muted">{APPOINTMENT_HELP}</small>
+              <small className="muted">{appointmentHelp}</small>
             </span>
           </label>
         </fieldset>

@@ -35,6 +35,7 @@ if (testDatabaseUrl) {
   const forgetMistakeSql = await readFile(path.join(migrationsDir, '037_forget_mistaken_asset.sql'), 'utf8');
   const followupProspectsSql = await readFile(path.join(migrationsDir, '038_followup_prospects.sql'), 'utf8');
   const trailingPartnerSplitSql = await readFile(path.join(migrationsDir, '039_trailing_partner_split.sql'), 'utf8');
+  const fixPortfolioTrailingSql = await readFile(path.join(migrationsDir, '040_fix_portfolio_trailing.sql'), 'utf8');
   const pool = new pg.Pool({ connectionString: testDatabaseUrl, connectionTimeoutMillis: 2000 });
   try {
     const client = await pool.connect();
@@ -200,6 +201,20 @@ if (testDatabaseUrl) {
          ) AS ok`,
       );
       if (!trailingPartnerSplit.rows[0]?.ok) await client.query(trailingPartnerSplitSql);
+      // 040 drops its temporary fix_* helpers after running. Record presence via
+      // schema_migrations so workers do not re-apply the data-fix DO block.
+      const fixPortfolioTrailing = await client.query<{ ok: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM schema_migrations WHERE filename = '040_fix_portfolio_trailing.sql'
+         ) AS ok`,
+      );
+      if (!fixPortfolioTrailing.rows[0]?.ok) {
+        await client.query(fixPortfolioTrailingSql);
+        await client.query(
+          `INSERT INTO schema_migrations (filename) VALUES ('040_fix_portfolio_trailing.sql')
+           ON CONFLICT DO NOTHING`,
+        );
+      }
       await client.query('SELECT pg_advisory_unlock(842010)');
     } catch (error) {
       await client.query('SELECT pg_advisory_unlock(842010)').catch(() => undefined);

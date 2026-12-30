@@ -40,8 +40,8 @@ export function monthlyTrailingGrossAgorot(balanceAgorot: bigint, annualRate: st
 
 const APPOINTMENT_RATE_SQL = `
   CASE
-    WHEN prod.name_he IN ('פנסיה', 'קרן פנסיה') AND dk.pays_scope = false THEN '0'
     WHEN dk.trailing_policy = 'none' THEN '0'
+    WHEN prod.name_he = 'פנסיה' AND dk.pays_scope = false THEN '0'
     WHEN dk.name_he = 'מינוי סוכן (ארבע עונות)' AND a.inheritance_origin = 'ירושה – ניוד' THEN rule.rate_value::text
     WHEN dk.name_he = 'מינוי סוכן (ארבע עונות)'
       AND a.inheritance_origin = 'ירושה – מינוי סוכן'
@@ -270,8 +270,12 @@ export async function quoteTrailingNetAgorot(
     balanceAgorot: bigint;
     powerOfAttorney?: boolean;
     trailingPolicy?: 'standard' | 'none' | 'insurer_only';
+    /** When set with paysScope=false, pension appointments are a known zero — not a missing rule. */
+    productNameHe?: string | null;
+    paysScope?: boolean;
   },
 ): Promise<number | null> {
+  if (input.productNameHe === 'פנסיה' && input.paysScope === false) return 0;
   const makers = await queryRows<{ manufacturer_type: string | null; type_name: string | null }>(
     db,
     `SELECT m.manufacturer_type, t.name_he AS type_name

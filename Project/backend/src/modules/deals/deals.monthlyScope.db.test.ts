@@ -6,8 +6,10 @@ import { closePool } from '../../db/pool.js';
 import { installTestDatabaseEnv } from '../../db/testDatabase.js';
 import { queryRows, withOwnerTenantTransaction, withTenantTransaction } from '../../db/transaction.js';
 import { purgeTenant } from '../../test/purgeTenant.js';
+import { previewFormProduct } from '../clients/clientFormProducts.js';
 import { dashboard } from '../dashboard/dashboard.service.js';
 import { jerusalemToday, jerusalemYearMonth } from '../dashboard/dates.js';
+import { loadTrailingBook } from '../dashboard/trailingBook.js';
 import { createExpectedDeal, executeExpectedDeal, listExpectedDeals } from '../expected/expected.service.js';
 import { invoiceFromNetAgorot, loadAnnualForecast } from '../forecast/forecast.js';
 import { applyAdvisorRates } from '../settings/advisorRates.js';
@@ -415,10 +417,15 @@ describe.skipIf(!databaseUrl)('monthly deposit scope counts once on the dashboar
 
     const today = jerusalemToday();
     const { year, month } = jerusalemYearMonth();
+    const monthStart = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-01`;
+    const nextMonth = new Date(`${monthStart}T00:00:00Z`);
+    nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+    const monthEnd = nextMonth.toISOString().slice(0, 10);
     const snapshot = async () => {
       const board = await dashboard(tenantId, year, month, 'month');
       const scopeKpi = board.board.kpis.find((item) => item.id === 'scope');
       const trailingKpi = board.board.kpis.find((item) => item.id === 'newDealsTrailing');
+      const book = await withTenantTransaction(tenantId, (db) => loadTrailingBook(db, monthStart, monthEnd));
       return {
         rewards: board.rewards.scopeNet,
         scopeCard: board.cards.find((card) => card.id === 'scopeIncome')?.value,
@@ -427,6 +434,12 @@ describe.skipIf(!databaseUrl)('monthly deposit scope counts once on the dashboar
         newDealsTrailing: trailingKpi?.value,
         expectedTrailing: trailingKpi?.expected?.value,
         expectedTrailingNote: trailingKpi?.expected?.explanation,
+        trailingNet: book.monthlyNetAgorot,
+        trailingMissing: book.missingRuleCount,
+        raisesMonth: board.cards.find((card) => card.id === 'raisesMonth')?.value,
+        raisesYear: board.cards.find((card) => card.id === 'raisesYear')?.value,
+        aum: board.cards.find((card) => card.id === 'aum')?.value,
+        baseSalaryMissing: board.cards.find((card) => card.id === 'baseSalary')?.missingRuleCount,
       };
     };
 
@@ -441,6 +454,20 @@ describe.skipIf(!databaseUrl)('monthly deposit scope counts once on the dashboar
     ];
     for (const kind of kinds) {
       for (const manufacturerId of [catalog.house, catalog.insurer]) {
+        const form = await withTenantTransaction(tenantId, (db) =>
+          previewFormProduct(db, {
+            productId: catalog.productId,
+            institutionId: manufacturerId,
+            balanceAgorot: 100_000_000,
+            dealKindId: kind.dealKindId,
+            ...(kind.inheritanceOrigin ? { inheritanceOrigin: kind.inheritanceOrigin } : {}),
+          }),
+        );
+        expect(form.trailingLabel).toBe('₪0.00');
+        expect(form.trailingHelp).toBe(labels.pensionAppointmentNote);
+        expect(form.missingTrailing).toBe(false);
+        expect(form.trailingHelp).not.toMatch(/נפרעים/);
+
         for (const depositType of ['one_time', 'monthly', 'both'] as const) {
           const request = {
             clientId,
@@ -502,7 +529,19 @@ describe.skipIf(!databaseUrl)('monthly deposit scope counts once on the dashboar
     }
 
     const after = await snapshot();
-    expect(after).toEqual(before);
+    expect(after.rewards).toBe(before.rewards);
+    expect(after.scopeCard).toBe(before.scopeCard);
+    expect(after.expectedScope).toBe(before.expectedScope);
+    expect(after.expectedScopeNote).toBe(before.expectedScopeNote);
+    expect(after.newDealsTrailing).toBe(before.newDealsTrailing);
+    expect(after.expectedTrailing).toBe(before.expectedTrailing);
+    expect(after.expectedTrailingNote).toBe(before.expectedTrailingNote);
+    expect(after.trailingNet).toBe(before.trailingNet);
+    expect(after.trailingMissing).toBe(before.trailingMissing);
+    expect(after.baseSalaryMissing).toBe(before.baseSalaryMissing);
+    expect(after.raisesMonth).toBe(before.raisesMonth);
+    expect(after.raisesYear).toBe(before.raisesYear);
+    expect((after.aum ?? 0) - (before.aum ?? 0)).toBe(16_000_000);
     expect(after.expectedScopeNote ?? '').not.toContain('ללא הצעת מחיר');
   }, 180_000);
 });

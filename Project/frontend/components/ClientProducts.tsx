@@ -433,9 +433,7 @@ export function ClientProducts({
           products={products}
           tracks={tracks}
           kinds={kinds}
-          onChange={(next) =>
-            onChange((current) => current.map((item) => (item.key === row.key ? next : item)))
-          }
+          onChange={(next) => onChange((current) => current.map((item) => (item.key === row.key ? next : item)))}
           onRemove={() => setRemoving(row)}
         />
       ))}
