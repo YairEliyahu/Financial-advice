@@ -25,75 +25,128 @@ async function fillDate(scope: Locator, iso: string): Promise<void> {
   }
 }
 
-async function createClientWithProducts(page: Page, name: string, idNumber: string): Promise<void> {
+async function waitQuiet(page: Page): Promise<void> {
+  await page.waitForTimeout(800);
+  await expect(page.locator('.toast')).toHaveCount(0, { timeout: 8_000 }).catch(() => undefined);
+  await page.locator('[data-sonner-toast]').waitFor({ state: 'detached', timeout: 8_000 }).catch(() => undefined);
+}
+
+async function createMixedClient(page: Page, name: string, idNumber: string): Promise<void> {
   await page.goto('/clients');
   await page.getByRole('button', { name: 'לקוח חדש' }).click();
   const dialog = page.getByRole('dialog', { name: 'לקוח חדש' });
   await dialog.locator('#fullName').fill(name);
   await dialog.locator('#idNumber').fill(idNumber);
   await dialog.getByRole('button', { name: '+ הוסף מוצר' }).click();
-  const row = dialog.locator('article.product-row').first();
-  await row.getByLabel('חברה').selectOption({ label: 'הפניקס' });
-  await row.getByLabel('סוג מוצר').selectOption({ label: 'חיסכון' });
-  await row.getByLabel('מספר פוליסה/חשבון').fill('CARD-1');
-  await row.getByLabel('יתרה צבורה').fill('100000');
-  await fillDate(row.locator('.date-field'), '2024-01-15');
+  await dialog.getByRole('button', { name: '+ הוסף מוצר' }).click();
+  await dialog.getByRole('button', { name: '+ הוסף מוצר' }).click();
+  const rows = dialog.locator('article.product-row');
+  await expect(rows).toHaveCount(3);
+
+  const existing = rows.nth(0);
+  await existing.getByLabel('חברה').selectOption({ label: 'הפניקס' });
+  await existing.getByLabel('סוג מוצר').selectOption({ label: 'חיסכון' });
+  await existing.getByLabel('מספר פוליסה/חשבון').fill('CARD-E');
+  await existing.getByLabel('יתרה צבורה').fill('100000');
+  await fillDate(existing.locator('.date-field'), '2024-01-15');
+
+  const gathering = rows.nth(1);
+  await gathering.getByLabel('חברה').selectOption({ label: 'הפניקס' });
+  await gathering.getByLabel('סוג מוצר').selectOption({ label: 'חיסכון' });
+  await gathering.getByLabel('מספר פוליסה/חשבון').fill('CARD-G');
+  await gathering.getByLabel('יתרה צבורה').fill('1000000');
+  await gathering.getByLabel('הפקדה חד-פעמית (כולל ניוד)').fill('1000000');
+  await fillDate(gathering.locator('.date-field'), '2024-06-01');
+  await gathering.getByRole('switch', { name: 'גיוס חדש (מייצר עמלת היקף)' }).click();
+  await expect(gathering.getByText('3,813.56')).toBeVisible();
+
+  const pension = rows.nth(2);
+  await pension.getByLabel('חברה').selectOption({ label: 'הפניקס' });
+  await pension.getByLabel('סוג מוצר').selectOption({ label: 'פנסיה' });
+  await pension.getByLabel('מספר פוליסה/חשבון').fill('CARD-P');
+  await pension.getByLabel('יתרה צבורה').fill('500000');
+  await fillDate(pension.locator('.date-field'), '2024-03-01');
+
   await dialog.getByRole('button', { name: 'הוספת לקוח' }).click();
   await expect(dialog).toBeHidden();
+  await waitQuiet(page);
 }
 
 test('client card shows commission tabs at desktop and phone and keeps product editing', async ({ page }, info) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   await runDatabaseScript('db/e2eReset.ts');
   const mark = info.project.name === 'iphone' ? 'נייד' : 'מסך';
   const name = `לקוח כרטיס עמלות ${mark}`;
   const idNumber = info.project.name === 'iphone' ? '920000012' : '920000002';
-  await createClientWithProducts(page, name, idNumber);
+  await createMixedClient(page, name, idNumber);
 
+  await page.goto('/deals');
+  const dealCard = page.locator('article.card', { hasText: name }).first();
+  await expect(dealCard).toBeVisible({ timeout: 30_000 });
+  const absorb = dealCard.getByRole('button', { name: 'נקלט', exact: true });
+  if (await absorb.count()) {
+    await absorb.click();
+    await expect(dealCard.locator('.chip.ok')).toHaveText('נקלט');
+  }
+  await waitQuiet(page);
+
+  await runDatabaseScript('db/e2ePensionAppointment.ts', ['CARD-P']);
+
+  await page.goto('/clients');
   await page.locator('#client-search').fill(name);
   await page.locator('tr', { hasText: name }).getByRole('button', { name: 'פרטים' }).click();
-  const card = page.getByRole('dialog', { name: 'כרטיס לקוח' });
-  await expect(card).toBeVisible();
+  const reopened = page.getByRole('dialog', { name: 'כרטיס לקוח' });
+  await expect(reopened).toBeVisible();
+  await waitQuiet(page);
 
-  const mainTab = card.getByRole('tab', { name: 'כרטיס' });
-  const detailsTab = card.getByRole('tab', { name: 'פירוט עמלות' });
+  const mainTab = reopened.getByRole('tab', { name: 'כרטיס' });
+  const detailsTab = reopened.getByRole('tab', { name: 'פירוט עמלות' });
   await expect(mainTab).toHaveAttribute('aria-selected', 'true');
-  await expect(card.getByTestId('client-commission-summary')).toBeVisible();
+  await expect(reopened.getByTestId('client-commission-summary')).toBeVisible();
+  await expect(reopened.getByText('שתי עמודות העמלה מוצגות נטו.')).toBeVisible();
+  await expect(reopened.getByText(/עמלת ההיקף כאן היא סכום כל העסקאות שנקלטו/)).toBeVisible();
+
   if (info.project.name === 'iphone') {
-    await expect(card.locator('td[data-label="עמלת היקף חד-פעמית (נטו)"]').first()).toBeVisible();
-    await expect(card.locator('td[data-label="עמלת נפרעים לחודש (נטו)"]').first()).toBeVisible();
+    await expect(reopened.getByTestId('commission-mobile-list')).toBeVisible();
+    await expect(reopened.locator('.commission-mobile-card')).toHaveCount(4);
   } else {
-    await expect(card.getByRole('columnheader', { name: 'עמלת היקף חד-פעמית (נטו)' })).toBeVisible();
-    await expect(card.getByRole('columnheader', { name: 'עמלת נפרעים לחודש (נטו)' })).toBeVisible();
+    await expect(reopened.getByRole('columnheader', { name: 'עמלת היקף חד-פעמית (נטו)' })).toBeVisible();
+    await expect(reopened.getByRole('columnheader', { name: 'עמלת נפרעים לחודש (נטו)' })).toBeVisible();
   }
-  await expect(card.getByText('שתי עמודות העמלה מוצגות נטו.')).toBeVisible();
 
   await mainTab.focus();
   await page.keyboard.press('ArrowLeft');
   await expect(detailsTab).toHaveAttribute('aria-selected', 'true');
-  await expect(card.getByTestId('client-card-commissions')).toBeVisible();
-  await expect(card.getByTestId('client-commission-details')).toBeVisible();
+  await expect(reopened.getByTestId('client-commission-details')).toBeVisible();
+  await expect(reopened.getByRole('heading', { name: 'עמלת היקף' }).first()).toBeVisible();
+  await expect(reopened.getByRole('heading', { name: 'עמלת נפרעים' }).first()).toBeVisible();
+  await expect(reopened.getByRole('heading', { name: 'פרטי המוצר' }).first()).toBeVisible();
+  await expect(reopened.getByRole('heading', { name: 'היסטוריית יתרות' }).first()).toBeVisible();
+  await expect(reopened.getByText('תעריף שנתי').first()).toBeVisible();
+  await expect(reopened.getByText('ברוטו חודשי').first()).toBeVisible();
+  await expect(reopened.getByTestId('client-commission-details').getByText('מינוי סוכן על פנסיה: אין עמלה').first()).toBeVisible();
 
   await detailsTab.focus();
   await page.keyboard.press('ArrowRight');
   await expect(mainTab).toHaveAttribute('aria-selected', 'true');
-
-  await expect(card.locator('article.product-row').first()).toBeVisible();
-  const productRow = card.locator('article.product-row').first();
-  await productRow.getByRole('button', { name: /פתיחת מוצר/ }).click();
-  await expect(productRow.getByLabel('יתרה צבורה')).toBeVisible();
-  await productRow.getByLabel('יתרה צבורה').fill('120000');
-  await card.getByRole('button', { name: 'שמירה' }).click();
-  await expect(card).toBeHidden({ timeout: 30_000 });
-
-  await page.locator('tr', { hasText: name }).getByRole('button', { name: 'פרטים' }).click();
-  await expect(page.getByRole('dialog', { name: 'כרטיס לקוח' }).getByTestId('client-commission-summary')).toBeVisible();
+  const pensionNote = reopened.locator('.commission-amount-note, .commission-detail-section').filter({ hasText: 'מינוי סוכן על פנסיה: אין עמלה' });
+  await expect(pensionNote.filter({ visible: true }).first()).toBeVisible();
 
   const dir = path.join(process.cwd(), 'e2e/artifacts');
   await mkdir(dir, { recursive: true });
-  const dialog = page.getByRole('dialog', { name: 'כרטיס לקוח' });
-  await dialog.screenshot({ path: path.join(dir, `client-card-commissions-main-${info.project.name}.png`) });
-  await dialog.getByRole('tab', { name: 'פירוט עמלות' }).click();
-  await expect(dialog.getByTestId('client-commission-details')).toBeVisible();
-  await dialog.screenshot({ path: path.join(dir, `client-card-commissions-details-${info.project.name}.png`) });
+  await waitQuiet(page);
+  await reopened.screenshot({ path: path.join(dir, `client-card-commissions-main-${info.project.name}.png`) });
+  await reopened.getByRole('tab', { name: 'פירוט עמלות' }).click();
+  await expect(reopened.getByTestId('client-commission-details')).toBeVisible();
+  await waitQuiet(page);
+  await reopened.screenshot({ path: path.join(dir, `client-card-commissions-details-${info.project.name}.png`) });
+
+  await reopened.getByRole('tab', { name: 'כרטיס' }).click();
+  const productRow = reopened.locator('article.product-row').first();
+  await productRow.getByRole('button', { name: /פתיחת מוצר/ }).click();
+  await expect(productRow.getByLabel('יתרה צבורה')).toBeVisible();
+  await productRow.getByLabel('יתרה צבורה').fill('120000');
+  await reopened.getByRole('button', { name: 'שמירה' }).click();
+  await expect(reopened).toBeHidden({ timeout: 30_000 });
+  await waitQuiet(page);
 });

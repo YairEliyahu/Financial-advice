@@ -1,5 +1,10 @@
 import { isAppointmentKind } from '../../../../shared/appointment.js';
-import { monthlyTrailingExplanation, scopeNetSumExplanation } from '../../../../shared/explanations.js';
+import {
+  monthlyTrailingExplanation,
+  scopeIncomeExplanation,
+  scopeNetSumExplanation,
+  trailingNetExplanation,
+} from '../../../../shared/explanations.js';
 import { labels } from '../../../../shared/labels.js';
 import { DomainError } from '../../domain/errors.js';
 import { queryRows, withTenantTransaction, type Db } from '../../db/transaction.js';
@@ -50,10 +55,12 @@ export interface CommissionProductRow {
   scopeNetLabel: string | null;
   scopeKind: 'amount' | 'dash' | 'zero';
   scopeNote: string | null;
+  scopeHelp: string | null;
   trailingNetAgorot: number | null;
   trailingNetLabel: string | null;
   trailingKind: 'amount' | 'dash' | 'zero';
   trailingNote: string | null;
+  trailingHelp: string | null;
   trailingGrossAgorot: number | null;
   trailingGrossLabel: string | null;
   trailingAnnualRateLabel: string | null;
@@ -240,7 +247,56 @@ async function loadClientDeals(db: Db, clientId: string, from?: string, to?: str
   );
 }
 
-function trailingFromHolding(holding: ClientTrailingHolding | undefined): {
+function missingTrailingNote(asset: assetsModel.AssetRow | null): string {
+  if (!asset) return labels.clientCard.noTrailing;
+  if (asset.status === 'closed' || asset.closedOn) return labels.clientCard.closedNoTrailing;
+  if (!asset.managedByMe) return labels.clientCard.unmanagedNoTrailing;
+  return labels.clientCard.noTrailing;
+}
+
+function trailingHelpText(input: {
+  note: string | null;
+  net: number | null;
+  gross: number | null;
+  hq: string | null;
+  split: string | null;
+  vat: string | null;
+}): string | null {
+  if (input.note) return input.note;
+  if (input.net == null || input.gross == null || !input.hq || !input.vat) return null;
+  const math = trailingNetExplanation({
+    gross: formatAgorotWords(BigInt(input.gross)),
+    hq: input.hq,
+    vat: input.vat,
+    net: formatAgorotWords(BigInt(input.net)),
+    partnerSplit: input.split,
+  });
+  return `התעריף שנתי; הברוטו חודשי (חלקי 12). ${math}`;
+}
+
+function scopeHelpText(input: {
+  note: string | null;
+  absorbed: CommissionDealDetail[];
+  net: number | null;
+}): string | null {
+  if (input.note) return input.note;
+  if (input.net == null) return null;
+  if (input.absorbed.length === 1 && input.absorbed[0]?.scopeExplanation) {
+    return input.absorbed[0].scopeExplanation;
+  }
+  if (input.absorbed.length > 1) {
+    return scopeNetSumExplanation(formatAgorotWords(BigInt(input.net)), 'על מוצר זה');
+  }
+  if (input.absorbed.length === 1) {
+    return scopeIncomeExplanation(formatAgorotWords(BigInt(input.net)), 'על מוצר זה');
+  }
+  return null;
+}
+
+function trailingFromHolding(
+  holding: ClientTrailingHolding | undefined,
+  asset: assetsModel.AssetRow | null,
+): {
   net: number | null;
   gross: number | null;
   annualRateLabel: string | null;
@@ -259,7 +315,7 @@ function trailingFromHolding(holding: ClientTrailingHolding | undefined): {
       split: null,
       vat: null,
       kind: 'dash',
-      note: 'לא נכלל בנפרעים החודשיים לפי כללי לוח הבקרה',
+      note: missingTrailingNote(asset),
     };
   }
   const rates = {
@@ -337,7 +393,7 @@ function buildAssetRow(
 ): CommissionProductRow {
   const history = readings.filter((reading) => reading.assetId === asset.id);
   const current = latestReading(history);
-  const trailing = trailingFromHolding(trailingMap.get(asset.id));
+  const trailing = trailingFromHolding(trailingMap.get(asset.id), asset);
   const pensionAppointment =
     isPensionProduct(asset.productName) &&
     (dealMeta.paysScope === false || isAppointmentKind(dealMeta.dealKindName) || isAppointmentKind(asset.dealKindName));
@@ -365,10 +421,19 @@ function buildAssetRow(
     scopeNetLabel: scope.net == null ? null : moneyLabel(scope.net),
     scopeKind: scope.kind,
     scopeNote: scope.note,
+    scopeHelp: scopeHelpText({ note: scope.note, absorbed, net: scope.net }),
     trailingNetAgorot: trailing.net,
     trailingNetLabel: trailing.net == null ? null : moneyLabel(trailing.net),
     trailingKind: trailing.kind,
     trailingNote: trailing.note,
+    trailingHelp: trailingHelpText({
+      note: trailing.note,
+      net: trailing.net,
+      gross: trailing.gross,
+      hq: trailing.hq,
+      split: trailing.split,
+      vat: trailing.vat,
+    }),
     trailingGrossAgorot: trailing.gross,
     trailingGrossLabel: trailing.gross == null ? null : moneyLabel(trailing.gross),
     trailingAnnualRateLabel: trailing.annualRateLabel,
@@ -391,6 +456,13 @@ function buildAssetRow(
 }
 
 function buildUnlinkedRow(deal: CommissionDealDetail, pending: boolean): CommissionProductRow {
+  const scopeNote = pending
+    ? 'עסקה ממתינה — עמלת היקף נספרת רק אחרי קליטה'
+    : isPensionProduct(deal.productName)
+      ? labels.pensionAppointmentNote
+      : labels.clientCard.unlinkedDeal;
+  const absorbed = pending ? [] : [deal];
+  const scopeNet = pending ? null : deal.scopeNetAgorot;
   return {
     key: `deal:${deal.dealId}`,
     assetId: null,
@@ -398,18 +470,16 @@ function buildUnlinkedRow(deal: CommissionDealDetail, pending: boolean): Commiss
     institutionName: deal.institutionName,
     balanceAgorot: null,
     balanceLabel: null,
-    scopeNetAgorot: pending ? null : deal.scopeNetAgorot,
+    scopeNetAgorot: scopeNet,
     scopeNetLabel: pending ? null : deal.scopeNetLabel,
     scopeKind: pending ? 'dash' : deal.scopeNetAgorot === 0 ? 'zero' : 'amount',
-    scopeNote: pending
-      ? 'עסקה ממתינה — עמלת היקף נספרת רק אחרי קליטה'
-      : isPensionProduct(deal.productName)
-        ? labels.pensionAppointmentNote
-        : 'עסקה בלי מוצר מקושר',
+    scopeNote,
+    scopeHelp: scopeHelpText({ note: scopeNote, absorbed, net: scopeNet }),
     trailingNetAgorot: null,
     trailingNetLabel: null,
     trailingKind: 'dash',
     trailingNote: 'אין החזקה מקושרת לנפרעים',
+    trailingHelp: 'אין החזקה מקושרת לנפרעים',
     trailingGrossAgorot: null,
     trailingGrossLabel: null,
     trailingAnnualRateLabel: null,
@@ -423,7 +493,7 @@ function buildUnlinkedRow(deal: CommissionDealDetail, pending: boolean): Commiss
     closedOn: null,
     statusLabel: deal.statusLabel,
     history: [],
-    absorbedDeals: pending ? [] : [deal],
+    absorbedDeals: absorbed,
     pendingDeals: pending ? [deal] : [],
     unlinked: true,
   };
@@ -481,6 +551,10 @@ async function buildSummary(
     if (row.trailingKind !== 'dash' && row.trailingNetAgorot != null) trailingTotal += row.trailingNetAgorot;
   }
 
+  const scopePeriod =
+    options.from && options.to
+      ? `${options.from} עד ${options.to}`
+      : 'כל העסקאות שנקלטו ללקוח זה עד היום';
   return {
     rows,
     totals: {
@@ -488,7 +562,7 @@ async function buildSummary(
       scopeNetLabel: moneyLabel(scopeTotal) ?? '₪0.00',
       trailingNetAgorot: trailingTotal,
       trailingNetLabel: moneyLabel(trailingTotal) ?? '₪0.00',
-      scopeExplanation: scopeNetSumExplanation(formatAgorotWords(BigInt(scopeTotal)), 'כל העסקאות שנקלטו בכרטיס'),
+      scopeExplanation: scopeNetSumExplanation(formatAgorotWords(BigInt(scopeTotal)), scopePeriod),
       trailingExplanation: monthlyTrailingExplanation(formatAgorotWords(BigInt(trailingTotal)), 'החודש הנוכחי'),
     },
     monthStart: bounds.start,

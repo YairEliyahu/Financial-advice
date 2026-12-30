@@ -302,35 +302,148 @@ describe.skipIf(!databaseUrl)('client card commissions', () => {
 
     const closedCard = await clientCommissionSummary(tenantId, closedClient.id);
     expect(closedCard.rows[0]?.trailingKind).toBe('dash');
+    expect(closedCard.rows[0]?.trailingNote).toBe(labels.clientCard.closedNoTrailing);
   }, 60000);
 
-  it('matches dashboard trailing and absorbed scope for the same rules', async () => {
+  it('matches dashboard trailing and absorbed scope across several mixed clients', async () => {
+    const mixedA = await createClient(tenantId, {
+      fullName: 'לקוח פריטט א',
+      idNumber: '901100101',
+      products: [
+        {
+          institutionId: phoenixId,
+          productId: savingsId,
+          policyNumber: 'PARITY-A1',
+          balanceAgorot: 25_000_000,
+          joinedOn: '2024-01-10',
+          newGathering: false,
+        },
+        {
+          institutionId: phoenixId,
+          productId: savingsId,
+          policyNumber: 'PARITY-A2',
+          balanceAgorot: 80_000_000,
+          oneTimeDepositAgorot: 80_000_000,
+          joinedOn: '2024-05-01',
+          newGathering: true,
+        },
+      ],
+    });
+    const mixedB = await createClient(tenantId, {
+      fullName: 'לקוח פריטט ב',
+      idNumber: '901100102',
+      products: [
+        {
+          institutionId: phoenixId,
+          productId: pensionId,
+          policyNumber: 'PARITY-B1',
+          balanceAgorot: 40_000_000,
+          joinedOn: '2024-02-01',
+          newGathering: false,
+          dealKindId: appointmentKindId,
+        },
+        {
+          institutionId: phoenixId,
+          productId: savingsId,
+          policyNumber: 'PARITY-B2',
+          balanceAgorot: 12_000_000,
+          joinedOn: '2023-11-01',
+          newGathering: false,
+        },
+      ],
+    });
+    clientIds.push(mixedA.id, mixedB.id);
+    const gatherDeal = await withTenantTransaction(tenantId, async (db) => {
+      const deals = await queryRows<{ id: string }>(db, `SELECT id FROM deals WHERE client_id = $1`, [mixedA.id]);
+      return deals[0]!.id;
+    });
+    await absorbDeal(tenantId, gatherDeal, {}, { absorbedOn: '2024-05-15' });
+
     const { year, month } = jerusalemYearMonth();
     const bounds = monthBounds(year, month);
     const periodStart = '2024-01-01';
     const periodEnd = '2030-01-01';
 
-    const parity = await withTenantTransaction(tenantId, async (db) => {
+    const dashboard = await withTenantTransaction(tenantId, async (db) => {
       const book = await loadTrailingBook(db, bounds.start, bounds.end);
       const scope = await loadScopeNet(db, periodStart, periodEnd);
-      const clients = await queryRows<{ id: string }>(db, `SELECT id FROM clients WHERE tenant_id = $1 AND archived_at IS NULL`, [
-        tenantId,
-      ]);
+      const clients = await queryRows<{ id: string }>(
+        db,
+        `SELECT id FROM clients WHERE tenant_id = $1 AND archived_at IS NULL AND merged_into_client_id IS NULL`,
+        [tenantId],
+      );
       return { book, scope, clients: clients.map((row) => row.id) };
     });
 
+    expect(dashboard.clients.length).toBeGreaterThanOrEqual(2);
+
     let trailingSum = 0;
     let scopeSum = 0;
-    for (const id of parity.clients) {
+    for (const id of dashboard.clients) {
       const card = await clientCommissionSummary(tenantId, id);
       trailingSum += card.totals.trailingNetAgorot;
       const periodCard = await clientCommissionSummary(tenantId, id, { from: periodStart, to: periodEnd });
       scopeSum += periodCard.totals.scopeNetAgorot;
     }
 
-    expect(trailingSum).toBe(parity.book.monthlyNetAgorot);
-    expect(scopeSum / 100).toBeCloseTo(parity.scope.scopeNet, 2);
-  }, 90000);
+    expect(trailingSum).toBe(dashboard.book.monthlyNetAgorot);
+    expect(scopeSum / 100).toBeCloseTo(dashboard.scope.scopeNet, 2);
+
+    const cardA = await clientCommissionSummary(tenantId, mixedA.id);
+    expect(cardA.rows.length).toBeGreaterThanOrEqual(2);
+    expect(cardA.rows.some((row) => row.scopeKind === 'amount')).toBe(true);
+    expect(cardA.rows.some((row) => row.scopeKind === 'dash')).toBe(true);
+    const cardB = await clientCommissionSummary(tenantId, mixedB.id);
+    expect(cardB.rows.some((row) => row.trailingNote === labels.pensionAppointmentNote)).toBe(true);
+  }, 120000);
+
+  it('matches dashboard when an absorbed deal has only voided scope lines', async () => {
+    const client = await createClient(tenantId, {
+      fullName: 'לקוח שורות מבוטלות',
+      idNumber: '901100201',
+      products: [
+        {
+          institutionId: phoenixId,
+          productId: savingsId,
+          policyNumber: 'VOID-1',
+          balanceAgorot: 9_000_000,
+          joinedOn: '2024-04-01',
+          newGathering: false,
+        },
+      ],
+    });
+    clientIds.push(client.id);
+    const dealId = await withTenantTransaction(tenantId, async (db) => {
+      const assets = await queryRows<{ id: string }>(db, `SELECT id FROM client_assets WHERE client_id = $1`, [client.id]);
+      const id = randomUUID();
+      await db.query(
+        `INSERT INTO deals (
+           id, tenant_id, client_id, manufacturer_id, product_type, product_id, deal_kind_id, asset_id,
+           deal_date, absorbed_on, expected_amount, actual_amount, recognized_gross_scope, recognized_net_scope,
+           deal_status, reconciliation_status
+         ) VALUES ($1, $2, $3, $4, 'SAVINGS', $5,
+           (SELECT id FROM deal_kinds WHERE tenant_id = $2 AND name_he = 'כסף חדש' LIMIT 1), $6,
+           '2024-04-10', '2024-04-20', 800000, 800000, 8000, 3050.85, 'ABSORBED', 'MATCHED')`,
+        [id, tenantId, client.id, phoenixId, savingsId, assets[0]!.id],
+      );
+      await db.query(
+        `INSERT INTO commission_lines (tenant_id, deal_id, kind, amount_agorot, net_agorot, voided_at)
+         VALUES ($1, $2, 'scope', 800000, 305085, now())`,
+        [tenantId, id],
+      );
+      return id;
+    });
+
+    const periodStart = '2024-04-01';
+    const periodEnd = '2024-05-01';
+    const card = await clientCommissionSummary(tenantId, client.id, { from: periodStart, to: periodEnd });
+    const dashboard = await withTenantTransaction(tenantId, async (db) => loadScopeNet(db, periodStart, periodEnd));
+    const row = card.rows.find((item) => item.absorbedDeals.some((deal) => deal.dealId === dealId));
+    // Same SQL shape as the dashboard: ignore voided lines, then fall back to recognized_net_scope.
+    expect(row?.scopeNetAgorot).toBe(305085);
+    expect(card.totals.scopeNetAgorot).toBe(305085);
+    expect(dashboard.scopeNet).toBeCloseTo(3050.85, 2);
+  }, 60000);
 
   it('hides another tenant client commission summary', async () => {
     await withOwnerTenantTransaction(otherTenant, async (db) => {

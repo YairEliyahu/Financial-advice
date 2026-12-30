@@ -130,10 +130,12 @@ export interface ClientCommissionRow {
   scopeNetLabel: string | null;
   scopeKind: 'amount' | 'dash' | 'zero';
   scopeNote: string | null;
+  scopeHelp: string | null;
   trailingNetAgorot: number | null;
   trailingNetLabel: string | null;
   trailingKind: 'amount' | 'dash' | 'zero';
   trailingNote: string | null;
+  trailingHelp: string | null;
   trailingGrossAgorot: number | null;
   trailingGrossLabel: string | null;
   trailingAnnualRateLabel: string | null;
