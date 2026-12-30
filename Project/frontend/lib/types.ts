@@ -95,6 +95,77 @@ export interface ClientAssetList {
   };
 }
 
+export interface ClientCommissionDeal {
+  dealId: string;
+  status: 'ABSORBED' | 'SUBMITTED';
+  statusLabel: string;
+  dealDate: string;
+  absorbedOn: string | null;
+  productName: string | null;
+  institutionName: string;
+  scopeGrossAgorot: number | null;
+  scopeNetAgorot: number | null;
+  scopeGrossLabel: string | null;
+  scopeNetLabel: string | null;
+  hqRateLabel: string | null;
+  splitRateLabel: string | null;
+  vatRateLabel: string | null;
+  scopeExplanation: string | null;
+  receivedAgorot: number;
+  remainingAgorot: number;
+  receivedLabel: string;
+  remainingLabel: string;
+  oneTimeDepositLabel: string | null;
+  monthlyDepositLabel: string | null;
+}
+
+export interface ClientCommissionRow {
+  key: string;
+  assetId: string | null;
+  productName: string;
+  institutionName: string;
+  balanceAgorot: number | null;
+  balanceLabel: string | null;
+  scopeNetAgorot: number | null;
+  scopeNetLabel: string | null;
+  scopeKind: 'amount' | 'dash' | 'zero';
+  scopeNote: string | null;
+  trailingNetAgorot: number | null;
+  trailingNetLabel: string | null;
+  trailingKind: 'amount' | 'dash' | 'zero';
+  trailingNote: string | null;
+  trailingGrossAgorot: number | null;
+  trailingGrossLabel: string | null;
+  trailingAnnualRateLabel: string | null;
+  hqRateLabel: string | null;
+  splitRateLabel: string | null;
+  vatRateLabel: string | null;
+  managementFeeLabel: string | null;
+  oneTimeDepositLabel: string | null;
+  monthlyDepositLabel: string | null;
+  openedOn: string | null;
+  closedOn: string | null;
+  statusLabel: string | null;
+  history: Array<{ asOf: string; balanceLabel: string | null }>;
+  absorbedDeals: ClientCommissionDeal[];
+  pendingDeals: ClientCommissionDeal[];
+  unlinked: boolean;
+}
+
+export interface ClientCommissionSummary {
+  rows: ClientCommissionRow[];
+  totals: {
+    scopeNetAgorot: number;
+    scopeNetLabel: string;
+    trailingNetAgorot: number;
+    trailingNetLabel: string;
+    scopeExplanation: string;
+    trailingExplanation: string;
+  };
+  monthStart: string;
+  monthEnd: string;
+}
+
 export interface ClientImportSummary {
   totalRows: number;
   uniqueClients: number;

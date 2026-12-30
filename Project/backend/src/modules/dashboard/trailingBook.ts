@@ -40,6 +40,7 @@ export function monthlyTrailingGrossAgorot(balanceAgorot: bigint, annualRate: st
 
 const APPOINTMENT_RATE_SQL = `
   CASE
+    WHEN prod.name_he IN ('פנסיה', 'קרן פנסיה') AND dk.pays_scope = false THEN '0'
     WHEN dk.trailing_policy = 'none' THEN '0'
     WHEN dk.name_he = 'מינוי סוכן (ארבע עונות)' AND a.inheritance_origin = 'ירושה – ניוד' THEN rule.rate_value::text
     WHEN dk.name_he = 'מינוי סוכן (ארבע עונות)'
@@ -357,6 +358,39 @@ export async function loadTrailingHoldings(db: Db, monthStart: string, monthEnd:
   return memoized(memoKeys.holdings(monthStart, monthEnd), async () => {
     const rows = await queryRows<HoldingRow>(db, HOLDING_SQL, [monthEnd, monthStart]);
     return holdingsFromRows(rows);
+  });
+}
+
+export interface ClientTrailingHolding extends TrailingHolding {
+  assetId: string;
+}
+
+interface ClientHoldingRow extends HoldingRow {
+  asset_id: string;
+}
+
+/** Same rules as loadTrailingHoldings, scoped to one client, with asset ids for the card. */
+export async function loadClientTrailingHoldings(
+  db: Db,
+  clientId: string,
+  monthStart: string,
+  monthEnd: string,
+): Promise<ClientTrailingHolding[]> {
+  const rows = await queryRows<ClientHoldingRow>(
+    db,
+    HOLDING_SQL.replace(
+      `SELECT
+    COALESCE(latest.balance_agorot, 0)::text AS balance_agorot,`,
+      `SELECT
+    a.id::text AS asset_id,
+    COALESCE(latest.balance_agorot, 0)::text AS balance_agorot,`,
+    ) + `
+    AND a.client_id = $3`,
+    [monthEnd, monthStart, clientId],
+  );
+  return rows.map((row) => {
+    const holding = holdingsFromRows([row])[0]!;
+    return { ...holding, assetId: row.asset_id };
   });
 }
 

@@ -1738,6 +1738,61 @@ textarea { max-width: min(100%, 40rem); }
 .asset-form { margin-top: 0.7rem; padding-top: 0.2rem; }
 .chip.transferred { background: var(--navy-soft); color: var(--navy); }
 
+.client-card-tabs { width: 100%; margin: 0 0 0.85rem; }
+.client-card-tabs button { flex: 1 1 8rem; }
+.commission-summary { margin: 0 0 1rem; }
+.commission-net-note { margin: 0 0 0.55rem; font-size: 0.78rem; }
+.commission-table { font-size: 0.86rem; }
+.commission-table th,
+.commission-table td { padding: 0.45rem 0.35rem; font-size: 0.86rem; }
+.commission-table .num,
+.commission-amount {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.commission-amount { display: inline-flex; align-items: center; gap: 0.2rem; justify-content: flex-end; }
+.commission-details { display: grid; gap: 0.75rem; }
+.commission-detail-card {
+  border: 1px solid var(--edge);
+  border-radius: 1rem;
+  padding: 0.75rem;
+  background: var(--glass);
+}
+.commission-detail-card header {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin-bottom: 0.45rem;
+}
+.commission-detail-card h4 { margin: 0; font-size: 0.95rem; }
+.commission-detail-grid { font-size: 0.84rem; }
+.commission-detail-grid p {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0.2rem 0;
+}
+.commission-detail-grid strong { font-variant-numeric: tabular-nums; }
+.commission-deals { margin-top: 0.55rem; }
+.commission-deals h5 { margin: 0 0 0.35rem; font-size: 0.82rem; color: var(--muted); }
+.commission-deal {
+  border-top: 1px solid var(--line);
+  padding: 0.4rem 0;
+  font-size: 0.82rem;
+}
+.commission-deal p {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0.15rem 0;
+}
+@media (max-width: 720px) {
+  .commission-table .num,
+  .commission-amount { text-align: start; justify-content: flex-start; white-space: normal; }
+}
+
 .ring { width: 4.6rem; height: 4.6rem; flex: none; }
 .ring-track { fill: none; stroke: var(--grid); stroke-width: 8; }
 .ring-value {

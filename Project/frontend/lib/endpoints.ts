@@ -107,6 +107,10 @@ export function fetchHoldings(clientId: string): Promise<ClientAssetList> {
   return api<ClientAssetList>(`/api/clients/${clientId}/assets`);
 }
 
+export function fetchClientCommissions(clientId: string) {
+  return api<import('./types').ClientCommissionSummary>(`/api/clients/${clientId}/commissions`);
+}
+
 export function fetchDeals(filter: DealListFilter = {}): Promise<DealListPage> {
   return api<DealListPage>(
     `/api/deals${params({

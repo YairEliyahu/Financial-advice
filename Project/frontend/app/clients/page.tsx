@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { labels, productName } from '../../../shared/labels';
 import { ClientAssets } from '../../components/ClientAssets';
+import { ClientCommissionDetails, ClientCommissionTable } from '../../components/ClientCommissions';
 import { ClientProducts, productsPayload, type ProductDraft, type ProductRowError } from '../../components/ClientProducts';
 import { ClientTimeline } from '../../components/ClientTimeline';
 import { ClientTasks } from '../../components/ClientTasks';
@@ -25,6 +26,7 @@ import { formatDate, jerusalemToday } from '../../lib/format';
 import type { Client, ClientDetail } from '../../lib/types';
 
 const text = labels.clientsPage;
+const cardTabs = labels.clientCard;
 
 interface Named {
   id: string;
@@ -687,6 +689,7 @@ function EditClient({
   const [error, setError] = useState<string | null>(null);
   const [rows, setRows] = useState<ProductDraft[]>([]);
   const [rowErrors, setRowErrors] = useState<ProductRowError[]>([]);
+  const [tab, setTab] = useState<'main' | 'commissions'>('main');
   const saveClient = useAppMutation(
     'saveClient',
     (body: object) => api(`/api/clients/${client.id}`, { method: 'PATCH', body: JSON.stringify(body) }),
@@ -739,99 +742,148 @@ function EditClient({
 
   return (
     <Drawer title="כרטיס לקוח" wide onClose={onClose}>
-      <section className="contact-log" aria-label={text.lastContact}>
-        <p data-testid="timeline-last-contact">
-          {text.lastContact} בציר: {formatDate(client.latestActivityOn)}
-          <HelpTip text={text.lastContactHelp} label="הסבר על קשר אחרון" />
-        </p>
-        <RecordContact clientId={client.id} />
-        <label htmlFor="edit-next-action">{text.nextAction}</label>
-        <input id="edit-next-action" aria-label={text.nextAction} value={nextActionText} maxLength={120} onChange={(event) => setNextActionText(event.target.value)} />
-        <label htmlFor="edit-next-action-date">{text.nextActionDate}</label>
-        <DateField id="edit-next-action-date" ariaLabel={text.nextActionDate} value={nextActionDate} onChange={setNextActionDate} />
-      </section>
-      <ClientAssets clientId={client.id} />
-      <ClientTimeline clientId={client.id} />
-      <ClientTasks clientId={client.id} />
-      <form onSubmit={save}>
-        <label htmlFor="edit-name">שם</label>
-        <input id="edit-name" value={fullName} onChange={(event) => setFullName(event.target.value)} required />
-        <p className="meta">
-          גיל {client.age ?? '—'} · תעודת זהות {client.idNumberMasked}
-        </p>
-        {client.needsReview ? (
-          <p className="review-banner">
-            {text.needsReview}
-            {client.reviewReason ? `: ${client.reviewReason}` : ''}
-          </p>
-        ) : null}
-        <label htmlFor="edit-birth">תאריך לידה</label>
-        <DateField id="edit-birth" value={birthDate} onChange={setBirthDate} />
-        <label htmlFor="edit-phone">{text.phone}</label>
-        <input id="edit-phone" value={phone} onChange={(event) => setPhone(event.target.value)} />
-        <label htmlFor="edit-email">{text.email}</label>
-        <input id="edit-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
-        <label htmlFor="edit-joined">{text.joinedOn}</label>
-        <DateField id="edit-joined" value={joinedOn} onChange={setJoinedOn} />
-        <label htmlFor="edit-source">{text.source}</label>
-        <select id="edit-source" value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
-          <option value="">ללא</option>
-          {sources.map((source) => (
-            <option key={source.id} value={source.id}>
-              {source.nameHe}
-            </option>
-          ))}
-        </select>
-        <p className="muted">{labels.sourceReportingOnly}</p>
-        <label htmlFor="edit-status">{text.status}</label>
-        <select id="edit-status" value={statusId} onChange={(event) => setStatusId(event.target.value)}>
-          <option value="">{client.statusLabel}</option>
-          {statuses.map((status) => (
-            <option key={status.id} value={status.id}>
-              {status.nameHe}
-            </option>
-          ))}
-        </select>
-        <label htmlFor="edit-notes">{text.notes}</label>
-        <textarea id="edit-notes" value={notes} onChange={(event) => setNotes(event.target.value)} />
-        <label className="check">
-          <input type="checkbox" checked={isBasePortfolio} onChange={(event) => setIsBasePortfolio(event.target.checked)} />
-          תיק בסיס
-        </label>
-        <ClientProducts clientId={client.id} rows={rows} onChange={setRows} errors={rowErrors} />
-        <label htmlFor="edit-id">תעודת זהות חדשה</label>
-        <input id="edit-id" value={idNumber} placeholder="השאר ריק כדי לא לשנות" onChange={(event) => setIdNumber(event.target.value)} />
-        <p className="muted">
-          {text.dealsKept}: {client.dealCount}. {text.importRowsKept}: {client.importLineCount}.
-          {client.birthDate ? ` תאריך לידה שמור: ${formatDate(client.birthDate)}.` : ''}
-        </p>
-        {error ? <p className="error">{error}</p> : null}
-        <div className="actions">
-          {client.needsReview ? (
-            <PendingButton className="btn btn-ghost" type="button" pending={saveClient.isPending} pendingLabel={text.saving} onClick={() => void markReviewed()}>
-              {text.markReviewed}
-            </PendingButton>
-          ) : null}
-          <PendingButton className="btn btn-primary" type="submit" pending={saveClient.isPending} pendingLabel={text.saving}>
-            {labels.save}
-          </PendingButton>
-          <MoreMenu label={text.moreActions}>
-            {(close) => (
-              <button
-                className="btn btn-danger"
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  close();
-                  onDelete();
-                }}
-              >
-                {text.deleteClient}
-              </button>
-            )}
-          </MoreMenu>
+      <div
+        className="segmented seg client-card-tabs"
+        role="tablist"
+        aria-label={cardTabs.tabsLabel}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return;
+          event.preventDefault();
+          const next =
+            event.key === 'Home' || event.key === 'ArrowRight'
+              ? 'main'
+              : 'commissions';
+          setTab(next);
+          document.getElementById(next === 'main' ? 'client-tab-main' : 'client-tab-commissions')?.focus();
+        }}
+      >
+        <button
+          type="button"
+          role="tab"
+          id="client-tab-main"
+          aria-selected={tab === 'main'}
+          aria-controls="client-panel-main"
+          tabIndex={tab === 'main' ? 0 : -1}
+          className={tab === 'main' ? 'active' : undefined}
+          onClick={() => setTab('main')}
+        >
+          {cardTabs.mainTab}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="client-tab-commissions"
+          aria-selected={tab === 'commissions'}
+          aria-controls="client-panel-commissions"
+          tabIndex={tab === 'commissions' ? 0 : -1}
+          className={tab === 'commissions' ? 'active' : undefined}
+          onClick={() => setTab('commissions')}
+        >
+          {cardTabs.commissionsTab}
+        </button>
+      </div>
+      {tab === 'main' ? (
+        <div id="client-panel-main" role="tabpanel" aria-labelledby="client-tab-main" data-testid="client-card-main">
+          <ClientCommissionTable clientId={client.id} />
+          <section className="contact-log" aria-label={text.lastContact}>
+            <p data-testid="timeline-last-contact">
+              {text.lastContact} בציר: {formatDate(client.latestActivityOn)}
+              <HelpTip text={text.lastContactHelp} label="הסבר על קשר אחרון" />
+            </p>
+            <RecordContact clientId={client.id} />
+            <label htmlFor="edit-next-action">{text.nextAction}</label>
+            <input id="edit-next-action" aria-label={text.nextAction} value={nextActionText} maxLength={120} onChange={(event) => setNextActionText(event.target.value)} />
+            <label htmlFor="edit-next-action-date">{text.nextActionDate}</label>
+            <DateField id="edit-next-action-date" ariaLabel={text.nextActionDate} value={nextActionDate} onChange={setNextActionDate} />
+          </section>
+          <ClientAssets clientId={client.id} />
+          <ClientTimeline clientId={client.id} />
+          <ClientTasks clientId={client.id} />
+          <form onSubmit={save}>
+            <label htmlFor="edit-name">שם</label>
+            <input id="edit-name" value={fullName} onChange={(event) => setFullName(event.target.value)} required />
+            <p className="meta">
+              גיל {client.age ?? '—'} · תעודת זהות {client.idNumberMasked}
+            </p>
+            {client.needsReview ? (
+              <p className="review-banner">
+                {text.needsReview}
+                {client.reviewReason ? `: ${client.reviewReason}` : ''}
+              </p>
+            ) : null}
+            <label htmlFor="edit-birth">תאריך לידה</label>
+            <DateField id="edit-birth" value={birthDate} onChange={setBirthDate} />
+            <label htmlFor="edit-phone">{text.phone}</label>
+            <input id="edit-phone" value={phone} onChange={(event) => setPhone(event.target.value)} />
+            <label htmlFor="edit-email">{text.email}</label>
+            <input id="edit-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+            <label htmlFor="edit-joined">{text.joinedOn}</label>
+            <DateField id="edit-joined" value={joinedOn} onChange={setJoinedOn} />
+            <label htmlFor="edit-source">{text.source}</label>
+            <select id="edit-source" value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
+              <option value="">ללא</option>
+              {sources.map((source) => (
+                <option key={source.id} value={source.id}>
+                  {source.nameHe}
+                </option>
+              ))}
+            </select>
+            <p className="muted">{labels.sourceReportingOnly}</p>
+            <label htmlFor="edit-status">{text.status}</label>
+            <select id="edit-status" value={statusId} onChange={(event) => setStatusId(event.target.value)}>
+              <option value="">{client.statusLabel}</option>
+              {statuses.map((status) => (
+                <option key={status.id} value={status.id}>
+                  {status.nameHe}
+                </option>
+              ))}
+            </select>
+            <label htmlFor="edit-notes">{text.notes}</label>
+            <textarea id="edit-notes" value={notes} onChange={(event) => setNotes(event.target.value)} />
+            <label className="check">
+              <input type="checkbox" checked={isBasePortfolio} onChange={(event) => setIsBasePortfolio(event.target.checked)} />
+              תיק בסיס
+            </label>
+            <ClientProducts clientId={client.id} rows={rows} onChange={setRows} errors={rowErrors} />
+            <label htmlFor="edit-id">תעודת זהות חדשה</label>
+            <input id="edit-id" value={idNumber} placeholder="השאר ריק כדי לא לשנות" onChange={(event) => setIdNumber(event.target.value)} />
+            <p className="muted">
+              {text.dealsKept}: {client.dealCount}. {text.importRowsKept}: {client.importLineCount}.
+              {client.birthDate ? ` תאריך לידה שמור: ${formatDate(client.birthDate)}.` : ''}
+            </p>
+            {error ? <p className="error">{error}</p> : null}
+            <div className="actions">
+              {client.needsReview ? (
+                <PendingButton className="btn btn-ghost" type="button" pending={saveClient.isPending} pendingLabel={text.saving} onClick={() => void markReviewed()}>
+                  {text.markReviewed}
+                </PendingButton>
+              ) : null}
+              <PendingButton className="btn btn-primary" type="submit" pending={saveClient.isPending} pendingLabel={text.saving}>
+                {labels.save}
+              </PendingButton>
+              <MoreMenu label={text.moreActions}>
+                {(close) => (
+                  <button
+                    className="btn btn-danger"
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      close();
+                      onDelete();
+                    }}
+                  >
+                    {text.deleteClient}
+                  </button>
+                )}
+              </MoreMenu>
+            </div>
+          </form>
         </div>
-      </form>
+      ) : (
+        <div id="client-panel-commissions" role="tabpanel" aria-labelledby="client-tab-commissions" data-testid="client-card-commissions">
+          <ClientCommissionDetails clientId={client.id} />
+        </div>
+      )}
     </Drawer>
   );
 }

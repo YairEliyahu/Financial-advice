@@ -11,6 +11,7 @@ import * as bookImportService from './bookImport.service.js';
 import { e2eImportHook, wantsNdjson, writeImportStream } from './bookImport.stream.js';
 import * as balanceService from '../balances/balances.service.js';
 import { previewFormProduct } from './clientFormProducts.js';
+import { clientCommissionSummary } from './clientCommissions.js';
 import { withTenantTransaction } from '../../db/transaction.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -554,6 +555,33 @@ clientsRouter.get(
       return;
     }
     res.json({ events: await clientsService.clientActivity(tenantId, id.data) });
+  }),
+);
+
+clientsRouter.get(
+  '/:id/commissions',
+  asyncHandler(async (req, res) => {
+    const tenantId = requireUser(req, res);
+    if (!tenantId) return;
+    const id = z.string().uuid().safeParse(req.params.id);
+    const range = z
+      .object({
+        from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      })
+      .safeParse({
+        from: Array.isArray(req.query.from) ? req.query.from[0] : req.query.from,
+        to: Array.isArray(req.query.to) ? req.query.to[0] : req.query.to,
+      });
+    if (!id.success || !range.success) {
+      res.status(400).json({ error: 'פרטי הלקוח לא תקינים' });
+      return;
+    }
+    const summary = await clientCommissionSummary(tenantId, id.data, {
+      ...(range.data.from ? { from: range.data.from } : {}),
+      ...(range.data.to ? { to: range.data.to } : {}),
+    });
+    res.json(summary);
   }),
 );
 

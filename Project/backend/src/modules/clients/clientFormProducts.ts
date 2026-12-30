@@ -159,6 +159,18 @@ export async function previewFormProduct(db: Db, input: FormProductInput): Promi
       message: INHERITANCE_REQUIRED,
     };
   }
+  const product = await findProduct(db, input.productId);
+  const pensionAppointment = product?.nameHe.trim() === 'פנסיה' && kind != null && isAppointmentKind(kind.nameHe);
+  if (pensionAppointment) {
+    return {
+      trailingLabel: shekelLabel(0),
+      trailingHelp: labels.pensionAppointmentNote,
+      missingTrailing: false,
+      scopeLabel: shekelLabel(0),
+      scopeHelp: labels.pensionAppointmentNote,
+      message: labels.pensionAppointmentNote,
+    };
+  }
   const institutions = kind && isAppointmentKind(kind.nameHe) ? await settingsModel.listInstitutions(db) : [];
   const insurer = institutions.find((item) => item.id === input.institutionId)?.manufacturerType === 'INSURANCE';
   const trailingPolicy = kind ? effectiveTrailingPolicy(kind.nameHe, kind.trailingPolicy, origin) : undefined;

@@ -60,6 +60,7 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
       return [
         ...clientChange(scope),
         scoped(queryRoots.holdings, scope.clientId),
+        scoped(queryRoots.commissions, scope.clientId),
         queryRoots.deals,
         queryRoots.portfolio,
         queryRoots.dashboardTrailing,
@@ -86,6 +87,7 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
         queryRoots.clients,
         scoped(queryRoots.client, scope.clientId),
         scoped(queryRoots.holdings, scope.clientId),
+        scoped(queryRoots.commissions, scope.clientId),
         queryRoots.deals,
         queryRoots.dashboard,
         queryRoots.dashboardTrailing,
@@ -100,6 +102,7 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
         queryRoots.clients,
         scoped(queryRoots.client, scope.clientId),
         scoped(queryRoots.holdings, scope.clientId),
+        scoped(queryRoots.commissions, scope.clientId),
         queryRoots.deals,
         queryRoots.dashboard,
         queryRoots.dashboardTrailing,
@@ -113,6 +116,7 @@ export function invalidationKeys(name: MutationName, scope: InvalidationScope = 
       return [
         scoped(queryRoots.client, scope.clientId),
         scoped(queryRoots.holdings, scope.clientId),
+        scoped(queryRoots.commissions, scope.clientId),
         queryRoots.clients,
         queryRoots.deals,
         queryRoots.dashboard,
