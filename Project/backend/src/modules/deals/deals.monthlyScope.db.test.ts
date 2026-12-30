@@ -435,6 +435,7 @@ describe.skipIf(!databaseUrl)('monthly deposit scope counts once on the dashboar
         expectedTrailing: trailingKpi?.expected?.value,
         expectedTrailingNote: trailingKpi?.expected?.explanation,
         trailingNet: book.monthlyNetAgorot,
+        trailingGross: book.monthlyGrossAgorot,
         trailingMissing: book.missingRuleCount,
         raisesMonth: board.cards.find((card) => card.id === 'raisesMonth')?.value,
         raisesYear: board.cards.find((card) => card.id === 'raisesYear')?.value,
@@ -528,6 +529,19 @@ describe.skipIf(!databaseUrl)('monthly deposit scope counts once on the dashboar
       }
     }
 
+    const otherProduct = await withTenantTransaction(tenantId, async (db) => {
+      const savings = await queryRows<{ id: string }>(db, `SELECT id FROM products WHERE tenant_id = $1 AND name_he = 'חיסכון'`, [tenantId]);
+      const input = { productId: savings[0]?.id ?? '', institutionId: catalog.insurer, balanceAgorot: 100_000_000 };
+      return {
+        legacy: await previewFormProduct(db, { ...input, dealKindId: catalog.legacy }),
+        appointment: await previewFormProduct(db, { ...input, dealKindId: catalog.appointment }),
+      };
+    });
+    expect(otherProduct.legacy.trailingHelp).toBe(labels.baseSalary.help);
+    expect(otherProduct.appointment.trailingHelp).toBe(labels.agentAppointmentNote);
+    expect(otherProduct.legacy.trailingLabel).not.toBe('₪0.00');
+    expect(otherProduct.appointment.trailingLabel).toBe(otherProduct.legacy.trailingLabel);
+
     const after = await snapshot();
     expect(after.rewards).toBe(before.rewards);
     expect(after.scopeCard).toBe(before.scopeCard);
@@ -537,6 +551,7 @@ describe.skipIf(!databaseUrl)('monthly deposit scope counts once on the dashboar
     expect(after.expectedTrailing).toBe(before.expectedTrailing);
     expect(after.expectedTrailingNote).toBe(before.expectedTrailingNote);
     expect(after.trailingNet).toBe(before.trailingNet);
+    expect(after.trailingGross).toBe(before.trailingGross);
     expect(after.trailingMissing).toBe(before.trailingMissing);
     expect(after.baseSalaryMissing).toBe(before.baseSalaryMissing);
     expect(after.raisesMonth).toBe(before.raisesMonth);

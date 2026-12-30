@@ -160,8 +160,8 @@ export async function previewFormProduct(db: Db, input: FormProductInput): Promi
       message: INHERITANCE_REQUIRED,
     };
   }
-  const appointmentLike = Boolean(kind && (isAppointmentKind(kind.nameHe) || kind.paysScope === false));
-  const institutions = appointmentLike ? await settingsModel.listInstitutions(db) : [];
+  const pensionAppointment = product?.nameHe === 'פנסיה' && kind?.paysScope === false;
+  const institutions = kind && isAppointmentKind(kind.nameHe) ? await settingsModel.listInstitutions(db) : [];
   const insurer = institutions.find((item) => item.id === input.institutionId)?.manufacturerType === 'INSURANCE';
   const trailingPolicy = kind ? effectiveTrailingPolicy(kind.nameHe, kind.trailingPolicy, origin) : undefined;
   const trailing =
@@ -178,14 +178,15 @@ export async function previewFormProduct(db: Db, input: FormProductInput): Promi
       : balance === 0
         ? 0
         : null;
-  const rule = appointmentLike && kind
-    ? appointmentRuleText({
-        kindName: kind.nameHe,
-        origin,
-        insurer,
-        productNameHe: product?.nameHe ?? null,
-      })
-    : null;
+  const rule = pensionAppointment
+    ? labels.pensionAppointmentNote
+    : kind && isAppointmentKind(kind.nameHe)
+      ? appointmentRuleText({
+          kindName: kind.nameHe,
+          origin,
+          insurer,
+        })
+      : null;
   const missingTrailing = balance != null && balance > 0 && trailing == null;
   let scopeLabel: string | null = null;
   let scopeHelp: string = labels.baseSalary.scopeHelp;
