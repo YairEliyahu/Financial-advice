@@ -15,16 +15,6 @@ async function tap(target: Locator): Promise<void> {
   await target.click({ force: true });
 }
 
-/** Exact option text — string labels are substring matches and would also hit ארבע עונות. */
-async function selectExact(select: Locator, label: string): Promise<void> {
-  const option = select.locator('option').filter({ hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) });
-  await expect(option).toHaveCount(1);
-  const value = await option.getAttribute('value');
-  if (!value) throw new Error(`missing value for ${label}`);
-  await select.selectOption(value);
-  await expect(select).toHaveValue(value);
-}
-
 const viewports = [
   { name: 'desktop', width: 1440, height: 900, date: '2026-12-22', clientId: '920000101' },
   { name: 'iphone', width: 390, height: 844, date: '2026-12-23', clientId: '920000102' },
@@ -53,7 +43,7 @@ for (const viewport of viewports) {
     const preview = form.locator('.quote-preview');
     await expect(preview.getByText('2,009.24').first()).toBeVisible();
 
-    await selectExact(form.locator('#dealKind'), 'מינוי סוכן');
+    await form.locator('#dealKind').selectOption({ label: 'מינוי סוכן' });
     await expect(form.getByText(note).first()).toBeVisible();
     await expect(preview.getByText(note).first()).toBeVisible();
     await expect(form).not.toContainText('שכר בסיס (נפרעים) משולם');
@@ -89,7 +79,7 @@ for (const viewport of viewports) {
     await form.locator('#variantId').selectOption({ label: 'ניוד צבירה' });
     await tap(form.getByRole('button', { name: 'הפקדה חד-פעמית (כולל ניוד)' }));
     await form.locator('#expectedAmount').fill('1000000');
-    await selectExact(form.locator('#dealKind'), 'מינוי סוכן (ארבע עונות)');
+    await form.locator('#dealKind').selectOption({ label: 'מינוי סוכן (ארבע עונות)' });
 
     const origin = form.getByTestId('inheritance-origin');
     await expect(origin).toBeVisible();
@@ -138,7 +128,7 @@ for (const viewport of viewports) {
     await expect(row.getByLabel('סוג מוצר')).not.toHaveValue('');
     const kind = row.getByLabel('סוג עסקה');
     await expect(kind.locator('option', { hasText: /^מינוי סוכן$/ })).toHaveCount(1);
-    await selectExact(kind, 'מינוי סוכן');
+    await kind.selectOption({ label: 'מינוי סוכן' });
     await expect(row.getByText(note).first()).toBeVisible();
 
     await row.getByLabel('יתרה צבורה').fill('1000000');
@@ -149,7 +139,7 @@ for (const viewport of viewports) {
     await expect(row).not.toContainText('שכר בסיס (נפרעים) משולם');
     await expect(preview).not.toContainText('שכר בסיס (נפרעים) משולם');
 
-    await selectExact(kind, 'מינוי סוכן (ארבע עונות)');
+    await kind.selectOption({ label: 'מינוי סוכן (ארבע עונות)' });
     const origin = row.getByTestId('inheritance-origin');
     await expect(origin.getByText(note)).toHaveCount(2);
     await expect(origin).not.toContainText('נפרעים גם');
@@ -157,12 +147,19 @@ for (const viewport of viewports) {
     await origin.getByRole('radio', { name: /ירושה – ניוד/ }).check();
     await expect(preview.getByText(/שכר בסיס \(נפרעים\) חודשי:\s*₪0\.00/)).toBeVisible();
     await expect(row).not.toContainText('חסר כלל נפרעים');
-    await expect(row.getByText(note).first()).toBeVisible();
+    await origin.getByRole('radio', { name: /ירושה – מינוי סוכן/ }).check();
+    await expect(preview.getByText(/שכר בסיס \(נפרעים\) חודשי:\s*₪0\.00/)).toBeVisible();
+    await expect(row).not.toContainText('חסר כלל נפרעים');
 
     await preview.scrollIntoViewIfNeeded();
     await page.screenshot({
       path: path.join(shots, `pension-client-form-${viewport.width}.png`),
       fullPage: true,
     });
+
+    await kind.selectOption({ label: 'כסף חדש' });
+    await expect(kind.locator('option:checked')).toHaveText('כסף חדש');
+    await expect(origin).toHaveCount(0);
+    await expect(row.getByText(note)).toHaveCount(0);
   });
 }
