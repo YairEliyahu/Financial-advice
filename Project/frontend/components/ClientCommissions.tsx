@@ -195,23 +195,20 @@ function DealBlock({ title, deals }: { title: string; deals: ClientCommissionDea
           </p>
           {deal.hqRateLabel ? (
             <p>
-              <span>
-                {text.hq} ({deal.hqRateLabel})
-              </span>
+              <span>{text.hq}</span>
+              <strong>{deal.hqRateLabel}</strong>
             </p>
           ) : null}
           {deal.splitRateLabel ? (
             <p>
-              <span>
-                {text.split} ({deal.splitRateLabel})
-              </span>
+              <span>{text.split}</span>
+              <strong>{deal.splitRateLabel}</strong>
             </p>
           ) : null}
           {deal.vatRateLabel ? (
             <p>
-              <span>
-                {text.vat} ({deal.vatRateLabel})
-              </span>
+              <span>{text.vat}</span>
+              <strong>{deal.vatRateLabel}</strong>
             </p>
           ) : null}
           <p>
