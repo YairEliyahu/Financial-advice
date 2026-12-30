@@ -1535,6 +1535,147 @@ describe('phase 4 deal quotes', () => {
     expect(variantMonthly.figures.ongoingAnnualGrossAgorot).toBeNull();
   });
 
+  it('pays a pension appointment no commission for every deposit shape and manufacturer', () => {
+    const pensionOngoing = (variantId: string, manufacturer: 'INVESTMENT_HOUSE' | 'INSURANCE') =>
+      rule({
+        id: `pension-ong-${variantId}-${manufacturer}`,
+        versionId: early.id,
+        productId: pension,
+        variantId,
+        institutionTypeId: manufacturer === 'INSURANCE' ? insurance : house,
+        institutionId: null,
+        kind: 'ongoing_deposits',
+        rateType: 'percent',
+        rateValue: manufacturer === 'INSURANCE' ? '0.10' : '0.07',
+        capShekels: null,
+        calculationBase: 'deposit',
+        paymentFrequency: 'annual',
+        isException: false,
+        requiresManualAmount: false,
+        pendingConfirmation: false,
+      });
+    const pensionRules = [
+      ...rules.filter((item) => item.productId === pension),
+      pensionOngoing(transfer, 'INVESTMENT_HOUSE'),
+      pensionOngoing(transfer, 'INSURANCE'),
+      pensionOngoing(ongoing, 'INVESTMENT_HOUSE'),
+      pensionOngoing(ongoing, 'INSURANCE'),
+      rule({
+        id: 'pension-trail',
+        versionId: early.id,
+        productId: pension,
+        variantId: null,
+        institutionTypeId: null,
+        institutionId: null,
+        kind: 'trailing',
+        rateType: 'percent',
+        rateValue: '0.002124',
+        capShekels: null,
+        calculationBase: 'aum',
+        paymentFrequency: 'monthly',
+        isException: false,
+        requiresManualAmount: false,
+        pendingConfirmation: false,
+      }),
+    ];
+    const kinds = [
+      { name: 'מינוי סוכן', note: 'מינוי סוכן: אין עמלת היקף', trailingPolicy: 'insurer_only' as const },
+      { name: 'מינוי סוכן (ארבע עונות)', note: 'מינוי סוכן (ארבע עונות): אין עמלת היקף', trailingPolicy: 'standard' as const },
+      { name: 'מינוי סוכן ללא העברה', note: null, trailingPolicy: 'insurer_only' as const },
+    ];
+    for (const kind of kinds) {
+      for (const manufacturer of ['INVESTMENT_HOUSE', 'INSURANCE'] as const) {
+        for (const type of ['one_time', 'monthly', 'both'] as const) {
+          const quote = buildDealQuote(
+            request({
+              productId: pension,
+              productName: 'פנסיה',
+              variantId: type === 'one_time' ? transfer : ongoing,
+              institutionId: manufacturer === 'INSURANCE' ? phoenix : altshuler,
+              institutionTypeId: manufacturer === 'INSURANCE' ? insurance : house,
+              monthlyVariantId: ongoing,
+              aumAgorot: type === 'one_time' ? shekelsToAgorot('1000000') : 0n,
+              deposit: {
+                type,
+                oneTimeAgorot: type === 'monthly' ? null : shekelsToAgorot('1000000'),
+                monthlyAgorot: type === 'one_time' ? null : shekelsToAgorot('5645'),
+              },
+              rules: pensionRules,
+              commissionPolicy: {
+                paysScope: false,
+                trailingPolicy: kind.trailingPolicy,
+                manufacturerType: manufacturer,
+                note: kind.note,
+              },
+            }),
+          );
+          const name = `${kind.name} ${type} ${manufacturer}`;
+          expect(quote.ready, name).toBe(true);
+          expect(quote.blocked, name).toBe(false);
+          expect(quote.manualRequired, name).toBe(false);
+          expect(quote.figures.scopeGrossAgorot, name).toBeNull();
+          expect(quote.figures.scopeNetAgorot, name).toBeNull();
+          expect(quote.figures.ongoingAnnualGrossAgorot, name).toBeNull();
+          expect(quote.figures.pensionOneTime, name).toBe(false);
+          expect(quote.figures.trailingAnnualGrossAgorot, name).toBe('0');
+          expect(quote.figures.trailingMonthlyNetAgorot, name).toBe('0');
+          expect(quote.legacy.grossScope, name).toBe('0.00');
+          expect(quote.legacy.netScope, name).toBe('0.00');
+          expect(quote.legacy.netMonthly, name).toBe('0.00');
+          expect(quote.message, name).toBe(labels.pensionAppointmentNote);
+          expect(quote.appointmentRule, name).toBe(labels.pensionAppointmentNote);
+          const text = quote.lines.map((line) => line.text).join('\n');
+          expect(text, name).toContain(labels.pensionAppointmentNote);
+          expect(text, name).not.toContain(labels.deposits.noOneTimeRule);
+          expect(text, name).not.toContain(labels.deposits.noMonthlyRule);
+          expect(text, name).not.toContain(labels.manualRequired);
+          expect(text, name).not.toContain(labels.agentAppointmentNote);
+          expect(text, name).not.toContain('שכר בסיס (נפרעים) משולם');
+        }
+
+        const withoutDeposit = buildDealQuote(
+          request({
+            productId: pension,
+            productName: 'פנסיה',
+            variantId: transfer,
+            institutionId: manufacturer === 'INSURANCE' ? 'menora' : altshuler,
+            institutionTypeId: manufacturer === 'INSURANCE' ? insurance : house,
+            aumAgorot: shekelsToAgorot('1000000'),
+            rules: pensionRules,
+            commissionPolicy: {
+              paysScope: false,
+              trailingPolicy: kind.trailingPolicy,
+              manufacturerType: manufacturer,
+              note: kind.note,
+            },
+          }),
+        );
+        const bare = `${kind.name} no-deposit ${manufacturer}`;
+        expect(withoutDeposit.ready, bare).toBe(true);
+        expect(withoutDeposit.figures.scopeNetAgorot, bare).toBeNull();
+        expect(withoutDeposit.figures.trailingMonthlyNetAgorot, bare).toBe('0');
+        expect(withoutDeposit.message, bare).toBe(labels.pensionAppointmentNote);
+        expect(withoutDeposit.appointmentRule, bare).toBe(labels.pensionAppointmentNote);
+      }
+    }
+
+    const paying = buildDealQuote(
+      request({
+        productId: pension,
+        productName: 'פנסיה',
+        variantId: ongoing,
+        institutionId: altshuler,
+        institutionTypeId: house,
+        deposit: { type: 'monthly', oneTimeAgorot: null, monthlyAgorot: shekelsToAgorot('5645') },
+        rules: [pensionOngoing(ongoing, 'INVESTMENT_HOUSE')],
+      }),
+    );
+    expect(paying.ready).toBe(true);
+    expect(paying.figures.pensionOneTime).toBe(true);
+    expect(paying.figures.scopeNetAgorot).toBe(shekelsToAgorot('2009.24').toString());
+    expect(paying.message).not.toBe(labels.pensionAppointmentNote);
+  });
+
   it('prices a structured product from half the issuance fee and keeps trailing at zero', () => {
     const cases = [
       { fee: '4.25', net: '8103.81', gross: '21250.00' },

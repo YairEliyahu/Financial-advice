@@ -326,4 +326,183 @@ describe.skipIf(!databaseUrl)('monthly deposit scope counts once on the dashboar
     }
     expect(await totals()).toEqual(before);
   }, 120_000);
+
+  it('leaves dashboard totals unchanged for a pension appointment and does not count it as unquoted', async () => {
+    const catalog = await withOwnerTenantTransaction(tenantId, async (db) => {
+      await db.query(
+        `INSERT INTO tenants (id, name) VALUES ($1, 'בדיקת פנסיה במינוי')
+         ON CONFLICT (id) DO NOTHING`,
+        [tenantId],
+      );
+      await db.query(
+        `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)
+         SELECT $1, $2, '2020-01-01', 0.18, 0.10, 0.50
+         WHERE NOT EXISTS (SELECT 1 FROM agreement_versions WHERE tenant_id = $2)`,
+        [randomUUID(), tenantId],
+      );
+      for (const [name, type] of [
+        ['אלטשולר שחם', 'INVESTMENT_HOUSE'],
+        ['הפניקס', 'INSURANCE'],
+      ] as const) {
+        await db.query(
+          `INSERT INTO manufacturers (id, tenant_id, name_he, manufacturer_type)
+           SELECT $1, $2, $3, $4
+           WHERE NOT EXISTS (SELECT 1 FROM manufacturers WHERE tenant_id = $2 AND name_he = $3)`,
+          [randomUUID(), tenantId, name, type],
+        );
+      }
+      await db.query(`SELECT seed_settings_for_current_tenant()`);
+      await applyAdvisorRates(db);
+      await db.query(`SELECT seed_advisor_catalog_for_current_tenant()`);
+      await db.query(
+        `INSERT INTO deal_kinds (tenant_id, name_he, counts_as_raise, pays_scope, trailing_policy, clawback_applies, active)
+         SELECT $1, 'מינוי סוכן ללא העברה', false, false, 'insurer_only', false, true
+         WHERE NOT EXISTS (SELECT 1 FROM deal_kinds WHERE tenant_id = $1 AND name_he = 'מינוי סוכן ללא העברה')`,
+        [tenantId],
+      );
+      await db.query(
+        `INSERT INTO clients (id, tenant_id, full_name, normalized_name, status)
+         VALUES ($1, $2, 'לקוח סינתטי', 'לקוח סינתטי', 'ACTIVE')
+         ON CONFLICT (id) DO NOTHING`,
+        [clientId, tenantId],
+      );
+      const kinds = await queryRows<{ id: string; name_he: string; pays_scope: boolean }>(
+        db,
+        `SELECT id, name_he, pays_scope FROM deal_kinds WHERE tenant_id = $1`,
+        [tenantId],
+      );
+      const makers = await queryRows<{ id: string; name_he: string }>(
+        db,
+        `SELECT id, name_he FROM manufacturers WHERE tenant_id = $1`,
+        [tenantId],
+      );
+      const products = await queryRows<{ id: string }>(
+        db,
+        `SELECT id FROM products WHERE tenant_id = $1 AND name_he = 'פנסיה'`,
+        [tenantId],
+      );
+      const variants = await queryRows<{ id: string; name_he: string }>(
+        db,
+        `SELECT id, name_he FROM product_variants WHERE tenant_id = $1 AND product_id = $2`,
+        [tenantId, products[0]?.id],
+      );
+      const kind = (name: string): string => {
+        const row = kinds.find((item) => item.name_he === name);
+        if (!row || row.pays_scope) throw new Error(name);
+        return row.id;
+      };
+      const maker = (name: string): string => {
+        const row = makers.find((item) => item.name_he === name);
+        if (!row) throw new Error(name);
+        return row.id;
+      };
+      const variant = (name: string): string => {
+        const row = variants.find((item) => item.name_he === name);
+        if (!row) throw new Error(name);
+        return row.id;
+      };
+      return {
+        productId: products[0]?.id ?? '',
+        house: maker('אלטשולר שחם'),
+        insurer: maker('הפניקס'),
+        appointment: kind('מינוי סוכן'),
+        fourSeasons: kind('מינוי סוכן (ארבע עונות)'),
+        legacy: kind('מינוי סוכן ללא העברה'),
+        transfer: variant('ניוד צבירה'),
+        comprehensive: variant('קרן פנסיה מקיפה'),
+      };
+    });
+
+    const today = jerusalemToday();
+    const { year, month } = jerusalemYearMonth();
+    const snapshot = async () => {
+      const board = await dashboard(tenantId, year, month, 'month');
+      const scopeKpi = board.board.kpis.find((item) => item.id === 'scope');
+      const trailingKpi = board.board.kpis.find((item) => item.id === 'newDealsTrailing');
+      return {
+        rewards: board.rewards.scopeNet,
+        scopeCard: board.cards.find((card) => card.id === 'scopeIncome')?.value,
+        expectedScope: scopeKpi?.expected?.value,
+        expectedScopeNote: scopeKpi?.expected?.explanation,
+        newDealsTrailing: trailingKpi?.value,
+        expectedTrailing: trailingKpi?.expected?.value,
+        expectedTrailingNote: trailingKpi?.expected?.explanation,
+      };
+    };
+
+    const before = await snapshot();
+    expect(before.expectedScopeNote ?? '').not.toContain('ללא הצעת מחיר');
+
+    const kinds = [
+      { dealKindId: catalog.appointment },
+      { dealKindId: catalog.legacy },
+      { dealKindId: catalog.fourSeasons, inheritanceOrigin: INHERITANCE_TRANSFER },
+      { dealKindId: catalog.fourSeasons, inheritanceOrigin: INHERITANCE_APPOINTMENT },
+    ];
+    for (const kind of kinds) {
+      for (const manufacturerId of [catalog.house, catalog.insurer]) {
+        for (const depositType of ['one_time', 'monthly', 'both'] as const) {
+          const request = {
+            clientId,
+            productId: catalog.productId,
+            manufacturerId,
+            dealDate: today,
+            variantId: depositType === 'one_time' ? catalog.transfer : catalog.comprehensive,
+            aumAmount: depositType === 'monthly' ? '0' : '1000000',
+            depositType,
+            ...(depositType === 'monthly' ? {} : { oneTimeAmount: '1000000' }),
+            ...(depositType === 'one_time' ? {} : { monthlyDeposit: '5645' }),
+            ...kind,
+          };
+          const shown = await preview(tenantId, request);
+          expect(shown.ready).toBe(true);
+          expect(shown.netScope).toBe(0);
+          expect(shown.netMonthlyOngoing).toBe(0);
+          expect(shown.ongoingAnnualLabel).toBeNull();
+          expect(shown.message).toBe(labels.pensionAppointmentNote);
+          expect(JSON.stringify(shown)).not.toContain(labels.deposits.noMonthlyRule);
+          expect(JSON.stringify(shown)).not.toContain(labels.manualRequired);
+
+          const deal = await createDeal(tenantId, request);
+          await absorbDeal(tenantId, deal.id, {
+            depositType,
+            ...(depositType === 'monthly' ? {} : { oneTimeAmount: '1000000' }),
+            ...(depositType === 'one_time' ? {} : { monthlyDeposit: '5645' }),
+          });
+          const rows = await withTenantTransaction(tenantId, (db) =>
+            queryRows<{ net: string; trailing: string; scope: string | null; ongoing: string | null }>(
+              db,
+              `SELECT d.recognized_net_scope::text AS net,
+                      d.recognized_net_monthly_ongoing::text AS trailing,
+                      d.calculation_snapshot #>> '{amounts,scopeNetAgorot}' AS scope,
+                      d.calculation_snapshot #>> '{amounts,ongoingAnnualGrossAgorot}' AS ongoing
+               FROM deals d WHERE d.id = $1`,
+              [deal.id],
+            ),
+          );
+          expect(rows[0]).toMatchObject({ net: '0.00', trailing: '0.00', scope: null, ongoing: null });
+        }
+
+        for (const depositKind of ['one_time', 'monthly'] as const) {
+          const open = await createExpectedDeal(tenantId, {
+            clientId,
+            companyId: manufacturerId,
+            productId: catalog.productId,
+            depositKind,
+            amountShekels: depositKind === 'monthly' ? '5645' : '1000000',
+            expectedDate: today,
+            ...kind,
+          });
+          expect(open.scopeNetAgorot).toBeNull();
+          expect(open.ongoingAgorot).toBeNull();
+          expect(open.commissionAgorot).toBe(0);
+          expect(open.warning).toBe(labels.pensionAppointmentNote);
+        }
+      }
+    }
+
+    const after = await snapshot();
+    expect(after).toEqual(before);
+    expect(after.expectedScopeNote ?? '').not.toContain('ללא הצעת מחיר');
+  }, 180_000);
 });
