@@ -653,7 +653,9 @@ function PreviewCard({ preview }: { preview: Preview }) {
           { label: labels.forecast.trailingGross, value: preview.trailingLabel, explanation: preview.explanations.trailingMonthly ?? labels.trailingHelp },
           { label: labels.forecast.trailingNet, value: preview.trailingNetLabel, explanation: preview.explanations.trailingNet ?? labels.trailingVatOnly },
           { label: labels.annualTrailing, value: preview.trailingAnnualLabel, explanation: preview.explanations.trailingAnnual },
-          ongoingFigure(preview.ongoingAnnualLabel, preview.explanations.ongoingAnnual),
+          ...(preview.ongoingAnnualLabel
+            ? [ongoingFigure(preview.ongoingAnnualLabel, preview.explanations.ongoingAnnual)]
+            : []),
           { label: labels.agencyShare, value: preview.agencyShareLabel, explanation: preview.explanations.agencyShare },
           { label: labels.myShare, value: preview.myShareLabel, explanation: preview.explanations.myShare },
           { label: labels.received, value: preview.receivedLabel, explanation: preview.explanations.received },
@@ -813,7 +815,9 @@ function DealCard({
           { label: labels.forecast.trailingGross, value: deal.trailingLabel, explanation: deal.explanations.trailingMonthly ?? labels.trailingHelp },
           { label: labels.forecast.trailingNet, value: deal.trailingNetLabel, explanation: deal.explanations.trailingNet ?? labels.trailingVatOnly },
           { label: labels.annualTrailing, value: deal.trailingAnnualLabel, explanation: deal.explanations.trailingAnnual },
-          ongoingFigure(deal.ongoingAnnualLabel, deal.explanations.ongoingAnnual),
+          ...(deal.ongoingAnnualLabel
+            ? [ongoingFigure(deal.ongoingAnnualLabel, deal.explanations.ongoingAnnual)]
+            : []),
           { label: labels.agencyShare, value: deal.agencyShareLabel, explanation: deal.explanations.agencyShare },
           { label: labels.myShare, value: deal.myShareLabel, explanation: deal.explanations.myShare },
           { label: labels.received, value: deal.receivedLabel, explanation: deal.explanations.received },

@@ -80,6 +80,8 @@ interface PipelineDb {
   status: 'expected' | 'in_progress';
   company_id: string;
   client_id: string;
+  deal_kind_id: string | null;
+  inheritance_origin: string | null;
   archived: boolean;
 }
 
@@ -166,6 +168,8 @@ async function slices(db: Db, start: string, end: string): Promise<{ actuals: Ac
        e.status,
        e.company_id,
        e.client_id,
+       e.deal_kind_id,
+       e.inheritance_origin,
        (c.archived_at IS NOT NULL) AS archived
      FROM expected_deals e
      JOIN clients c ON c.id = e.client_id
@@ -187,6 +191,8 @@ async function slices(db: Db, start: string, end: string): Promise<{ actuals: Ac
           amountShekels: agorotToNumeric(BigInt(row.expected_amount_agorot)),
           expectedDate: row.expected_date,
           clientId: row.client_id,
+          ...(row.deal_kind_id ? { dealKindId: row.deal_kind_id } : {}),
+          ...(row.inheritance_origin ? { inheritanceOrigin: row.inheritance_origin } : {}),
         });
         commissionAgorot = estimate.commissionAgorot;
       } catch {

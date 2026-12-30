@@ -164,7 +164,9 @@ export function loadQuoteBundle(db: Db): Promise<QuoteBundle> {
              'deposit_kind', e.deposit_kind,
              'expected_amount_agorot', e.expected_amount_agorot::text,
              'expected_date', e.expected_date::text,
-             'client_id', e.client_id::text
+             'client_id', e.client_id::text,
+             'deal_kind_id', e.deal_kind_id::text,
+             'inheritance_origin', e.inheritance_origin
            ))
            FROM expected_deals e
            JOIN clients c ON c.id = e.client_id AND c.tenant_id = ${TENANT}

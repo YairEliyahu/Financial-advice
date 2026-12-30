@@ -29,7 +29,7 @@ async function expectClean(page: Page, tapTargets: boolean): Promise<void> {
   expect(lines, formatLayoutIssues(issues)).toEqual([]);
 }
 
-test('one-time deposit uses scope commission and monthly deposit uses the ongoing rule', async ({ page }, info) => {
+test('one-time deposit uses scope commission and monthly deposit counts as capped scope', async ({ page }, info) => {
   const onPhone = info.project.name === 'iphone';
   const date = onPhone ? '2024-08-02' : info.project.name === 'laptop' ? '2024-08-03' : '2024-08-01';
   await page.goto('/deals');
@@ -60,7 +60,10 @@ test('one-time deposit uses scope commission and monthly deposit uses the ongoin
 
   await form.locator('#manufacturerId').selectOption({ label: 'הכשרה' });
   await form.locator('#monthlyDeposit').fill('10000');
+  await expect(form.getByText('היקף על הפקדה חודשית').first()).toBeVisible();
   await expect(form.getByText('2,000.00').first()).toBeVisible();
+  await expect(form.getByText('762.71').first()).toBeVisible();
+  await expect(form.locator('.quote-preview')).not.toContainText('עמלת הפקדות');
   await expect(form.getByRole('button', { name: 'שמירת עסקה' })).toBeEnabled();
 
   await form.locator('#monthlyDeposit').fill('');

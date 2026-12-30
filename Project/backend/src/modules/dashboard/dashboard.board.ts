@@ -300,6 +300,8 @@ export interface ExpectedScopeRow {
   expected_amount_agorot: string;
   expected_date: string;
   client_id: string;
+  deal_kind_id: string | null;
+  inheritance_origin: string | null;
 }
 
 export async function buildExpectedScope(db: Db, rows: ExpectedScopeRow[]): Promise<MoneyFigure & { unquoted: number }> {
@@ -315,8 +317,14 @@ export async function buildExpectedScope(db: Db, rows: ExpectedScopeRow[]): Prom
         amountShekels: agorotToNumeric(BigInt(row.expected_amount_agorot)),
         expectedDate: row.expected_date.slice(0, 10),
         clientId: row.client_id,
+        ...(row.deal_kind_id ? { dealKindId: row.deal_kind_id } : {}),
+        ...(row.inheritance_origin ? { inheritanceOrigin: row.inheritance_origin } : {}),
       });
-      if (estimate.scopeNetAgorot == null) continue;
+      if (estimate.scopeNetAgorot == null) {
+        // Ready with no commission at all is a deal kind that pays none: a known zero, not a missing quote.
+        if (estimate.ready && estimate.ongoingAgorot == null) quoted += 1;
+        continue;
+      }
       quoted += 1;
       agorot += estimate.scopeNetAgorot;
     } catch {
@@ -336,7 +344,8 @@ async function loadExpectedScope(db: Db, start: string, end: string): Promise<Mo
     const rows = await queryRows<ExpectedScopeRow>(
       db,
       `SELECT e.id, e.company_id, e.product_type, e.deposit_kind,
-              e.expected_amount_agorot::text, e.expected_date::text, e.client_id
+              e.expected_amount_agorot::text, e.expected_date::text, e.client_id,
+              e.deal_kind_id, e.inheritance_origin
        FROM expected_deals e
        JOIN clients c ON c.id = e.client_id AND c.tenant_id = ${TENANT}
        WHERE e.tenant_id = ${TENANT}

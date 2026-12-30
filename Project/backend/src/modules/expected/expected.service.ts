@@ -191,12 +191,14 @@ export async function estimateOn(db: Db, input: EstimateInput): Promise<Estimate
   const commissionAgorot = (scopeNetAgorot ?? 0) + (ongoingAgorot ?? 0);
   const commissionLabel = moneyLabel(commissionAgorot) ?? formatAgorotWords(0n);
   const scopeExplanation = priced.quote.explanations.scope ?? warning ?? labels.noRule;
-  // Pension contribution is paid once as scope. Null means there is no recurring ongoing line.
-  const ongoingExplanation: string | null = priced.quote.figures.pensionOneTime
-    ? null
-    : priced.quote.explanations.ongoingAnnual ?? warning ?? labels.deposits.noMonthlyRule;
+  // Pension contribution and non-pension monthly deposits are paid once as scope.
+  // Null means there is no separate ongoing line to show (avoid double counting).
+  const ongoingExplanation: string | null =
+    priced.quote.figures.pensionOneTime || ongoingAgorot == null
+      ? null
+      : priced.quote.explanations.ongoingAnnual ?? warning ?? labels.deposits.noMonthlyRule;
   return {
-    ready: warning == null,
+    ready: warning == null || (priced.quote.ready && priced.quote.appointmentRule != null),
     warning,
     productType,
     productLabel: PRODUCT_LABELS[productType],

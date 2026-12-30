@@ -172,7 +172,7 @@ describe.skipIf(!databaseUrl || !ownerUrl)('phase 6 dashboard', () => {
       );
       await db.query(`UPDATE clients SET merged_into_client_id = $1 WHERE id = $2`, [clientRaise, clientMerged]);
 
-      const maker = await db.query<{ id: string }>(`SELECT id FROM manufacturers WHERE tenant_id = $1 LIMIT 1`, [tenantId]);
+      const maker = await db.query<{ id: string }>(`SELECT id FROM manufacturers WHERE tenant_id = $1 AND name_he = 'הפניקס'`, [tenantId]);
       const product = await db.query<{ id: string }>(
         `SELECT id FROM products WHERE tenant_id = $1 AND name_he = 'חיסכון' LIMIT 1`,
         [tenantId],
