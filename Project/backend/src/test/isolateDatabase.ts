@@ -35,6 +35,7 @@ if (testDatabaseUrl) {
   const forgetMistakeSql = await readFile(path.join(migrationsDir, '037_forget_mistaken_asset.sql'), 'utf8');
   const followupProspectsSql = await readFile(path.join(migrationsDir, '038_followup_prospects.sql'), 'utf8');
   const trailingPartnerSplitSql = await readFile(path.join(migrationsDir, '039_trailing_partner_split.sql'), 'utf8');
+  const fixPortfolioTrailingSql = await readFile(path.join(migrationsDir, '040_fix_portfolio_trailing.sql'), 'utf8');
   const pool = new pg.Pool({ connectionString: testDatabaseUrl, connectionTimeoutMillis: 2000 });
   try {
     const client = await pool.connect();
@@ -200,6 +201,10 @@ if (testDatabaseUrl) {
          ) AS ok`,
       );
       if (!trailingPartnerSplit.rows[0]?.ok) await client.query(trailingPartnerSplitSql);
+      const fixPortfolioTrailing = await client.query<{ ok: boolean }>(
+        `SELECT to_regprocedure('public.fix_portfolio_management_trailing_for_current_tenant()') IS NOT NULL AS ok`,
+      );
+      if (!fixPortfolioTrailing.rows[0]?.ok) await client.query(fixPortfolioTrailingSql);
       await client.query('SELECT pg_advisory_unlock(842010)');
     } catch (error) {
       await client.query('SELECT pg_advisory_unlock(842010)').catch(() => undefined);
