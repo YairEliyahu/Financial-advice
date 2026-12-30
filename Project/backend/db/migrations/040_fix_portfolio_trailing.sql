@@ -1,10 +1,12 @@
 -- Reprice saved ניהול תיקים trailing that was stored at the old annual rate
 -- and/or without the partner split. Uses each deal's agreement version rates
--- (HQ, VAT, partner split, trailing percent, trailing_partner_split) and the
--- same half-up agorot math as the app. Idempotent. FORCE RLS stays on: the
--- migration role walks tenants with set_config('app.tenant_id', ...).
--- Scope, received_agorot, statuses, dates, notes, agreement version, and
--- calculation_snapshot.deposit are left untouched.
+-- and the same half-up agorot math as the app. Only deals that already store a
+-- positive trailing amount and whose deal kind pays trailing under
+-- effectiveTrailingPolicy (standard / none / insurer_only + inheritance) are
+-- updated. Wrongly-positive amounts under a non-paying kind are left alone.
+-- Idempotent. FORCE RLS stays on. Scope, received_agorot, statuses, dates,
+-- notes, agreement version, and calculation_snapshot.deposit are untouched.
+-- Temporary fix_* helpers are dropped at the end so they do not stay in prod.
 
 CREATE OR REPLACE FUNCTION fix_pm_trailing_round_div(numerator numeric, denominator numeric)
 RETURNS bigint
@@ -224,6 +226,51 @@ AS $$
   SELECT substr(iso, 9, 2) || '/' || substr(iso, 6, 2) || '/' || substr(iso, 1, 4);
 $$;
 
+-- Matches shared/appointment.ts effectiveTrailingPolicy + deals.quote trailingSuppressed.
+-- For ניהול תיקים, insurer_only never pays (product not in INSURER_TRAILING_PRODUCTS).
+CREATE OR REPLACE FUNCTION fix_pm_trailing_kind_pays(
+  kind_name text,
+  stored_policy text,
+  inheritance_origin text,
+  manufacturer_type text,
+  product_name text
+)
+RETURNS boolean
+LANGUAGE plpgsql
+IMMUTABLE
+AS $$
+DECLARE
+  effective text;
+  insurer_products text[] := ARRAY[
+    'גמל והשתלמות', 'גמל', 'השתלמות', 'קופת גמל', 'קרן השתלמות', 'גמל להשקעה', 'חיסכון'
+  ];
+BEGIN
+  IF kind_name = 'מינוי סוכן (ארבע עונות)' THEN
+    IF inheritance_origin = 'ירושה – ניוד' THEN
+      effective := 'standard';
+    ELSIF inheritance_origin = 'ירושה – מינוי סוכן' THEN
+      effective := 'insurer_only';
+    ELSE
+      effective := 'none';
+    END IF;
+  ELSE
+    effective := COALESCE(NULLIF(btrim(stored_policy), ''), 'standard');
+  END IF;
+
+  IF effective = 'none' THEN
+    RETURN false;
+  END IF;
+  IF effective = 'standard' THEN
+    RETURN true;
+  END IF;
+  -- insurer_only
+  IF manufacturer_type IS DISTINCT FROM 'INSURANCE' THEN
+    RETURN false;
+  END IF;
+  RETURN product_name = ANY (insurer_products);
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION fix_pm_trailing_patch_snapshot(
   snapshot jsonb,
   annual_gross bigint,
@@ -235,7 +282,9 @@ CREATE OR REPLACE FUNCTION fix_pm_trailing_patch_snapshot(
   vat_rate text,
   split_rate text,
   trailing_rate text,
-  version_valid_from text
+  version_valid_from text,
+  rate_source_label text,
+  unused_type_rate_text text
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -384,12 +433,20 @@ BEGIN
     );
   END IF;
   trailing_block := trailing_block
-    || jsonb_build_array(jsonb_build_object('text', 'נבחר תעריף כללי למוצר'))
-    || jsonb_build_array(jsonb_build_object('text', fix_pm_trailing_format_rate_plain(rate_source)))
-    || jsonb_build_array(
-      jsonb_build_object('text', 'שכר בסיס (נפרעים) לשנה: ' || fix_pm_trailing_format_agorot(annual_gross) || ' ₪'),
-      jsonb_build_object('text', 'אחרי הוצאות מטה ' || fix_pm_trailing_format_rate_plain(hq_rate))
+    || jsonb_build_array(jsonb_build_object(
+      'text',
+      COALESCE(NULLIF(btrim(rate_source_label), ''), 'נבחר תעריף כללי למוצר')
+    ))
+    || jsonb_build_array(jsonb_build_object('text', fix_pm_trailing_format_rate_plain(rate_source)));
+  IF unused_type_rate_text IS NOT NULL AND btrim(unused_type_rate_text) <> '' THEN
+    trailing_block := trailing_block || jsonb_build_array(
+      jsonb_build_object('text', 'תעריף סוג המוסד לא בשימוש: ' || unused_type_rate_text)
     );
+  END IF;
+  trailing_block := trailing_block || jsonb_build_array(
+    jsonb_build_object('text', 'שכר בסיס (נפרעים) לשנה: ' || fix_pm_trailing_format_agorot(annual_gross) || ' ₪'),
+    jsonb_build_object('text', 'אחרי הוצאות מטה ' || fix_pm_trailing_format_rate_plain(hq_rate))
+  );
   IF apply_partner_split THEN
     trailing_block := trailing_block || jsonb_build_array(
       jsonb_build_object('text', 'אחרי חלק שותף ' || partner_plain)
@@ -414,7 +471,9 @@ DECLARE
   deal_row record;
   version_row record;
   rule_row record;
-  maker_type_id uuid;
+  unused_type record;
+  maker_row record;
+  kind_row record;
   base_agorot bigint;
   deposit_type text;
   one_time_text text;
@@ -432,10 +491,15 @@ DECLARE
   rule_snap jsonb;
   line_amount bigint;
   line_net bigint;
+  line_id uuid;
   needs_fix boolean;
   fixed_count integer := 0;
   received_before bigint;
   deposit_before jsonb;
+  has_positive boolean;
+  pays_trailing boolean;
+  rate_source_label text;
+  unused_type_text text;
 BEGIN
   tid := NULLIF(current_setting('app.tenant_id', true), '')::uuid;
   IF tid IS NULL THEN
@@ -448,6 +512,8 @@ BEGIN
       d.product_id,
       d.variant_id,
       d.manufacturer_id,
+      d.deal_kind_id,
+      d.inheritance_origin,
       d.agreement_version_id,
       d.expected_amount,
       d.actual_amount,
@@ -470,7 +536,8 @@ BEGIN
       d.reconciliation_status,
       d.deal_date,
       d.note,
-      p.id AS portfolio_product_id
+      p.id AS portfolio_product_id,
+      p.name_he AS product_name
     FROM deals d
     JOIN products p
       ON p.tenant_id = d.tenant_id
@@ -481,6 +548,45 @@ BEGIN
     WHERE d.tenant_id = tid
   LOOP
     snap := COALESCE(deal_row.calculation_snapshot, '{}'::jsonb);
+
+    has_positive :=
+      COALESCE(deal_row.expected_annual_pace_gross, 0) > 0
+      OR COALESCE(deal_row.expected_net_monthly_ongoing, 0) > 0
+      OR COALESCE(deal_row.recognized_annual_pace_gross, 0) > 0
+      OR COALESCE(deal_row.recognized_net_monthly_ongoing, 0) > 0
+      OR COALESCE(NULLIF(snap #>> '{amounts,trailingAnnualGrossAgorot}', '')::bigint, 0) > 0
+      OR COALESCE(NULLIF(snap #>> '{amounts,trailingMonthlyNetAgorot}', '')::bigint, 0) > 0
+      OR EXISTS (
+        SELECT 1 FROM commission_lines c
+        WHERE c.tenant_id = tid AND c.deal_id = deal_row.id AND c.kind = 'trailing'
+          AND (c.amount_agorot > 0 OR c.net_agorot > 0)
+      );
+    IF NOT has_positive THEN
+      CONTINUE;
+    END IF;
+
+    SELECT dk.name_he, dk.trailing_policy
+      INTO kind_row
+    FROM deal_kinds dk
+    WHERE dk.tenant_id = tid AND dk.id = deal_row.deal_kind_id;
+
+    SELECT m.institution_type_id, m.manufacturer_type
+      INTO maker_row
+    FROM manufacturers m
+    WHERE m.id = deal_row.manufacturer_id AND m.tenant_id = tid;
+
+    pays_trailing := fix_pm_trailing_kind_pays(
+      kind_row.name_he,
+      kind_row.trailing_policy,
+      deal_row.inheritance_origin,
+      maker_row.manufacturer_type,
+      deal_row.product_name
+    );
+    -- Non-paying kind with a wrongly positive store: leave alone (preview SQL lists these).
+    IF NOT pays_trailing THEN
+      CONTINUE;
+    END IF;
+
     deposit_type := snap #>> '{deposit,type}';
     one_time_text := snap #>> '{deposit,oneTimeAgorot}';
     IF deposit_type = 'monthly' THEN
@@ -503,14 +609,9 @@ BEGIN
         deal_row.agreement_version_id,
         NULLIF(snap->>'versionId', '')::uuid
       );
-
     IF version_row.id IS NULL THEN
       CONTINUE;
     END IF;
-
-    SELECT m.institution_type_id INTO maker_type_id
-    FROM manufacturers m
-    WHERE m.id = deal_row.manufacturer_id AND m.tenant_id = tid;
 
     SELECT r.id, r.rate_type, r.rate_value::text, r.cap_shekels::text, r.trailing_partner_split,
            r.institution_id, r.institution_type_id
@@ -523,13 +624,14 @@ BEGIN
       AND r.variant_id IS NOT DISTINCT FROM deal_row.variant_id
       AND (
         r.institution_id = deal_row.manufacturer_id
-        OR (r.institution_id IS NULL AND r.institution_type_id IS NOT DISTINCT FROM maker_type_id)
+        OR (r.institution_id IS NULL AND r.institution_type_id IS NOT DISTINCT FROM maker_row.institution_type_id)
         OR (r.institution_id IS NULL AND r.institution_type_id IS NULL)
       )
     ORDER BY
       CASE
         WHEN r.institution_id = deal_row.manufacturer_id THEN 0
-        WHEN r.institution_id IS NULL AND r.institution_type_id IS NOT NULL AND r.institution_type_id IS NOT DISTINCT FROM maker_type_id THEN 1
+        WHEN r.institution_id IS NULL AND r.institution_type_id IS NOT NULL
+          AND r.institution_type_id IS NOT DISTINCT FROM maker_row.institution_type_id THEN 1
         ELSE 2
       END,
       r.id
@@ -537,6 +639,34 @@ BEGIN
 
     IF rule_row.id IS NULL OR rule_row.rate_type <> 'percent' OR rule_row.rate_value IS NULL THEN
       CONTINUE;
+    END IF;
+
+    IF rule_row.institution_id IS NOT NULL THEN
+      rate_source_label := 'נבחר תעריף של בית ההשקעות';
+      SELECT r.rate_value::text, r.rate_type
+        INTO unused_type
+      FROM rate_rules r
+      WHERE r.tenant_id = tid
+        AND r.agreement_version_id = version_row.id
+        AND r.product_id = deal_row.portfolio_product_id
+        AND r.kind = 'trailing'
+        AND r.variant_id IS NOT DISTINCT FROM deal_row.variant_id
+        AND r.institution_id IS NULL
+        AND r.institution_type_id IS NOT NULL
+        AND r.institution_type_id IS NOT DISTINCT FROM maker_row.institution_type_id
+      ORDER BY r.id
+      LIMIT 1;
+      IF unused_type.rate_value IS NOT NULL AND unused_type.rate_type = 'percent' THEN
+        unused_type_text := fix_pm_trailing_format_rate_plain(unused_type.rate_value);
+      ELSE
+        unused_type_text := NULL;
+      END IF;
+    ELSIF rule_row.institution_type_id IS NOT NULL THEN
+      rate_source_label := 'נבחר תעריף לפי סוג המוסד';
+      unused_type_text := NULL;
+    ELSE
+      rate_source_label := 'נבחר תעריף כללי למוצר';
+      unused_type_text := NULL;
     END IF;
 
     SELECT COALESCE(
@@ -584,8 +714,8 @@ BEGIN
     monthly_gross_num := fix_pm_trailing_agorot_to_numeric(monthly_gross);
     monthly_net_num := fix_pm_trailing_agorot_to_numeric(monthly_net);
 
-    SELECT amount_agorot, net_agorot
-      INTO line_amount, line_net
+    SELECT id, amount_agorot, net_agorot
+      INTO line_id, line_amount, line_net
     FROM commission_lines
     WHERE tenant_id = tid AND deal_id = deal_row.id AND kind = 'trailing'
     LIMIT 1;
@@ -625,6 +755,11 @@ BEGIN
            FROM jsonb_array_elements(COALESCE(snap->'lines', '[]'::jsonb)) AS line(value)
            WHERE line.value->>'text' = fix_pm_trailing_format_rate_plain(rule_row.rate_value)
          )
+      OR NOT EXISTS (
+           SELECT 1
+           FROM jsonb_array_elements(COALESCE(snap->'lines', '[]'::jsonb)) AS line(value)
+           WHERE line.value->>'text' = rate_source_label
+         )
       OR (
         deal_row.rule_snapshot IS NOT NULL
         AND (
@@ -654,9 +789,10 @@ BEGIN
       version_row.vat_rate,
       split_rate,
       rule_row.rate_value,
-      version_row.valid_from
+      version_row.valid_from,
+      rate_source_label,
+      unused_type_text
     );
-    -- Preserve deposit object exactly (targets rely on it).
     IF deposit_before IS NULL THEN
       snap := snap - 'deposit';
     ELSE
@@ -675,7 +811,9 @@ BEGIN
         version_row.vat_rate,
         split_rate,
         rule_row.rate_value,
-        version_row.valid_from
+        version_row.valid_from,
+        rate_source_label,
+        unused_type_text
       );
       IF deal_row.rule_snapshot ? 'deposit' THEN
         rule_snap := jsonb_set(rule_snap, '{deposit}', deal_row.rule_snapshot->'deposit', true);
@@ -721,14 +859,22 @@ BEGIN
       AND deal_status IS NOT DISTINCT FROM deal_row.deal_status
       AND reconciliation_status IS NOT DISTINCT FROM deal_row.reconciliation_status
       AND agreement_version_id IS NOT DISTINCT FROM deal_row.agreement_version_id
-      AND note IS NOT DISTINCT FROM deal_row.note;
+      AND note IS NOT DISTINCT FROM deal_row.note
+      AND deal_kind_id IS NOT DISTINCT FROM deal_row.deal_kind_id
+      AND inheritance_origin IS NOT DISTINCT FROM deal_row.inheritance_origin;
 
-    INSERT INTO commission_lines (tenant_id, deal_id, kind, amount_agorot, net_agorot)
-    VALUES (tid, deal_row.id, 'trailing', annual_gross, annual_net)
-    ON CONFLICT (deal_id, kind) WHERE kind IN ('scope', 'trailing')
-    DO UPDATE SET amount_agorot = EXCLUDED.amount_agorot, net_agorot = EXCLUDED.net_agorot
-    WHERE commission_lines.amount_agorot IS DISTINCT FROM EXCLUDED.amount_agorot
-       OR commission_lines.net_agorot IS DISTINCT FROM EXCLUDED.net_agorot;
+    -- Only update an existing trailing line, or insert when the app would have
+    -- created one (paying kind + positive annual gross) and the row is missing.
+    IF line_id IS NOT NULL THEN
+      UPDATE commission_lines
+      SET amount_agorot = annual_gross, net_agorot = annual_net
+      WHERE id = line_id
+        AND tenant_id = tid
+        AND (amount_agorot IS DISTINCT FROM annual_gross OR net_agorot IS DISTINCT FROM annual_net);
+    ELSE
+      INSERT INTO commission_lines (tenant_id, deal_id, kind, amount_agorot, net_agorot)
+      VALUES (tid, deal_row.id, 'trailing', annual_gross, annual_net);
+    END IF;
 
     fixed_count := fixed_count + 1;
   END LOOP;
@@ -761,5 +907,22 @@ ALTER TABLE products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE products FORCE ROW LEVEL SECURITY;
 ALTER TABLE manufacturers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE manufacturers FORCE ROW LEVEL SECURITY;
+ALTER TABLE deal_kinds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE deal_kinds FORCE ROW LEVEL SECURITY;
 
 SELECT grant_shadow_app_privileges();
+
+-- Do not leave temporary fix_* helpers in production.
+DROP FUNCTION IF EXISTS fix_portfolio_management_trailing_for_current_tenant();
+DROP FUNCTION IF EXISTS fix_pm_trailing_patch_snapshot(jsonb, bigint, bigint, bigint, bigint, boolean, text, text, text, text, text, text, text);
+DROP FUNCTION IF EXISTS fix_pm_trailing_kind_pays(text, text, text, text, text);
+DROP FUNCTION IF EXISTS fix_pm_trailing_hebrew_date(text);
+DROP FUNCTION IF EXISTS fix_pm_trailing_agorot_to_numeric(bigint);
+DROP FUNCTION IF EXISTS fix_pm_trailing_format_rate_plain(text);
+DROP FUNCTION IF EXISTS fix_pm_trailing_format_agorot_words(bigint);
+DROP FUNCTION IF EXISTS fix_pm_trailing_format_agorot(bigint);
+DROP FUNCTION IF EXISTS fix_pm_trailing_pocket(bigint, text, text, text);
+DROP FUNCTION IF EXISTS fix_pm_trailing_percent_gross(bigint, text, text);
+DROP FUNCTION IF EXISTS fix_pm_trailing_shekels_to_agorot(text);
+DROP FUNCTION IF EXISTS fix_pm_trailing_parse_decimal(text);
+DROP FUNCTION IF EXISTS fix_pm_trailing_round_div(numeric, numeric);

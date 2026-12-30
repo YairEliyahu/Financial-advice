@@ -201,10 +201,20 @@ if (testDatabaseUrl) {
          ) AS ok`,
       );
       if (!trailingPartnerSplit.rows[0]?.ok) await client.query(trailingPartnerSplitSql);
+      // 040 drops its temporary fix_* helpers after running. Record presence via
+      // schema_migrations so workers do not re-apply the data-fix DO block.
       const fixPortfolioTrailing = await client.query<{ ok: boolean }>(
-        `SELECT to_regprocedure('public.fix_portfolio_management_trailing_for_current_tenant()') IS NOT NULL AS ok`,
+        `SELECT EXISTS (
+           SELECT 1 FROM schema_migrations WHERE filename = '040_fix_portfolio_trailing.sql'
+         ) AS ok`,
       );
-      if (!fixPortfolioTrailing.rows[0]?.ok) await client.query(fixPortfolioTrailingSql);
+      if (!fixPortfolioTrailing.rows[0]?.ok) {
+        await client.query(fixPortfolioTrailingSql);
+        await client.query(
+          `INSERT INTO schema_migrations (filename) VALUES ('040_fix_portfolio_trailing.sql')
+           ON CONFLICT DO NOTHING`,
+        );
+      }
       await client.query('SELECT pg_advisory_unlock(842010)');
     } catch (error) {
       await client.query('SELECT pg_advisory_unlock(842010)').catch(() => undefined);
