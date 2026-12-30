@@ -6,6 +6,8 @@ import { queryRows, withOwnerTenantTransaction, withTenantTransaction } from '..
 import { purgeTenant } from '../../test/purgeTenant.js';
 import { dashboard } from '../dashboard/dashboard.service.js';
 import { jerusalemToday, jerusalemYearMonth } from '../dashboard/dates.js';
+import { createExpectedDeal, executeExpectedDeal, listExpectedDeals } from '../expected/expected.service.js';
+import { invoiceFromNetAgorot, loadAnnualForecast } from '../forecast/forecast.js';
 import { applyAdvisorRates } from '../settings/advisorRates.js';
 import { absorbDeal, createDeal } from './deals.service.js';
 
@@ -134,5 +136,33 @@ describe.skipIf(!databaseUrl)('monthly deposit scope counts once on the dashboar
     expect(board.rewards.scopeNet).toBeCloseTo(recognized, 2);
     const scopeCard = board.cards.find((card) => card.id === 'scopeIncome');
     expect(scopeCard?.value).toBeCloseTo(recognized, 2);
+
+    const forecast = await withTenantTransaction(tenantId, (db) => loadAnnualForecast(db, year));
+    const scopeOf = (id: string) => forecast.rows.find((row) => row.institutionId === id)?.scopeNetAgorot;
+    expect(scopeOf(catalog.altshuler_id)).toBe('150712');
+    expect(scopeOf(catalog.phoenix_id)).toBe('114407');
+    expect(forecast.totals.scopeNetAgorot).toBe('265119');
+    expect(forecast.totals.scopeInvoiceAgorot).toBe(invoiceFromNetAgorot(265119n, '0.18').toString());
+
+    const pipeline = await createExpectedDeal(tenantId, {
+      clientId,
+      companyId: catalog.altshuler_id,
+      productId: catalog.investment_id,
+      depositKind: 'monthly',
+      amountShekels: '5000',
+      expectedDate: jerusalemToday(),
+    });
+    expect(pipeline.scopeNetAgorot).toBe(114_407);
+    expect(pipeline.ongoingAgorot).toBeNull();
+    expect(pipeline.commissionAgorot).toBe(114_407);
+    const open = await listExpectedDeals(tenantId);
+    expect(open.totals.find((row) => row.status === 'expected')?.commissionAgorot).toBe(114_407);
+
+    const executed = await executeExpectedDeal(tenantId, pipeline.id, '5000');
+    expect(executed.commissionAgorot).toBe(114_407);
+    const after = await withTenantTransaction(tenantId, (db) => loadAnnualForecast(db, year));
+    expect(after.totals.scopeNetAgorot).toBe('379526');
+    const boardAfter = await dashboard(tenantId, year, month, 'month');
+    expect(boardAfter.rewards.scopeNet).toBeCloseTo(3795.26, 2);
   }, 60_000);
 });
