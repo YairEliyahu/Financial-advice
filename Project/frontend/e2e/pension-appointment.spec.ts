@@ -42,12 +42,13 @@ for (const viewport of viewports) {
     await expect(preview.getByText('2,009.24').first()).toBeVisible();
 
     await form.locator('#dealKind').selectOption({ label: 'מינוי סוכן' });
+    await expect(form.getByText('מינוי סוכן על פנסיה: אין עמלה').first()).toBeVisible();
     await expect(preview.getByText('מינוי סוכן על פנסיה: אין עמלה').first()).toBeVisible();
+    await expect(form).not.toContainText('שכר בסיס (נפרעים) משולם');
     await expect(preview).not.toContainText('2,009.24');
     await expect(preview).not.toContainText('4,741.80');
     await expect(preview).not.toContainText('הפרשה שוטפת לפנסיה');
     await expect(preview).not.toContainText(/אין כלל|לא הוגדר|ממתין להחלטת היועץ/);
-    await expect(preview).not.toContainText('שכר בסיס (נפרעים) משולם');
     await preview.scrollIntoViewIfNeeded();
     await page.screenshot({
       path: path.join(shots, `pension-appointment-preview-${viewport.width}.png`),

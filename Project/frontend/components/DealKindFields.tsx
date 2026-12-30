@@ -26,6 +26,7 @@ export function DealKindFields({
   kindId,
   originName,
   requiredKind = true,
+  productNameHe = null,
 }: {
   kinds: DealKindChoice[];
   dealKindId: string;
@@ -35,10 +36,14 @@ export function DealKindFields({
   kindId: string;
   originName: string;
   requiredKind?: boolean;
+  /** When the product is pension, the appointment note must not mention trailing. */
+  productNameHe?: string | null;
 }) {
   const visible = orderedDealKinds(kinds);
   const selected = visible.find((kind) => kind.id === dealKindId);
   const fourSeasons = selected?.nameHe === FOUR_SEASONS_KIND;
+  const appointmentNote =
+    productNameHe === 'פנסיה' ? labels.pensionAppointmentNote : labels.agentAppointmentNote;
   return (
     <div>
       <label htmlFor={kindId}>{labels.dealKind}</label>
@@ -99,7 +104,7 @@ export function DealKindFields({
           </label>
         </fieldset>
       ) : selected?.nameHe === APPOINTMENT_KIND ? (
-        <p className="meta">{labels.agentAppointmentNote}</p>
+        <p className="meta">{appointmentNote}</p>
       ) : null}
     </div>
   );

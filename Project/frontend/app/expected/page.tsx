@@ -482,6 +482,7 @@ function AddExpected({
           onInheritanceOrigin={setInheritanceOrigin}
           kindId="expected-kind"
           originName="expected-inheritance"
+          productNameHe={products.find((product) => product.id === productId)?.nameHe ?? null}
         />
         <DepositKindFields
           allowBoth={false}
