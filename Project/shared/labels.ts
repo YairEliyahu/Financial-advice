@@ -312,6 +312,7 @@ export const labels = {
   pensionAnnualBase: 'הפקדה חודשית × 12',
   pensionBaseOpen: 'בסיס החישוב % מהפקדה ממתין להחלטת היועץ',
   agentAppointmentNote: 'מינוי סוכן: אין עמלת היקף ואין גיוס. שכר בסיס (נפרעים) משולם בחברת ביטוח בלבד.',
+  pensionAppointmentNote: 'מינוי סוכן על פנסיה: אין עמלה',
   companyRateHelp: 'תעריף של בית השקעות גובר על תעריף סוג המוסד, ותעריף סוג המוסד גובר על תעריף כללי למוצר.',
   clawbackScope: {
     pension: 'פנסיה',

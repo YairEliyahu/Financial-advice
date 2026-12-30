@@ -318,6 +318,7 @@ function ProductRow({
         onInheritanceOrigin={(inheritanceOrigin) => onChange({ ...row, inheritanceOrigin })}
         kindId={`${base}-kind`}
         originName={`${base}-inheritance`}
+        productNameHe={product?.nameHe ?? null}
       />
       <div className="switch-row">
         <button

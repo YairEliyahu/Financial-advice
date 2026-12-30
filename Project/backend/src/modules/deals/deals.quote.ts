@@ -542,7 +542,11 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
           monthConfigured: paymentMonth(input.decisions, version.id) != null,
         })
       : emptyExplanations();
-    const note = input.commissionPolicy?.note ?? null;
+    // Pension under a kind that pays no scope has its own note; the generic appointment text about trailing is wrong.
+    const note =
+      input.productName === 'פנסיה' && input.commissionPolicy && !input.commissionPolicy.paysScope
+        ? labels.pensionAppointmentNote
+        : (input.commissionPolicy?.note ?? null);
     if (note) {
       if (!merged.lines.some((line) => line.text === note)) merged.lines.push({ text: note });
       merged.appointmentRule = note;
@@ -588,12 +592,18 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     policy.trailingPolicy === 'none' ||
     (policy.trailingPolicy === 'insurer_only' &&
       (policy.manufacturerType !== 'INSURANCE' || !INSURER_TRAILING_PRODUCTS.has(input.productName)));
-  // Outside pension, the monthly deposit commission is scope, so a kind that pays no scope pays none of it.
-  const noScopeKind = !policy.paysScope && input.productName !== 'פנסיה';
+  // A kind that pays no scope pays no monthly/ongoing commission either, including pension contributions.
+  const noScopeKind = !policy.paysScope;
+  const noScopeNoteText = (): string | null => {
+    if (!noScopeKind) return null;
+    if (input.productName === 'פנסיה') return labels.pensionAppointmentNote;
+    return policy.note ?? (policy.trailingPolicy === 'insurer_only' ? labels.agentAppointmentNote : null);
+  };
   const applyCommissionPolicy = (): void => {
     if (!policy.paysScope) matched.scope = null;
     if (noScopeKind) matched.ongoing_deposits = null;
-    if (trailingSuppressed) matched.trailing = null;
+    // Pension never pays trailing; clear it before separate-base detection so appointments stay ready.
+    if (trailingSuppressed || input.productName === 'פנסיה') matched.trailing = null;
   };
   applyCommissionPolicy();
 
@@ -816,7 +826,6 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     }
   }
 
-  if (input.productName === 'פנסיה') matched.trailing = null;
   const trailingBase = deposit
     ? deposit.type === 'monthly'
       ? null
@@ -895,7 +904,7 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
 
   const hasMoney = scopeGross != null || figures.trailingAnnualGrossAgorot != null || figures.ongoingAnnualGrossAgorot != null;
   if (!hasMoney && !policy.paysScope) {
-    const note = policy.note ?? labels.agentAppointmentNote;
+    const note = noScopeNoteText() ?? labels.agentAppointmentNote;
     figures.trailingAnnualGrossAgorot = '0';
     figures.trailingAnnualNetAgorot = '0';
     figures.trailingMonthlyGrossAgorot = '0';
@@ -907,13 +916,13 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
       manualRequired: false,
       showSeparateBase,
       message: note,
-      appointmentRule: noScopeKind ? note : null,
+      appointmentRule: note,
       lines,
       figures,
       ruleIds: {
         scope: null,
         trailing: null,
-        ongoing: ongoingQuote?.ruleId ?? null,
+        ongoing: null,
         successFee: null,
       },
     });
@@ -937,10 +946,8 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     });
   }
 
-  // The generic note says trailing is paid at insurers only, so it fits only that policy.
-  const noScopeNote = noScopeKind
-    ? (policy.note ?? (policy.trailingPolicy === 'insurer_only' ? labels.agentAppointmentNote : null))
-    : null;
+  // The generic note says trailing is paid at insurers only, so it fits only that policy; pension has its own note.
+  const noScopeNote = noScopeNoteText();
   if (noScopeNote) lines.push({ text: noScopeNote });
 
   const legacy = {

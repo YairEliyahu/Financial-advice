@@ -1066,6 +1066,7 @@ function EditDeal({
               onInheritanceOrigin={setInheritanceOrigin}
               kindId="edit-kind"
               originName="edit-inheritance"
+              productNameHe={products.find((product) => product.id === productId)?.nameHe ?? deal.productLabel}
             />
             <label htmlFor="edit-maker">{labels.institution}</label>
             <select id="edit-maker" value={manufacturerId} onChange={(event) => setManufacturerId(event.target.value)} required>

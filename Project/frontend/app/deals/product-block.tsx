@@ -331,6 +331,7 @@ export function ProductBlock({
           onInheritanceOrigin={(inheritanceOrigin) => onChange({ inheritanceOrigin })}
           kindId={id('dealKind')}
           originName={id('inheritanceOrigin')}
+          productNameHe={productName || null}
         />
         <div>
           <label htmlFor={id('manufacturerId')}>{labels.institution}</label>
