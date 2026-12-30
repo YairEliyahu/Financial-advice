@@ -694,6 +694,7 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     });
   }
 
+  const oneTimeScopeHeader = deposit?.type === 'both';
   if (input.manualGrossAgorot != null && (manualRequired || (risks && scopeQuote.noRule))) {
     scopeGross = input.manualGrossAgorot;
     const split = splitRateFor(version.id, input.productId, input.splits);
@@ -705,6 +706,7 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     figures.afterHqAgorot = afterHqAgorot(scopeGross, hq).toString();
     figures.afterSplitAgorot = afterSplitAgorot(scopeGross, hq, splitDecimal).toString();
     figures.agencyShareAgorot = agencyShareAgorot(scopeGross, hq, splitDecimal).toString();
+    if (oneTimeScopeHeader) lines.push({ text: labels.deposits.scopeOneTime });
     lines.push({ text: labels.manualRequired }, ...scopeWaterfallLines(scopeGross, version.hqOverheadRate, split, version.vatRate));
   } else if (scopeQuote.grossAgorot != null && scopeQuote.netAgorot != null) {
     scopeGross = BigInt(scopeQuote.grossAgorot);
@@ -717,7 +719,98 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     figures.afterHqAgorot = afterHqAgorot(scopeGross, hq).toString();
     figures.afterSplitAgorot = afterSplitAgorot(scopeGross, hq, splitDecimal).toString();
     figures.agencyShareAgorot = agencyShareAgorot(scopeGross, hq, splitDecimal).toString();
+    if (oneTimeScopeHeader) lines.push({ text: labels.deposits.scopeOneTime });
     lines.push(...descriptive(scopeQuote.lines), ...scopeWaterfallLines(scopeGross, version.hqOverheadRate, split, version.vatRate));
+  }
+
+  const ongoingBase = deposit
+    ? deposit.type === 'one_time' || deposit.monthlyAgorot == null
+      ? null
+      : deposit.monthlyAgorot * 12n
+    : needsSeparate(matched.ongoing_deposits)
+      ? input.separateBaseAgorot
+      : input.aumAgorot;
+  const ongoingQuote =
+    matched.ongoing_deposits && ongoingBase != null
+      ? quoteKind('ongoing_deposits', ongoingBase, matched.ongoing_deposits.variantId)
+      : null;
+  const oneTimeScopeFound = scopeGross != null;
+  let monthlyAsScope = false;
+  if (ongoingQuote && !ongoingQuote.blocked && ongoingQuote.grossAgorot != null && ongoingBase != null) {
+    const gross = BigInt(ongoingQuote.grossAgorot);
+    const pensionContribution =
+      input.productName === 'פנסיה' && matched.ongoing_deposits?.calculationBase === 'deposit';
+    if (pensionContribution) {
+      const splitText = splitRateFor(version.id, input.productId, input.splits);
+      const split = parseDecimal(splitText);
+      const afterShare = roundDiv(gross * split.num, split.den);
+      const pocket = advisorSharePocketAgorot(gross, split, parseDecimal(version.vatRate));
+      figures.ongoingAnnualGrossAgorot = null;
+      figures.ongoingAfterShareAgorot = null;
+      figures.ongoingPocketAgorot = null;
+      figures.ongoingExpectedPayment = null;
+      figures.pensionOneTime = true;
+      scopeGross = gross;
+      scopeNet = pocket;
+      figures.scopeGrossAgorot = gross.toString();
+      figures.scopeNetAgorot = pocket.toString();
+      figures.afterSplitAgorot = afterShare.toString();
+      lines.push(
+        { text: labels.pensionOngoing },
+        { text: labels.pensionOngoingHelp },
+        ...descriptive(ongoingQuote.lines),
+        moneyLine(labels.pensionAnnualBase, ongoingBase),
+        moneyLine(labels.grossInclVat, gross),
+        moneyLine(`${labels.afterSplit} ${formatRatePlain(splitText)}`, afterShare),
+        moneyLine(labels.agentNet, pocket),
+      );
+    } else if (input.productName === 'פנסיה') {
+      // Legacy pension ongoing (non-deposit base) stays a separate annual figure.
+      figures.ongoingAnnualGrossAgorot = ongoingQuote.grossAgorot;
+      lines.push({ text: labels.kind.ongoing_deposits }, ...descriptive(ongoingQuote.lines));
+      lines.push(moneyLine(labels.kind.ongoing_deposits, gross));
+      const month = paymentMonth(input.decisions, version.id);
+      if (month == null) {
+        figures.ongoingExpectedPayment = null;
+        lines.push({ text: labels.annualPaymentUnconfigured });
+      } else if (month === 'annual') {
+        figures.ongoingExpectedPayment = null;
+      } else {
+        const date = annualPaymentDate(input.dealDate, month);
+        figures.ongoingExpectedPayment = date;
+        lines.push({ text: `${labels.expectedPayment}: ${formatIso(date)}` });
+      }
+    } else {
+      // Non-pension monthly / ongoing deposit commission counts once as scope
+      // (HQ → partner split → VAT), never as a separate ongoing line or trailing.
+      monthlyAsScope = true;
+      const splitText = splitRateFor(version.id, input.productId, input.splits);
+      const hq = parseDecimal(version.hqOverheadRate);
+      const splitDecimal = parseDecimal(splitText);
+      const vat = parseDecimal(version.vatRate);
+      const monthlyNet = scopeNetAgorot(gross, hq, splitDecimal, vat);
+      const combinedGross = (scopeGross ?? 0n) + gross;
+      const combinedNet = (scopeNet ?? 0n) + monthlyNet;
+      scopeGross = combinedGross;
+      scopeNet = combinedNet;
+      figures.scopeGrossAgorot = combinedGross.toString();
+      figures.scopeNetAgorot = combinedNet.toString();
+      figures.afterHqAgorot = afterHqAgorot(combinedGross, hq).toString();
+      figures.afterSplitAgorot = afterSplitAgorot(combinedGross, hq, splitDecimal).toString();
+      figures.agencyShareAgorot = agencyShareAgorot(combinedGross, hq, splitDecimal).toString();
+      figures.ongoingAnnualGrossAgorot = null;
+      figures.ongoingAfterShareAgorot = null;
+      figures.ongoingPocketAgorot = null;
+      figures.ongoingExpectedPayment = null;
+      const monthlyLines = descriptive(ongoingQuote.lines).filter(
+        (line) => !line.text.includes(labels.decision.annual_payment_month) && !line.text.includes(labels.waiting),
+      );
+      lines.push({ text: labels.deposits.scopeMonthly }, ...monthlyLines);
+      lines.push(...scopeWaterfallLines(gross, version.hqOverheadRate, splitText, version.vatRate));
+      if (oneTimeScopeFound) {
+        lines.push(moneyLine(labels.deposits.scopeNetTotal, combinedNet));
+      }
+    }
   }
 
   if (input.productName === 'פנסיה') matched.trailing = null;
@@ -753,68 +846,17 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     );
   }
 
-  const ongoingBase = deposit
-    ? deposit.type === 'one_time' || deposit.monthlyAgorot == null
-      ? null
-      : deposit.monthlyAgorot * 12n
-    : needsSeparate(matched.ongoing_deposits)
-      ? input.separateBaseAgorot
-      : input.aumAgorot;
-  const ongoingQuote =
-    matched.ongoing_deposits && ongoingBase != null
-      ? quoteKind('ongoing_deposits', ongoingBase, matched.ongoing_deposits.variantId)
-      : null;
-  if (ongoingQuote && !ongoingQuote.blocked && ongoingQuote.grossAgorot != null && ongoingBase != null) {
-    const gross = BigInt(ongoingQuote.grossAgorot);
-    figures.ongoingAnnualGrossAgorot = ongoingQuote.grossAgorot;
-    const pensionContribution =
-      input.productName === 'פנסיה' && matched.ongoing_deposits?.calculationBase === 'deposit';
-    if (pensionContribution) {
-      const splitText = splitRateFor(version.id, input.productId, input.splits);
-      const split = parseDecimal(splitText);
-      const afterShare = roundDiv(gross * split.num, split.den);
-      const pocket = advisorSharePocketAgorot(gross, split, parseDecimal(version.vatRate));
-      figures.ongoingAnnualGrossAgorot = null;
-      figures.ongoingAfterShareAgorot = null;
-      figures.ongoingPocketAgorot = null;
-      figures.ongoingExpectedPayment = null;
-      figures.pensionOneTime = true;
-      scopeGross = gross;
-      scopeNet = pocket;
-      figures.scopeGrossAgorot = gross.toString();
-      figures.scopeNetAgorot = pocket.toString();
-      figures.afterSplitAgorot = afterShare.toString();
-      lines.push(
-        { text: labels.pensionOngoing },
-        { text: labels.pensionOngoingHelp },
-        ...descriptive(ongoingQuote.lines),
-        moneyLine(labels.pensionAnnualBase, ongoingBase),
-        moneyLine(labels.grossInclVat, gross),
-        moneyLine(`${labels.afterSplit} ${formatRatePlain(splitText)}`, afterShare),
-        moneyLine(labels.agentNet, pocket),
-      );
-    } else {
-      lines.push({ text: labels.kind.ongoing_deposits }, ...descriptive(ongoingQuote.lines));
-      lines.push(moneyLine(labels.kind.ongoing_deposits, gross));
-      const month = paymentMonth(input.decisions, version.id);
-      if (month == null) {
-        figures.ongoingExpectedPayment = null;
-        lines.push({ text: labels.annualPaymentUnconfigured });
-      } else if (month === 'annual') {
-        figures.ongoingExpectedPayment = null;
-      } else {
-        const date = annualPaymentDate(input.dealDate, month);
-        figures.ongoingExpectedPayment = date;
-        lines.push({ text: `${labels.expectedPayment}: ${formatIso(date)}` });
-      }
-    }
-  }
-
   const warnings: string[] = [];
-  if (deposit && deposit.type !== 'monthly' && figures.scopeGrossAgorot == null && !manualRequired) {
+  if (deposit && deposit.type !== 'monthly' && !oneTimeScopeFound && !manualRequired) {
     warnings.push(labels.deposits.noOneTimeRule);
   }
-  if (deposit && deposit.type !== 'one_time' && figures.ongoingAnnualGrossAgorot == null && !figures.pensionOneTime) {
+  if (
+    deposit &&
+    deposit.type !== 'one_time' &&
+    !monthlyAsScope &&
+    !figures.pensionOneTime &&
+    figures.ongoingAnnualGrossAgorot == null
+  ) {
     warnings.push(labels.deposits.noMonthlyRule);
   }
   if (warnings.length > 0) {

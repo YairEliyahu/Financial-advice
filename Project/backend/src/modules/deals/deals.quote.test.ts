@@ -520,7 +520,7 @@ describe('phase 4 deal quotes', () => {
     expect(quote.lines.some((line) => line.text.includes(labels.decision.success_fee_base))).toBe(true);
   });
 
-  it('caps ongoing deposits at 2,000 and leaves a 5 percent quote uncapped', () => {
+  it('caps ongoing deposits at 2,000 and leaves a 5 percent quote uncapped, counted as scope', () => {
     const capped = buildDealQuote(
       request({
         productId: savings,
@@ -531,8 +531,12 @@ describe('phase 4 deal quotes', () => {
         separateBaseAgorot: shekelsToAgorot('100000'),
       }),
     );
-    expect(capped.figures.ongoingAnnualGrossAgorot).toBe(shekelsToAgorot('2000').toString());
-    expect(capped.lines.some((line) => line.text === labels.annualPaymentUnconfigured)).toBe(true);
+    expect(capped.figures.ongoingAnnualGrossAgorot).toBeNull();
+    expect(capped.figures.scopeGrossAgorot).toBe(shekelsToAgorot('2000').toString());
+    expect(capped.figures.scopeNetAgorot).toBe(
+      scopeNetAgorot(shekelsToAgorot('2000'), parseDecimal('0.10'), parseDecimal('0.50'), parseDecimal('0.18')).toString(),
+    );
+    expect(capped.lines.some((line) => line.text === labels.deposits.scopeMonthly)).toBe(true);
     expect(capped.figures.ongoingExpectedPayment).toBeNull();
 
     const five = buildDealQuote(
@@ -544,7 +548,8 @@ describe('phase 4 deal quotes', () => {
         separateBaseAgorot: shekelsToAgorot('80000'),
       }),
     );
-    expect(five.figures.ongoingAnnualGrossAgorot).toBe(shekelsToAgorot('4000').toString());
+    expect(five.figures.ongoingAnnualGrossAgorot).toBeNull();
+    expect(five.figures.scopeGrossAgorot).toBe(shekelsToAgorot('4000').toString());
     const under = buildDealQuote(
       request({
         productId: savings,
@@ -555,10 +560,11 @@ describe('phase 4 deal quotes', () => {
         separateBaseAgorot: shekelsToAgorot('10000'),
       }),
     );
-    expect(under.figures.ongoingAnnualGrossAgorot).toBe(shekelsToAgorot('400').toString());
+    expect(under.figures.ongoingAnnualGrossAgorot).toBeNull();
+    expect(under.figures.scopeGrossAgorot).toBe(shekelsToAgorot('400').toString());
   });
 
-  it('sets an expected payment date only after the annual month is configured', () => {
+  it('does not schedule a separate ongoing payment date once monthly commission is scope', () => {
     const quote = buildDealQuote(
       request({
         productId: investment,
@@ -573,8 +579,9 @@ describe('phase 4 deal quotes', () => {
         ],
       }),
     );
-    expect(quote.figures.ongoingExpectedPayment).toBe('2025-03-01');
-    expect(quote.lines.some((line) => line.text.includes(labels.expectedPayment))).toBe(true);
+    expect(quote.figures.ongoingExpectedPayment).toBeNull();
+    expect(quote.figures.scopeGrossAgorot).toBe(shekelsToAgorot('50').toString());
+    expect(quote.lines.some((line) => line.text.includes(labels.expectedPayment))).toBe(false);
   });
 
   it('divides trailing by 12 and deducts HQ then VAT, while scope on the same gross also applies the split', () => {
@@ -886,7 +893,7 @@ describe('phase 4 deal quotes', () => {
     expect(snapshot.deposit?.type).toBe('one_time');
   });
 
-  it('prices a monthly deposit as annual ongoing percent with the existing cap, not as scope', () => {
+  it('prices a monthly deposit as scope after HQ, split and VAT, with the existing annual cap', () => {
     const quote = buildDealQuote(
       request({
         productId: savings,
@@ -899,13 +906,17 @@ describe('phase 4 deal quotes', () => {
       }),
     );
     expect(quote.ready).toBe(true);
-    expect(quote.figures.scopeGrossAgorot).toBeNull();
     expect(quote.figures.trailingAnnualGrossAgorot).toBeNull();
-    expect(quote.figures.ongoingAnnualGrossAgorot).toBe(shekelsToAgorot('2000').toString());
+    expect(quote.figures.ongoingAnnualGrossAgorot).toBeNull();
+    expect(quote.figures.scopeGrossAgorot).toBe(shekelsToAgorot('2000').toString());
+    expect(quote.figures.scopeNetAgorot).toBe(
+      scopeNetAgorot(shekelsToAgorot('2000'), parseDecimal('0.10'), parseDecimal('0.50'), parseDecimal('0.18')).toString(),
+    );
+    expect(quote.lines.some((line) => line.text === labels.deposits.scopeMonthly)).toBe(true);
     expect(quote.deposit?.type).toBe('monthly');
   });
 
-  it('prices a one-time amount and a monthly deposit with their own rules', () => {
+  it('prices a one-time amount and a monthly deposit as combined scope', () => {
     const quote = buildDealQuote(
       request({
         productId: savings,
@@ -920,11 +931,159 @@ describe('phase 4 deal quotes', () => {
         },
       }),
     );
+    const monthlyGross = shekelsToAgorot('480');
+    const oneTimeGross = shekelsToAgorot('9000');
+    const totalGross = oneTimeGross + monthlyGross;
     expect(quote.ready).toBe(true);
     expect(quote.message).toBeNull();
-    expect(quote.figures.scopeGrossAgorot).toBe(shekelsToAgorot('9000').toString());
-    expect(quote.figures.ongoingAnnualGrossAgorot).toBe(shekelsToAgorot('480').toString());
+    expect(quote.figures.ongoingAnnualGrossAgorot).toBeNull();
+    expect(quote.figures.scopeGrossAgorot).toBe(totalGross.toString());
+    expect(quote.figures.scopeNetAgorot).toBe(
+      (
+        scopeNetAgorot(oneTimeGross, parseDecimal('0.10'), parseDecimal('0.50'), parseDecimal('0.18')) +
+        scopeNetAgorot(monthlyGross, parseDecimal('0.10'), parseDecimal('0.50'), parseDecimal('0.18'))
+      ).toString(),
+    );
+    const text = quote.lines.map((line) => line.text).join('\n');
+    expect(text).toContain(labels.deposits.scopeOneTime);
+    expect(text).toContain(labels.deposits.scopeMonthly);
+    expect(text).toContain(labels.deposits.scopeNetTotal);
     expect(quote.deposit?.type).toBe('both');
+  });
+
+  it('counts Altshuler investment both deposits as combined scope with trailing on one-time only', () => {
+    const trailingRate = toCanonicalAnnualGross({
+      percentPoints: '0.0135',
+      period: 'monthly',
+      basis: 'net',
+      vatRate: '0.18',
+      hqRate: '0.10',
+    });
+    expect(trailingRate).toBe('0.002124');
+    const quote = buildDealQuote(
+      request({
+        productId: investment,
+        productName: 'גמל להשקעה',
+        institutionId: altshuler,
+        institutionTypeId: house,
+        monthlyVariantId: ongoing,
+        aumAgorot: 0n,
+        deposit: {
+          type: 'both',
+          oneTimeAgorot: shekelsToAgorot('136000'),
+          monthlyAgorot: shekelsToAgorot('5000'),
+        },
+        rules: [
+          ...rules,
+          perMillion('invest-scope-house', investment, '7000'),
+          rule({
+            id: 'trail-invest-net',
+            versionId: early.id,
+            productId: investment,
+            variantId: null,
+            institutionTypeId: null,
+            institutionId: null,
+            kind: 'trailing',
+            rateType: 'percent',
+            rateValue: trailingRate,
+            capShekels: null,
+            calculationBase: 'aum',
+            paymentFrequency: 'monthly',
+            isException: false,
+            requiresManualAmount: false,
+            pendingConfirmation: false,
+          }),
+        ],
+      }),
+    );
+    const oneTimeGross = shekelsToAgorot('952');
+    const monthlyGross = shekelsToAgorot('3000');
+    const oneTimeNet = scopeNetAgorot(oneTimeGross, parseDecimal('0.10'), parseDecimal('0.50'), parseDecimal('0.18'));
+    const monthlyNet = scopeNetAgorot(monthlyGross, parseDecimal('0.10'), parseDecimal('0.50'), parseDecimal('0.18'));
+    expect(oneTimeNet).toBe(shekelsToAgorot('363.05'));
+    expect(monthlyNet).toBe(shekelsToAgorot('1144.07'));
+    expect(quote.ready).toBe(true);
+    expect(quote.figures.ongoingAnnualGrossAgorot).toBeNull();
+    expect(quote.figures.scopeGrossAgorot).toBe(shekelsToAgorot('3952').toString());
+    expect(quote.figures.scopeNetAgorot).toBe(shekelsToAgorot('1507.12').toString());
+    expect(quote.legacy.grossScope).toBe('3952.00');
+    expect(quote.legacy.netScope).toBe('1507.12');
+    expect(quote.legacy.netMonthly).toBe('18.36');
+    expect(quote.figures.trailingMonthlyNetAgorot).toBe(shekelsToAgorot('18.36').toString());
+    const text = quote.lines.map((line) => line.text).join('\n');
+    expect(text).toContain(labels.deposits.scopeOneTime);
+    expect(text).toContain(labels.deposits.scopeMonthly);
+    expect(text).toContain(labels.deposits.scopeNetTotal);
+    expect(text.indexOf(labels.deposits.scopeOneTime)).toBeLessThan(text.indexOf(labels.deposits.scopeMonthly));
+    expect(text.indexOf(labels.deposits.scopeMonthly)).toBeLessThan(text.indexOf(labels.deposits.scopeNetTotal));
+    expect(text.indexOf(labels.deposits.scopeNetTotal)).toBeLessThan(text.indexOf(labels.kind.trailing));
+    expect(quote.figures.ongoingAnnualGrossAgorot).toBeNull();
+  });
+
+  it('counts Altshuler and Phoenix monthly-only investment deposits as scope with no trailing', () => {
+    for (const [institutionId, institutionTypeId] of [
+      [altshuler, house],
+      [phoenix, insurance],
+    ] as const) {
+      const quote = buildDealQuote(
+        request({
+          productId: investment,
+          productName: 'גמל להשקעה',
+          institutionId,
+          institutionTypeId,
+          monthlyVariantId: ongoing,
+          aumAgorot: 0n,
+          deposit: { type: 'monthly', oneTimeAgorot: null, monthlyAgorot: shekelsToAgorot('5000') },
+          rules: [
+            ...rules,
+            perMillion('invest-scope-house', investment, '7000'),
+            rule({
+              id: 'invest-phoenix-5',
+              versionId: early.id,
+              productId: investment,
+              variantId: ongoing,
+              institutionTypeId: null,
+              institutionId: phoenix,
+              kind: 'ongoing_deposits',
+              rateType: 'percent',
+              rateValue: '0.05',
+              capShekels: null,
+              calculationBase: 'annual_deposits',
+              paymentFrequency: 'annual',
+              isException: true,
+              requiresManualAmount: false,
+              pendingConfirmation: false,
+            }),
+          ],
+        }),
+      );
+      expect(quote.ready).toBe(true);
+      expect(quote.figures.ongoingAnnualGrossAgorot).toBeNull();
+      expect(quote.figures.trailingAnnualGrossAgorot).toBeNull();
+      expect(quote.figures.scopeGrossAgorot).toBe(shekelsToAgorot('3000').toString());
+      expect(quote.figures.scopeNetAgorot).toBe(shekelsToAgorot('1144.07').toString());
+      expect(quote.legacy.netScope).toBe('1144.07');
+    }
+  });
+
+  it('keeps one-time-only investment scope unchanged when no monthly deposit is entered', () => {
+    const quote = buildDealQuote(
+      request({
+        productId: investment,
+        productName: 'גמל להשקעה',
+        institutionId: altshuler,
+        institutionTypeId: house,
+        monthlyVariantId: ongoing,
+        aumAgorot: 0n,
+        deposit: { type: 'one_time', oneTimeAgorot: shekelsToAgorot('136000'), monthlyAgorot: null },
+        rules: [...rules, perMillion('invest-scope-house', investment, '7000')],
+      }),
+    );
+    expect(quote.ready).toBe(true);
+    expect(quote.figures.ongoingAnnualGrossAgorot).toBeNull();
+    expect(quote.figures.scopeGrossAgorot).toBe(shekelsToAgorot('952').toString());
+    expect(quote.figures.scopeNetAgorot).toBe(shekelsToAgorot('363.05').toString());
+    expect(quote.lines.some((line) => line.text === labels.deposits.scopeMonthly)).toBe(false);
   });
 
   it('warns instead of inventing a scope rate for a one-time amount with no scope rule', () => {

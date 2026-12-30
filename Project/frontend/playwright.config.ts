@@ -120,7 +120,14 @@ export default defineConfig({
         FRONTEND_ORIGIN: frontendOrigin,
         COOKIE_SECURE: 'false',
         COOKIE_SAMESITE: 'lax',
-        APP_DATABASE_URL: e2eDatabaseUrl.replace(/\/\/[^@/]*@/, '//shadow_app@'),
+        // Runtime queries use shadow_app. Keep a password (CI uses shadow_app:shadow_app);
+        // a username-only URL makes pg SCRAM fail with "password must be a string".
+        APP_DATABASE_URL: (() => {
+          const url = new URL(e2eDatabaseUrl);
+          url.username = 'shadow_app';
+          url.password = url.password || 'shadow_app';
+          return url.toString();
+        })(),
         E2E_IMPORT_FAIL: '1',
       }),
     },

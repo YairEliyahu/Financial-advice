@@ -513,10 +513,12 @@ function AddExpected({
               {text.scope} {estimate.scopeLabel ?? '—'}
               <HelpTip text={estimate.scopeExplanation} />
             </p>
-            <p>
-              {text.ongoing} {estimate.ongoingLabel ?? '—'}
-              {estimate.ongoingExplanation ? <HelpTip text={estimate.ongoingExplanation} /> : null}
-            </p>
+            {estimate.ongoingLabel ? (
+              <p>
+                {text.ongoing} {estimate.ongoingLabel}
+                {estimate.ongoingExplanation ? <HelpTip text={estimate.ongoingExplanation} /> : null}
+              </p>
+            ) : null}
             <p>
               שכר בסיס (נפרעים) {estimate.trailingLabel ?? '—'}
               {estimate.trailingExplanation ? <HelpTip text={estimate.trailingExplanation} /> : null}
