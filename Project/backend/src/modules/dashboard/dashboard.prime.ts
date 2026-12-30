@@ -655,6 +655,8 @@ async function primeLists(
            'status', e.status,
            'company_id', e.company_id::text,
            'client_id', e.client_id::text,
+           'deal_kind_id', e.deal_kind_id::text,
+           'inheritance_origin', e.inheritance_origin,
            'archived', (c.archived_at IS NOT NULL)
          ))
          FROM expected_deals e

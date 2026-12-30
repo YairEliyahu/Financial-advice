@@ -588,8 +588,11 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     policy.trailingPolicy === 'none' ||
     (policy.trailingPolicy === 'insurer_only' &&
       (policy.manufacturerType !== 'INSURANCE' || !INSURER_TRAILING_PRODUCTS.has(input.productName)));
+  // Outside pension, the monthly deposit commission is scope, so a kind that pays no scope pays none of it.
+  const noScopeKind = !policy.paysScope && input.productName !== 'פנסיה';
   const applyCommissionPolicy = (): void => {
     if (!policy.paysScope) matched.scope = null;
+    if (noScopeKind) matched.ongoing_deposits = null;
     if (trailingSuppressed) matched.trailing = null;
   };
   applyCommissionPolicy();
@@ -618,7 +621,6 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
         );
       }
     }
-    applyCommissionPolicy();
     if (deposit.type === 'one_time') {
       matched.ongoing_deposits = null;
     } else if (!matched.ongoing_deposits && input.variantId == null && monthlyVariantId) {
@@ -632,6 +634,7 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
         'ongoing_deposits',
       );
     }
+    applyCommissionPolicy();
   }
 
   const separateRule = kinds.map((kind) => matched[kind]).find((rule) => needsSeparate(rule)) ?? null;
@@ -847,12 +850,13 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
   }
 
   const warnings: string[] = [];
-  if (deposit && deposit.type !== 'monthly' && !oneTimeScopeFound && !manualRequired) {
+  if (deposit && deposit.type !== 'monthly' && !noScopeKind && !oneTimeScopeFound && !manualRequired) {
     warnings.push(labels.deposits.noOneTimeRule);
   }
   if (
     deposit &&
     deposit.type !== 'one_time' &&
+    !noScopeKind &&
     !monthlyAsScope &&
     !figures.pensionOneTime &&
     figures.ongoingAnnualGrossAgorot == null
@@ -903,6 +907,7 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
       manualRequired: false,
       showSeparateBase,
       message: note,
+      appointmentRule: noScopeKind ? note : null,
       lines,
       figures,
       ruleIds: {
@@ -932,6 +937,12 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     });
   }
 
+  // The generic note says trailing is paid at insurers only, so it fits only that policy.
+  const noScopeNote = noScopeKind
+    ? (policy.note ?? (policy.trailingPolicy === 'insurer_only' ? labels.agentAppointmentNote : null))
+    : null;
+  if (noScopeNote) lines.push({ text: noScopeNote });
+
   const legacy = {
     grossScope: agorotToNumeric(scopeGross ?? 0n),
     netScope: agorotToNumeric(scopeNet ?? 0n),
@@ -946,7 +957,8 @@ export function buildDealQuote(input: DealQuoteRequest): DealQuote {
     blocked: false,
     manualRequired,
     showSeparateBase,
-    message: warnings.length > 0 ? warnings.join(' ') : null,
+    message: warnings.length > 0 ? warnings.join(' ') : noScopeNote,
+    appointmentRule: noScopeNote,
     calculationBase: deposit
       ? deposit.type === 'monthly'
         ? 'annual_deposits'

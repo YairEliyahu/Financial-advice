@@ -1427,6 +1427,114 @@ describe('phase 4 deal quotes', () => {
     }
   });
 
+  it('pays an appointment no scope and no ongoing commission on a monthly deposit', () => {
+    const trailingRule = rule({
+      id: 'trail-invest',
+      versionId: early.id,
+      productId: investment,
+      variantId: null,
+      institutionTypeId: null,
+      institutionId: null,
+      kind: 'trailing',
+      rateType: 'percent',
+      rateValue: '0.002124',
+      capShekels: null,
+      calculationBase: 'aum',
+      paymentFrequency: 'monthly',
+      isException: false,
+      requiresManualAmount: false,
+      pendingConfirmation: false,
+    });
+    const phoenixMonthly = rule({
+      ...trailingRule,
+      id: 'invest-phoenix-5',
+      variantId: ongoing,
+      institutionId: phoenix,
+      kind: 'ongoing_deposits',
+      rateValue: '0.05',
+      calculationBase: 'annual_deposits',
+      paymentFrequency: 'annual',
+    });
+    const quoteFor = (
+      type: 'monthly' | 'both',
+      manufacturer: 'INVESTMENT_HOUSE' | 'INSURANCE',
+      commissionPolicy?: DealQuoteRequest['commissionPolicy'],
+      extra: Partial<DealQuoteRequest> = {},
+    ) =>
+      buildDealQuote(
+        request({
+          productId: investment,
+          productName: 'גמל להשקעה',
+          institutionId: manufacturer === 'INSURANCE' ? phoenix : altshuler,
+          institutionTypeId: manufacturer === 'INSURANCE' ? insurance : house,
+          monthlyVariantId: ongoing,
+          aumAgorot: 0n,
+          deposit: {
+            type,
+            oneTimeAgorot: type === 'both' ? shekelsToAgorot('136000') : null,
+            monthlyAgorot: shekelsToAgorot('5000'),
+          },
+          rules: [
+            ...rules,
+            perMillion('invest-scope-house', investment, '7000'),
+            perMillion('invest-scope-insurance', investment, '7000', { institutionTypeId: insurance }),
+            trailingRule,
+            phoenixMonthly,
+          ],
+          ...(commissionPolicy ? { commissionPolicy } : {}),
+          ...extra,
+        }),
+      );
+
+    for (const type of ['monthly', 'both'] as const) {
+      for (const manufacturer of ['INVESTMENT_HOUSE', 'INSURANCE'] as const) {
+        const paying = quoteFor(type, manufacturer);
+        expect(paying.figures.scopeNetAgorot).toBe(type === 'both' ? '150712' : '114407');
+        for (const trailingPolicy of ['standard', 'insurer_only'] as const) {
+          for (const note of ['מינוי סוכן: אין עמלת היקף', null]) {
+            const quote = quoteFor(type, manufacturer, {
+              paysScope: false,
+              trailingPolicy,
+              manufacturerType: manufacturer,
+              note,
+            });
+            const name = `${type} ${manufacturer} ${trailingPolicy} ${note}`;
+            expect(quote.ready, name).toBe(true);
+            expect(quote.blocked, name).toBe(false);
+            expect(quote.figures.scopeGrossAgorot, name).toBeNull();
+            expect(quote.figures.scopeNetAgorot, name).toBeNull();
+            expect(quote.figures.ongoingAnnualGrossAgorot, name).toBeNull();
+            expect(quote.legacy.grossScope, name).toBe('0.00');
+            expect(quote.legacy.netScope, name).toBe('0.00');
+            expect(quote.ruleIds.ongoing, name).toBeNull();
+
+            const paysTrailing = type === 'both' && (trailingPolicy === 'standard' || manufacturer === 'INSURANCE');
+            expect(quote.legacy.netMonthly, name).toBe(paysTrailing ? '18.36' : '0.00');
+
+            const text = quote.lines.map((line) => line.text).join('\n');
+            expect(text, name).not.toContain(labels.deposits.noOneTimeRule);
+            expect(text, name).not.toContain(labels.deposits.noMonthlyRule);
+            expect(text, name).not.toContain(labels.deposits.scopeMonthly);
+            const expectedNote =
+              note ?? (paysTrailing && trailingPolicy === 'standard' ? null : labels.agentAppointmentNote);
+            expect(quote.message, name).toBe(expectedNote);
+            if (expectedNote) expect(quote.lines.filter((line) => line.text === expectedNote), name).toHaveLength(1);
+          }
+        }
+      }
+    }
+
+    const variantMonthly = quoteFor(
+      'monthly',
+      'INSURANCE',
+      { paysScope: false, trailingPolicy: 'standard', manufacturerType: 'INSURANCE' },
+      { variantId: ongoing },
+    );
+    expect(variantMonthly.ready).toBe(true);
+    expect(variantMonthly.figures.scopeNetAgorot).toBeNull();
+    expect(variantMonthly.figures.ongoingAnnualGrossAgorot).toBeNull();
+  });
+
   it('prices a structured product from half the issuance fee and keeps trailing at zero', () => {
     const cases = [
       { fee: '4.25', net: '8103.81', gross: '21250.00' },

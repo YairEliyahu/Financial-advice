@@ -198,7 +198,7 @@ export async function estimateOn(db: Db, input: EstimateInput): Promise<Estimate
       ? null
       : priced.quote.explanations.ongoingAnnual ?? warning ?? labels.deposits.noMonthlyRule;
   return {
-    ready: warning == null,
+    ready: warning == null || (priced.quote.ready && priced.quote.appointmentRule != null),
     warning,
     productType,
     productLabel: PRODUCT_LABELS[productType],
