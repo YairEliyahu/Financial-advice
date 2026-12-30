@@ -219,8 +219,6 @@ describe.skipIf(!databaseUrl)('agent appointment catalog', () => {
 
   it('treats a pension appointment holding as a known zero with no missing trailing rule', async () => {
     const pensionTenant = randomUUID();
-    const houseId = randomUUID();
-    const insurerId = randomUUID();
     await withOwnerTenantTransaction(pensionTenant, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'בדיקת פנסיה נפרעים')`, [pensionTenant]);
       await db.query(
@@ -229,11 +227,11 @@ describe.skipIf(!databaseUrl)('agent appointment catalog', () => {
         [randomUUID(), pensionTenant],
       );
       await db.query(`INSERT INTO manufacturers (id, tenant_id, name_he, manufacturer_type) VALUES ($1, $2, 'בית בדיקה', 'INVESTMENT_HOUSE')`, [
-        houseId,
+        randomUUID(),
         pensionTenant,
       ]);
       await db.query(`INSERT INTO manufacturers (id, tenant_id, name_he, manufacturer_type) VALUES ($1, $2, 'חברת בדיקה', 'INSURANCE')`, [
-        insurerId,
+        randomUUID(),
         pensionTenant,
       ]);
       await db.query(`SELECT seed_settings_for_current_tenant()`);
@@ -290,7 +288,29 @@ describe.skipIf(!databaseUrl)('agent appointment catalog', () => {
         expect(book.monthlyGrossAgorot).toBe(0);
         expect(book.missingRuleCount).toBe(0);
       }
+
+      const paying = await queryRows<{ id: string }>(db, `SELECT id FROM deal_kinds WHERE name_he = 'כסף חדש'`, []);
+      await holding(paying[0]?.id ?? '', insurerId, null);
+      expect((await loadTrailingBook(db, '2024-07-01', '2024-08-01')).missingRuleCount).toBe(1);
     });
+
+    await withOwnerTenantTransaction(pensionTenant, async (db) => {
+      await db.query(
+        `UPDATE rate_rules SET active = false
+         WHERE tenant_id = $1 AND kind = 'trailing'
+           AND product_id = (SELECT id FROM products WHERE tenant_id = $1 AND name_he = 'חיסכון')`,
+        [pensionTenant],
+      );
+      await db.query(
+        `UPDATE client_assets
+         SET product_id = (SELECT id FROM products WHERE tenant_id = $1 AND name_he = 'חיסכון'),
+             deal_kind_id = (SELECT id FROM deal_kinds WHERE tenant_id = $1 AND name_he = 'מינוי סוכן')
+         WHERE tenant_id = $1`,
+        [pensionTenant],
+      );
+    });
+    const missing = await withTenantTransaction(pensionTenant, (db) => loadTrailingBook(db, '2024-07-01', '2024-08-01'));
+    expect(missing.missingRuleCount).toBe(1);
     } finally {
       await withOwnerTenantTransaction(pensionTenant, async (db) => {
         await db.query(`DELETE FROM client_asset_balances WHERE tenant_id = $1`, [pensionTenant]);

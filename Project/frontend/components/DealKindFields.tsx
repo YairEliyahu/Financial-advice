@@ -31,6 +31,7 @@ export function DealKindFields({
   kinds: DealKindChoice[];
   dealKindId: string;
   inheritanceOrigin: string;
+  /** Must also clear the inheritance origin: a second callback here would run on stale parent state. */
   onDealKindId: (id: string) => void;
   onInheritanceOrigin: (origin: string) => void;
   kindId: string;
@@ -54,13 +55,7 @@ export function DealKindFields({
         value={dealKindId}
         required={requiredKind}
         onChange={(event) => {
-          const nextId = event.target.value;
-          const next = visible.find((kind) => kind.id === nextId);
-          const leavingFourSeasons = fourSeasons && next?.nameHe !== FOUR_SEASONS_KIND;
-          onDealKindId(nextId);
-          // Only clear when leaving ארבע עונות. A second onChange with a stale row
-          // would wipe dealKindId in parents that replace the whole draft object.
-          if (leavingFourSeasons) onInheritanceOrigin('');
+          onDealKindId(event.target.value);
         }}
       >
         <option value="">בחירה</option>
