@@ -445,6 +445,67 @@ describe.skipIf(!databaseUrl)('client card commissions', () => {
     expect(dashboard.scopeNet).toBeCloseTo(3050.85, 2);
   }, 60000);
 
+  it('agrees with the dashboard when a pension deal kind differs from the holding kind', async () => {
+    const client = await createClient(tenantId, {
+      fullName: 'לקוח פנסיה סוגים שונים',
+      idNumber: '901100301',
+      products: [
+        {
+          institutionId: phoenixId,
+          productId: pensionId,
+          policyNumber: 'PEN-MIX',
+          balanceAgorot: 30_000_000,
+          joinedOn: '2024-03-01',
+          newGathering: false,
+        },
+      ],
+    });
+    clientIds.push(client.id);
+    const { year, month } = jerusalemYearMonth();
+    const bounds = monthBounds(year, month);
+    const scopeStart = '2023-03-01';
+    const scopeEnd = '2023-04-01';
+    const read = () =>
+      withTenantTransaction(tenantId, async (db) => ({
+        trailing: (await loadTrailingBook(db, bounds.start, bounds.end)).monthlyNetAgorot,
+        scope: (await loadScopeNet(db, scopeStart, scopeEnd)).scopeNet,
+      }));
+    const cardTrailing = async () => {
+      const ids = await withTenantTransaction(tenantId, (db) =>
+        queryRows<{ id: string }>(db, `SELECT id FROM clients WHERE tenant_id = $1`, [tenantId]),
+      );
+      let sum = 0;
+      for (const { id } of ids) sum += (await clientCommissionSummary(tenantId, id)).totals.trailingNetAgorot;
+      return sum;
+    };
+    await withTenantTransaction(tenantId, async (db) => {
+      const assets = await queryRows<{ id: string }>(db, `SELECT id FROM client_assets WHERE client_id = $1`, [client.id]);
+      const insert = `INSERT INTO deals (
+           tenant_id, client_id, manufacturer_id, product_type, product_id, deal_kind_id, asset_id,
+           deal_date, absorbed_on, expected_amount, actual_amount, recognized_gross_scope, recognized_net_scope,
+           deal_status, reconciliation_status
+         ) VALUES ($1, $2, $3, 'PENSION', $4, (SELECT id FROM deal_kinds WHERE tenant_id = $1 AND name_he = $5), $6,
+           $7, '2023-03-15', 100000, 100000, $8, $9, 'ABSORBED', 'MATCHED')`;
+      const base = [tenantId, client.id, phoenixId, pensionId];
+      await db.query(insert, [...base, 'מינוי סוכן', assets[0]!.id, '2023-03-01', 0, 0]);
+      await db.query(insert, [...base, 'כסף חדש', assets[0]!.id, '2023-03-02', 1000, 381.36]);
+      await db.query(insert, [...base, 'כסף חדש', null, '2023-03-03', 2000, 762.71]);
+    });
+
+    const dashboard = await read();
+    const card = await clientCommissionSummary(tenantId, client.id, { from: scopeStart, to: scopeEnd });
+    const linked = card.rows.find((row) => !row.unlinked);
+    const unlinked = card.rows.find((row) => row.unlinked);
+    expect(linked?.scopeNetAgorot).toBe(38136);
+    expect(linked?.scopeKind).toBe('amount');
+    expect(unlinked?.scopeNetAgorot).toBe(76271);
+    expect(unlinked?.scopeNote).toBe(labels.clientCard.unlinkedDeal);
+    expect(unlinked?.scopeHelp).toContain('762.71');
+    expect(card.totals.scopeNetAgorot / 100).toBeCloseTo(dashboard.scope, 2);
+    expect(linked?.trailingNote).not.toBe(labels.pensionAppointmentNote);
+    expect(await cardTrailing()).toBe(dashboard.trailing);
+  }, 120000);
+
   it('hides another tenant client commission summary', async () => {
     await withOwnerTenantTransaction(otherTenant, async (db) => {
       await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'טננט אחר עמלות') ON CONFLICT DO NOTHING`, [otherTenant]);

@@ -356,8 +356,11 @@ function trailingFromHolding(
 }
 
 function isPensionProduct(name: string | null | undefined): boolean {
-  const trimmed = name?.trim();
-  return trimmed === 'פנסיה' || trimmed === 'קרן פנסיה';
+  return name === 'פנסיה';
+}
+
+function isPensionAppointment(productName: string | null, kindName: string | null, paysScope: boolean | null): boolean {
+  return isPensionProduct(productName) && (paysScope === false || isAppointmentKind(kindName));
 }
 
 function scopeForAsset(input: {
@@ -367,7 +370,9 @@ function scopeForAsset(input: {
   paysScope: boolean | null;
   hasAnyDeal: boolean;
 }): { net: number | null; kind: 'amount' | 'dash' | 'zero'; note: string | null } {
-  if (isPensionProduct(input.productName) && (input.paysScope === false || isAppointmentKind(input.dealKindName))) {
+  const net = input.absorbed.reduce((sum, deal) => sum + (deal.scopeNetAgorot ?? 0), 0);
+  // Absorbed scope wins over the appointment note: the dashboard counts it whatever the deal kind.
+  if (net === 0 && isPensionAppointment(input.productName, input.dealKindName, input.paysScope)) {
     return { net: 0, kind: 'zero', note: labels.pensionAppointmentNote };
   }
   if (input.absorbed.length === 0) {
@@ -379,7 +384,6 @@ function scopeForAsset(input: {
         : 'מוצר קיים — אין עמלת היקף שנקלטה',
     };
   }
-  const net = input.absorbed.reduce((sum, deal) => sum + (deal.scopeNetAgorot ?? 0), 0);
   return { net, kind: net === 0 ? 'zero' : 'amount', note: null };
 }
 
@@ -394,15 +398,6 @@ function buildAssetRow(
   const history = readings.filter((reading) => reading.assetId === asset.id);
   const current = latestReading(history);
   const trailing = trailingFromHolding(trailingMap.get(asset.id), asset);
-  const pensionAppointment =
-    isPensionProduct(asset.productName) &&
-    (dealMeta.paysScope === false || isAppointmentKind(dealMeta.dealKindName) || isAppointmentKind(asset.dealKindName));
-  if (pensionAppointment) {
-    trailing.net = 0;
-    trailing.gross = 0;
-    trailing.kind = 'zero';
-    trailing.note = labels.pensionAppointmentNote;
-  }
   const scope = scopeForAsset({
     absorbed,
     productName: asset.productName,
@@ -455,14 +450,15 @@ function buildAssetRow(
   };
 }
 
-function buildUnlinkedRow(deal: CommissionDealDetail, pending: boolean): CommissionProductRow {
+function buildUnlinkedRow(deal: CommissionDealDetail, pending: boolean, pensionAppointment: boolean): CommissionProductRow {
   const scopeNote = pending
     ? 'עסקה ממתינה — עמלת היקף נספרת רק אחרי קליטה'
-    : isPensionProduct(deal.productName)
+    : pensionAppointment && !deal.scopeNetAgorot
       ? labels.pensionAppointmentNote
       : labels.clientCard.unlinkedDeal;
   const absorbed = pending ? [] : [deal];
   const scopeNet = pending ? null : deal.scopeNetAgorot;
+  const scopeMath = scopeNet ? scopeHelpText({ note: null, absorbed, net: scopeNet }) : null;
   return {
     key: `deal:${deal.dealId}`,
     assetId: null,
@@ -474,7 +470,7 @@ function buildUnlinkedRow(deal: CommissionDealDetail, pending: boolean): Commiss
     scopeNetLabel: pending ? null : deal.scopeNetLabel,
     scopeKind: pending ? 'dash' : deal.scopeNetAgorot === 0 ? 'zero' : 'amount',
     scopeNote,
-    scopeHelp: scopeHelpText({ note: scopeNote, absorbed, net: scopeNet }),
+    scopeHelp: scopeMath ? `${scopeNote}. ${scopeMath}` : scopeNote,
     trailingNetAgorot: null,
     trailingNetLabel: null,
     trailingKind: 'dash',
@@ -541,7 +537,13 @@ async function buildSummary(
   });
 
   for (const deal of unlinked) {
-    rows.push(buildUnlinkedRow(presentDealDetail(deal), deal.deal_status === 'SUBMITTED'));
+    rows.push(
+      buildUnlinkedRow(
+        presentDealDetail(deal),
+        deal.deal_status === 'SUBMITTED',
+        isPensionAppointment(deal.product_name, deal.deal_kind_name, deal.pays_scope),
+      ),
+    );
   }
 
   let scopeTotal = 0;
