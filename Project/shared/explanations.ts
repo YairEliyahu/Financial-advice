@@ -91,20 +91,6 @@ export function ongoingExplanation(input: { amount: string; monthConfigured: boo
   return `${base} חודש התשלום השנתי ${notConfigured}.`;
 }
 
-/** Monthly non-pension deposit commission counted once as scope. */
-export function monthlyDepositScopeExplanation(input: {
-  annualGross: string;
-  hq: string;
-  afterHq: string;
-  split: string;
-  afterSplit: string;
-  vat: string;
-  net: string;
-  versionDate: string;
-}): string {
-  return `הפקדה חודשית × 12 נתנה עמלה שנתית ברוטו ${input.annualGross}. הורדנו ${input.hq} הוצאות מטה ← ${input.afterHq}, לקחנו את החלק שלך (${input.split}) ← ${input.afterSplit}, והורדנו מע״מ ${input.vat} ← ${input.net} נטו. הסכום נספר פעם אחת כעמלת היקף על העסקה, לא כנפרעים. לפי ההסכם שבתוקף מ-${input.versionDate}.`;
-}
-
 export function clawbackExplanation(input: {
   amount: string;
   net: string;
