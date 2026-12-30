@@ -14,6 +14,7 @@ import {
   fetchExpected,
   fetchFeedback,
   fetchForecast,
+  fetchClientCommissions,
   fetchHoldings,
   fetchInstitutions,
   fetchInvestmentTracks,
@@ -65,6 +66,14 @@ export function useHoldings(clientId: string) {
   return useQuery({
     queryKey: queryKeys.holdings(clientId),
     queryFn: () => fetchHoldings(clientId),
+    enabled: clientId !== '',
+  });
+}
+
+export function useClientCommissions(clientId: string) {
+  return useQuery({
+    queryKey: queryKeys.commissions(clientId),
+    queryFn: () => fetchClientCommissions(clientId),
     enabled: clientId !== '',
   });
 }

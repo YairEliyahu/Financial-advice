@@ -1519,7 +1519,7 @@ textarea { max-width: min(100%, 40rem); }
   z-index: 50;
   width: min(18rem, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 1.5rem));
   max-width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 1.5rem);
-  background: var(--glass-strong);
+  background: var(--menu);
   border: 1px solid var(--edge);
   border-radius: 16px;
   box-shadow: var(--shadow), inset 0 1px 1px var(--edge-hi);
@@ -1570,11 +1570,11 @@ textarea { max-width: min(100%, 40rem); }
 }
 
 .toast {
-  position: fixed;
+  /* Sonner positions the toast; keep this relative so a parent transform
+     cannot collapse the fixed box into a one-letter vertical strip. */
+  position: relative;
   z-index: 35;
-  top: calc(0.75rem + env(safe-area-inset-top));
-  left: 50%;
-  transform: translateX(-50%);
+  width: max-content;
   max-width: min(24rem, calc(100vw - 1.5rem));
   margin: 0;
   padding: 0.7rem 1rem;
@@ -1584,6 +1584,7 @@ textarea { max-width: min(100%, 40rem); }
   border: 1px solid var(--edge);
   font-weight: 600;
   text-align: center;
+  white-space: normal;
   box-shadow: var(--overlay-shadow);
   -webkit-backdrop-filter: blur(16px) saturate(160%);
   backdrop-filter: blur(16px) saturate(160%);
@@ -1737,6 +1738,164 @@ textarea { max-width: min(100%, 40rem); }
 .asset-card .actions .btn { min-height: 44px; }
 .asset-form { margin-top: 0.7rem; padding-top: 0.2rem; }
 .chip.transferred { background: var(--navy-soft); color: var(--navy); }
+
+.client-card-tabs { width: 100%; margin: 0 0 0.85rem; }
+.client-card-tabs button { flex: 1 1 8rem; }
+.commission-summary { margin: 0 0 1rem; }
+.commission-net-note { margin: 0 0 0.45rem; font-size: 0.78rem; }
+.commission-table { font-size: 0.86rem; }
+.commission-table th,
+.commission-table td { padding: 0.45rem 0.35rem; font-size: 0.86rem; }
+.commission-table .num {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.commission-amount-wrap {
+  display: grid;
+  justify-items: end;
+  gap: 0.15rem;
+}
+.commission-amount {
+  /* Fixed columns so amount + ? line up across every row (incl. totals / dash). */
+  display: inline-grid;
+  grid-template-columns: 8.5rem 1.25rem;
+  align-items: center;
+  justify-items: end;
+  column-gap: 0.25rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.commission-amount-value {
+  width: 8.5rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.commission-amount-help {
+  display: inline-flex;
+  width: 1.25rem;
+  min-height: 1.25rem;
+  align-items: center;
+  justify-content: center;
+}
+.commission-amount-note {
+  font-size: 0.72rem;
+  line-height: 1.25;
+  text-align: end;
+  max-width: 14rem;
+  white-space: normal;
+}
+.commission-mobile-list { display: none; list-style: none; margin: 0; padding: 0; gap: 0.65rem; }
+.commission-mobile-card {
+  border: 1px solid var(--edge);
+  border-radius: 1rem;
+  padding: 0.7rem 0.8rem;
+  background: var(--glass-strong);
+}
+.commission-mobile-card header {
+  display: grid;
+  gap: 0.1rem;
+  margin-bottom: 0.45rem;
+}
+.commission-mobile-card header strong { font-size: 0.92rem; }
+.commission-mobile-card .meta { color: var(--muted); font-size: 0.78rem; }
+.commission-metric {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 1.55rem;
+  padding: 0.18rem 0;
+  border-top: 1px solid var(--grid);
+  font-size: 0.82rem;
+}
+.commission-metric-label {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.25;
+}
+.commission-mobile-totals { background: color-mix(in srgb, var(--chip) 70%, var(--glass-strong)); }
+.commission-details { display: grid; gap: 0.75rem; }
+.commission-detail-card {
+  border: 1px solid var(--edge);
+  border-radius: 1rem;
+  padding: 0.75rem;
+  background: var(--glass-strong);
+}
+.commission-detail-card header {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin-bottom: 0.45rem;
+}
+.commission-detail-card h4 { margin: 0; font-size: 0.95rem; }
+.commission-detail-section { margin-top: 0.65rem; }
+.commission-detail-section h5 {
+  margin: 0 0 0.35rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+  font-weight: 700;
+}
+.commission-detail-grid { font-size: 0.84rem; }
+.commission-detail-grid p {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.2rem 0;
+  flex-wrap: nowrap;
+}
+.commission-detail-grid strong {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.commission-deals { margin-top: 0.55rem; }
+.commission-deals h5 { margin: 0 0 0.35rem; font-size: 0.82rem; color: var(--muted); }
+.commission-deal {
+  border-top: 1px solid var(--line);
+  padding: 0.4rem 0;
+  font-size: 0.82rem;
+}
+.commission-deal p {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.15rem 0;
+  flex-wrap: nowrap;
+}
+.commission-deal strong {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+/* Reserve the help slot on every row so amounts share one edge with or without a mark. */
+.commission-detail-grid strong,
+.commission-deal strong {
+  display: inline-grid;
+  grid-template-columns: auto 1.25rem;
+  column-gap: 0.25rem;
+  align-items: center;
+}
+.commission-deal { padding-inline: calc(0.75rem + 1px); }
+.commission-detail-section .history-list li {
+  padding-inline: calc(0.75rem + 1px) calc(2.25rem + 1px);
+}
+.commission-amount .help-tip-button,
+.commission-detail-grid .help-tip-button,
+.commission-deal .help-tip-button {
+  width: 1.25rem;
+  height: 1.25rem;
+  min-width: 1.25rem;
+  min-height: 1.25rem;
+  font-size: 0.7rem;
+}
+@media (max-width: 1023px) {
+  .commission-desktop-table { display: none; }
+  .commission-mobile-list { display: grid; }
+}
 
 .ring { width: 4.6rem; height: 4.6rem; flex: none; }
 .ring-track { fill: none; stroke: var(--grid); stroke-width: 8; }
@@ -2326,11 +2485,15 @@ textarea { max-width: min(100%, 40rem); }
 .product-preview p { margin: 0; }
 
 [data-sonner-toast] {
-  background: var(--glass-strong) !important;
+  background: transparent !important;
   color: var(--text) !important;
-  border: 1px solid var(--edge) !important;
-  border-radius: 999px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
   font-family: inherit !important;
+  width: max-content !important;
+  max-width: min(24rem, calc(100vw - 1.5rem)) !important;
+  box-shadow: none !important;
+  padding: 0 !important;
 }
 .import-gathering { display: grid; gap: 0.4rem; min-width: 12rem; }
 .import-gathering label { display: grid; gap: 0.2rem; margin: 0; font-size: 0.85rem; }
@@ -3799,4 +3962,22 @@ html[data-glass="frosted"] .drawer {
   }
   .clients-table .client-quiet { display: none; }
   .clients-table .client-next { max-width: none; white-space: normal; }
+}
+
+/* Drawers: solid fill so the page behind never bleeds through. */
+.drawer,
+.drawer.drawer-wide {
+  background: var(--bg-color) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html[data-theme='light'] .drawer,
+html[data-theme='light'] .drawer.drawer-wide {
+  background: #ffffff !important;
+}
+html[data-theme='dark'] .drawer,
+html[data-theme='dark'] .drawer.drawer-wide,
+html:not([data-theme='light']) .drawer,
+html:not([data-theme='light']) .drawer.drawer-wide {
+  background: #0b1622 !important;
 }

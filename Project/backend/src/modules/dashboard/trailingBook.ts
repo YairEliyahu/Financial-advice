@@ -365,6 +365,39 @@ export async function loadTrailingHoldings(db: Db, monthStart: string, monthEnd:
   });
 }
 
+export interface ClientTrailingHolding extends TrailingHolding {
+  assetId: string;
+}
+
+interface ClientHoldingRow extends HoldingRow {
+  asset_id: string;
+}
+
+/** Same rules as loadTrailingHoldings, scoped to one client, with asset ids for the card. */
+export async function loadClientTrailingHoldings(
+  db: Db,
+  clientId: string,
+  monthStart: string,
+  monthEnd: string,
+): Promise<ClientTrailingHolding[]> {
+  const rows = await queryRows<ClientHoldingRow>(
+    db,
+    HOLDING_SQL.replace(
+      `SELECT
+    COALESCE(latest.balance_agorot, 0)::text AS balance_agorot,`,
+      `SELECT
+    a.id::text AS asset_id,
+    COALESCE(latest.balance_agorot, 0)::text AS balance_agorot,`,
+    ) + `
+    AND a.client_id = $3`,
+    [monthEnd, monthStart, clientId],
+  );
+  return rows.map((row) => {
+    const holding = holdingsFromRows([row])[0]!;
+    return { ...holding, assetId: row.asset_id };
+  });
+}
+
 const INSTITUTION_HOLDING_SQL = `
   WITH version AS (
     SELECT id, vat_rate::text AS vat_rate, hq_overhead_rate::text AS hq_overhead_rate,
