@@ -216,4 +216,100 @@ describe.skipIf(!databaseUrl)('agent appointment catalog', () => {
       }
     });
   });
+
+  it('treats a pension appointment holding as a known zero with no missing trailing rule', async () => {
+    const pensionTenant = randomUUID();
+    const houseId = randomUUID();
+    const insurerId = randomUUID();
+    await withOwnerTenantTransaction(pensionTenant, async (db) => {
+      await db.query(`INSERT INTO tenants (id, name) VALUES ($1, 'בדיקת פנסיה נפרעים')`, [pensionTenant]);
+      await db.query(
+        `INSERT INTO agreement_versions (id, tenant_id, valid_from, vat_rate, hq_overhead_rate, partner_split_rate)
+         VALUES ($1, $2, '2020-01-01', 0.18, 0.10, 0.50)`,
+        [randomUUID(), pensionTenant],
+      );
+      await db.query(`INSERT INTO manufacturers (id, tenant_id, name_he, manufacturer_type) VALUES ($1, $2, 'בית בדיקה', 'INVESTMENT_HOUSE')`, [
+        houseId,
+        pensionTenant,
+      ]);
+      await db.query(`INSERT INTO manufacturers (id, tenant_id, name_he, manufacturer_type) VALUES ($1, $2, 'חברת בדיקה', 'INSURANCE')`, [
+        insurerId,
+        pensionTenant,
+      ]);
+      await db.query(`SELECT seed_settings_for_current_tenant()`);
+      await db.query(`SELECT seed_advisor_catalog_for_current_tenant()`);
+    });
+    try {
+    await withTenantTransaction(pensionTenant, async (db) => {
+      await db.query(`SET LOCAL ROLE shadow_app`);
+      const product = await queryRows<{ id: string }>(db, `SELECT id FROM products WHERE name_he = 'פנסיה'`, []);
+      const house = await queryRows<{ id: string }>(db, `SELECT id FROM manufacturers WHERE manufacturer_type = 'INVESTMENT_HOUSE'`, []);
+      const insurer = await queryRows<{ id: string }>(db, `SELECT id FROM manufacturers WHERE manufacturer_type = 'INSURANCE'`, []);
+      const appointment = await queryRows<{ id: string }>(db, `SELECT id FROM deal_kinds WHERE name_he = 'מינוי סוכן'`, []);
+      const four = await queryRows<{ id: string }>(db, `SELECT id FROM deal_kinds WHERE name_he = 'מינוי סוכן (ארבע עונות)'`, []);
+      const clientId = randomUUID();
+      await db.query(
+        `INSERT INTO clients (id, tenant_id, full_name, normalized_name, status) VALUES ($1, $2, 'לקוח פנסיה', 'לקוח פנסיה', 'ACTIVE')`,
+        [clientId, pensionTenant],
+      );
+      const productId = product[0]?.id;
+      const houseId = house[0]?.id;
+      const insurerId = insurer[0]?.id;
+      const appointmentId = appointment[0]?.id;
+      const fourId = four[0]?.id;
+      if (!productId || !houseId || !insurerId || !appointmentId || !fourId) throw new Error('catalog missing');
+
+      async function holding(kindId: string, institutionId: string, origin: string | null): Promise<void> {
+        await db.query(`DELETE FROM client_asset_balances WHERE tenant_id = $1`, [pensionTenant]);
+        await db.query(`DELETE FROM client_assets WHERE tenant_id = $1`, [pensionTenant]);
+        const assetId = randomUUID();
+        await db.query(
+          `INSERT INTO client_assets (
+             id, tenant_id, client_id, product_id, institution_id, managed_by_me, status, opened_on, deal_kind_id, inheritance_origin
+           ) VALUES ($1, $2, $3, $4, $5, true, 'active', '2024-01-01', $6, $7)`,
+          [assetId, pensionTenant, clientId, productId, institutionId, kindId, origin],
+        );
+        await db.query(
+          `INSERT INTO client_asset_balances (tenant_id, asset_id, as_of, balance_agorot) VALUES ($1, $2, '2024-06-01', 100000000)`,
+          [pensionTenant, assetId],
+        );
+      }
+
+      const cases = [
+        { kindId: appointmentId, institutionId: houseId, origin: null },
+        { kindId: appointmentId, institutionId: insurerId, origin: null },
+        { kindId: fourId, institutionId: houseId, origin: INHERITANCE_TRANSFER },
+        { kindId: fourId, institutionId: insurerId, origin: INHERITANCE_TRANSFER },
+        { kindId: fourId, institutionId: houseId, origin: INHERITANCE_APPOINTMENT },
+        { kindId: fourId, institutionId: insurerId, origin: INHERITANCE_APPOINTMENT },
+      ];
+      for (const item of cases) {
+        await holding(item.kindId, item.institutionId, item.origin);
+        const book = await loadTrailingBook(db, '2024-07-01', '2024-08-01');
+        expect(book.monthlyNetAgorot).toBe(0);
+        expect(book.monthlyGrossAgorot).toBe(0);
+        expect(book.missingRuleCount).toBe(0);
+      }
+    });
+    } finally {
+      await withOwnerTenantTransaction(pensionTenant, async (db) => {
+        await db.query(`DELETE FROM client_asset_balances WHERE tenant_id = $1`, [pensionTenant]);
+        await db.query(`DELETE FROM client_assets WHERE tenant_id = $1`, [pensionTenant]);
+        await db.query(`DELETE FROM clients WHERE tenant_id = $1`, [pensionTenant]);
+        await db.query(`DELETE FROM rate_rules WHERE tenant_id = $1`, [pensionTenant]);
+        await db.query(`DELETE FROM partner_split_rules WHERE tenant_id = $1`, [pensionTenant]);
+        await db.query(`DELETE FROM clawback_rules WHERE tenant_id = $1`, [pensionTenant]);
+        await db.query(`DELETE FROM rule_decisions WHERE tenant_id = $1`, [pensionTenant]);
+        await db.query(`DELETE FROM product_legacy_codes WHERE tenant_id = $1`, [pensionTenant]);
+        await db.query(`DELETE FROM product_variants WHERE tenant_id = $1`, [pensionTenant]);
+        await db.query(`DELETE FROM investment_tracks WHERE tenant_id = $1`, [pensionTenant]);
+        await db.query(`DELETE FROM products WHERE tenant_id = $1`, [pensionTenant]);
+        await db.query(`DELETE FROM deal_kinds WHERE tenant_id = $1`, [pensionTenant]);
+        await db.query(`DELETE FROM institution_types WHERE tenant_id = $1`, [pensionTenant]);
+        await db.query(`DELETE FROM agreement_versions WHERE tenant_id = $1`, [pensionTenant]);
+        await db.query(`DELETE FROM manufacturers WHERE tenant_id = $1`, [pensionTenant]);
+        await db.query(`DELETE FROM tenants WHERE id = $1`, [pensionTenant]);
+      }).catch(() => undefined);
+    }
+  });
 });

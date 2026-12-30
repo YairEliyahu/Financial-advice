@@ -260,7 +260,12 @@ export async function priceDeal(db: Db, input: PricingInput): Promise<PricedDeal
   const trailingPolicy = effectiveTrailingPolicy(kind.nameHe, kind.trailingPolicy, origin);
   const insurer = institution.manufacturerType === 'INSURANCE';
   const appointmentNote = isAppointmentKind(kind.nameHe)
-    ? appointmentRuleText({ kindName: kind.nameHe === APPOINTMENT_KIND ? APPOINTMENT_KIND : kind.nameHe, origin, insurer })
+    ? appointmentRuleText({
+        kindName: kind.nameHe === APPOINTMENT_KIND ? APPOINTMENT_KIND : kind.nameHe,
+        origin,
+        insurer,
+        productNameHe: product.nameHe,
+      })
     : null;
 
   const deposit = depositSelection(input);
