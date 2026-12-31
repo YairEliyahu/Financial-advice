@@ -39,8 +39,14 @@ export interface DealListFilter {
   year?: string;
   dealStatus?: string;
   q?: string;
+  clients?: string;
   page?: number;
   pageSize?: number;
+}
+
+export interface DealClientOption {
+  id: string;
+  fullName: string;
 }
 
 export interface DealIntake {
@@ -56,6 +62,7 @@ export interface DealListPage extends PageMeta {
   deals: Deal[];
   clawbackEnabled: boolean;
   intake: DealIntake;
+  dealClients: DealClientOption[];
 }
 
 function params(entries: Record<string, string | number | boolean | undefined>): string {
@@ -118,6 +125,7 @@ export function fetchDeals(filter: DealListFilter = {}): Promise<DealListPage> {
       year: filter.year,
       dealStatus: filter.dealStatus,
       q: filter.q,
+      clients: filter.clients,
       page: filter.page ?? 1,
       pageSize: filter.pageSize ?? PAGE_SIZE,
     })}`,

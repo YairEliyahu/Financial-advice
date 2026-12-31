@@ -68,7 +68,7 @@ test('cancel and restore a product from the client card', async ({ page }, info)
   else await restore.click();
   await expect(dialog.getByRole('button', { name: 'פדיון / סגירה' }).first()).toBeVisible();
   await page.goto('/deals');
-  await expect(page.getByText('שכר בסיס (נפרעים) כולל מע״מ').first()).toBeVisible();
-  await expect(page.getByText('שכר בסיס (נפרעים) נטו').first()).toBeVisible();
+  await expect(page.getByText('עמלת היקף חד-פעמית (נטו)').first()).toBeVisible();
+  await expect(page.getByText('עמלת נפרעים לחודש (נטו)').first()).toBeVisible();
   await page.screenshot({ path: path.join(shots, `deals-${iphone ? 'iphone' : 'desktop'}.png`), fullPage: true });
 });

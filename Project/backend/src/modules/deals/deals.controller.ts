@@ -184,7 +184,16 @@ dealsRouter.get(
     const search = z.string().trim().max(120).optional().safeParse(readQueryValue(req.query.q) ?? undefined);
     const manufacturer = z.string().uuid().optional().safeParse(readQueryValue(req.query.manufacturerId) ?? undefined);
     const status = z.enum(['SUBMITTED', 'ABSORBED', 'CHURNED']).optional().safeParse(readQueryValue(req.query.dealStatus) ?? undefined);
-    if (!search.success || !manufacturer.success || !status.success) {
+    const clientsRaw = readQueryValue(req.query.clients);
+    const clientIds =
+      typeof clientsRaw === 'string' && clientsRaw.trim() !== ''
+        ? clientsRaw
+            .split(',')
+            .map((value) => value.trim())
+            .filter(Boolean)
+        : [];
+    const clients = z.array(z.string().uuid()).max(50).safeParse(clientIds);
+    if (!search.success || !manufacturer.success || !status.success || !clients.success) {
       res.status(400).json({ error: 'הסינון לא תקין' });
       return;
     }
@@ -212,6 +221,7 @@ dealsRouter.get(
       ...(search.data ? { q: search.data } : {}),
       ...(manufacturer.data ? { manufacturerId: manufacturer.data } : {}),
       ...(status.data ? { dealStatus: status.data } : {}),
+      ...(clients.data.length > 0 ? { clientIds: clients.data } : {}),
       ...pagination.window,
     });
     const features = await dealsService.clawbackEnabled(auth.tenantId);

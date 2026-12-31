@@ -95,6 +95,8 @@ test('client card shows commission tabs at desktop and phone and keeps product e
   await page.goto('/deals');
   const dealCard = page.locator('article.card', { hasText: name }).first();
   await expect(dealCard).toBeVisible({ timeout: 30_000 });
+  const accordion = dealCard.locator('.deal-card-accordion');
+  if ((await accordion.getAttribute('aria-expanded')) !== 'true') await accordion.click();
   const absorb = dealCard.getByRole('button', { name: 'נקלט', exact: true });
   if (await absorb.count()) {
     await absorb.click();

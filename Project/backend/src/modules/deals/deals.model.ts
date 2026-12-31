@@ -203,6 +203,7 @@ export interface DealListFilter {
   q?: string;
   manufacturerId?: string;
   dealStatus?: DealStatus;
+  clientIds?: string[];
   limit: number | null;
   offset: number;
 }
@@ -222,6 +223,7 @@ function dealFilterSql(
     q?: string;
     manufacturerId?: string;
     dealStatus?: DealStatus;
+    clientIds?: string[];
   },
   options: { status: boolean },
 ): { whereSql: string; params: unknown[] } {
@@ -244,6 +246,10 @@ function dealFilterSql(
   if (filter.manufacturerId) {
     params.push(filter.manufacturerId);
     where.push(`d.manufacturer_id = $${params.length}`);
+  }
+  if (filter.clientIds && filter.clientIds.length > 0) {
+    params.push(filter.clientIds);
+    where.push(`d.client_id = ANY($${params.length}::uuid[])`);
   }
   if (options.status && filter.dealStatus) {
     params.push(filter.dealStatus);
@@ -279,16 +285,34 @@ export async function listDealsPage(db: Db, filter: DealListFilter): Promise<{ d
 /** Counts ignore the status tab so the tabs and the pending strip describe the whole filtered book, not one page. */
 export async function summarizeDeals(
   db: Db,
-  filter: { range?: { start: string; end: string }; q?: string; manufacturerId?: string },
+  filter: { range?: { start: string; end: string }; q?: string; manufacturerId?: string; clientIds?: string[] },
 ): Promise<DealIntakeSummary> {
   const load = () => summarizeDealsQuery(db, filter);
-  if (!filter.range || filter.q || filter.manufacturerId) return load();
+  if (!filter.range || filter.q || filter.manufacturerId || (filter.clientIds && filter.clientIds.length > 0)) return load();
   return memoized(memoKeys.intake(filter.range.start, filter.range.end), load);
+}
+
+export async function listDealClients(
+  db: Db,
+  filter: { range?: { start: string; end: string } } = {},
+): Promise<Array<{ id: string; fullName: string }>> {
+  const { whereSql, params } = dealFilterSql(filter, { status: false });
+  const rows = await queryRows<{ id: string; full_name: string }>(
+    db,
+    `SELECT DISTINCT c.id, c.full_name
+     FROM deals d
+     JOIN clients c ON c.id = d.client_id
+     JOIN manufacturers m ON m.id = d.manufacturer_id
+     WHERE ${whereSql}
+     ORDER BY c.full_name, c.id`,
+    params,
+  );
+  return rows.map((row) => ({ id: row.id, fullName: row.full_name }));
 }
 
 async function summarizeDealsQuery(
   db: Db,
-  filter: { range?: { start: string; end: string }; q?: string; manufacturerId?: string },
+  filter: { range?: { start: string; end: string }; q?: string; manufacturerId?: string; clientIds?: string[] },
 ): Promise<DealIntakeSummary> {
   const { whereSql, params } = dealFilterSql(filter, { status: false });
   const rows = await queryRows<{

@@ -688,6 +688,17 @@ export const labels = {
     unmanagedNoTrailing: 'לא בניהולך — אין נפרעים חודשיים',
     noTrailing: 'אין נפרעים חודשיים על מוצר זה',
   },
+  dealCard: {
+    scopeGross: 'עמלת היקף ברוטו',
+    remainingGrossHelp:
+      'היתרה לתשלום מחושבת לפי עמלת ההיקף ברוטו, לא לפי הסכום נטו. מהברוטו מורידים את מה שכבר התקבל.',
+    expand: 'פתיחת העסקה',
+    collapse: 'סגירת העסקה',
+    searchClients: 'חיפוש לקוח',
+    clearClients: 'נקה',
+    emptyClients: 'אין עסקאות ללקוחות שנבחרו',
+    removeClient: 'הסרת הלקוח',
+  },
   portfolio: {
     title: 'פילוח תיק',
     byCompany: 'לפי חברה',

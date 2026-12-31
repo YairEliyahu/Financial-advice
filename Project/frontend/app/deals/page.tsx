@@ -1,5 +1,6 @@
 'use client';
 
+import { ChevronDown } from 'lucide-react';
 import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { TableSkeleton } from '../../components/TableSkeleton';
@@ -16,11 +17,14 @@ import { DepositKindFields, type DepositChoice } from '../../components/DepositK
 import { blankProduct, dealPayload, depositBody, issuanceFeeError, isBankInstitution, ProductBlock, type ProductDraft } from './product-block';
 import { DateField } from '../../components/DateField';
 import { Drawer } from '../../components/Drawer';
+import { DealClientFilter } from '../../components/DealClientFilter';
 import { DealKindFields } from '../../components/DealKindFields';
 import { HelpTip } from '../../components/HelpTip';
 import { PendingButton } from '../../components/PendingButton';
 import { Shell } from '../../components/Shell';
 import { api, ApiError } from '../../lib/api';
+import { visibleBreakdownLines } from '../../lib/dealBreakdown';
+import { detailDealAmounts, visibleDealAmounts, type AmountRow } from '../../lib/dealCardAmounts';
 import { formatDate, formatIls, shekelsToAgorot } from '../../lib/format';
 import type { Client, Deal, Preview } from '../../lib/types';
 
@@ -192,12 +196,18 @@ function DealsBody({ today }: { today: string }) {
   const year = search.get('year');
   const statusParam = search.get('dealStatus');
   const dealStatus = statusParam === 'SUBMITTED' || statusParam === 'ABSORBED' || statusParam === 'CHURNED' ? statusParam : undefined;
+  const urlClientIds = (search.get('clients') ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  const [selectedClientIds, setSelectedClientIds] = useState(urlClientIds);
   const filterLabel = month && /^\d{4}-\d{2}$/.test(month) ? `מסונן לחודש ${month}` : year && /^\d{4}$/.test(year) ? `מסונן לשנת ${year}` : null;
   const [dealPage, setDealPage] = useState(1);
   const dealsQuery = useDealsList({
     ...(month && /^\d{4}-\d{2}$/.test(month) ? { month } : {}),
     ...(year && /^\d{4}$/.test(year) && !(month && /^\d{4}-\d{2}$/.test(month)) ? { year } : {}),
     ...(dealStatus ? { dealStatus } : {}),
+    ...(selectedClientIds.length > 0 ? { clients: selectedClientIds.join(',') } : {}),
     page: dealPage,
   });
   const deals = dealsQuery.data?.deals ?? [];
@@ -235,10 +245,20 @@ function DealsBody({ today }: { today: string }) {
   const [previews, setPreviews] = useState<Record<string, Preview | null>>({});
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Deal | null>(null);
+  const [openDealIds, setOpenDealIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    setSelectedClientIds(urlClientIds);
+  }, [urlClientIds.join(',')]);
 
   useEffect(() => {
     setDealPage(1);
-  }, [month, year, dealStatus]);
+  }, [month, year, dealStatus, selectedClientIds.join(',')]);
+
+  useEffect(() => {
+    if (!focus) return;
+    setOpenDealIds((current) => (current.includes(focus) ? current : [...current, focus]));
+  }, [focus]);
 
   useEffect(() => {
     setBlocks((current) => current.map((block) => ({ ...block, target: 'new', existingAssetId: '' })));
@@ -324,6 +344,23 @@ function DealsBody({ today }: { today: string }) {
     else params.delete('dealStatus');
     const query = params.toString();
     router.replace(query ? `/deals?${query}` : '/deals');
+  }
+
+  function selectClients(ids: string[]) {
+    setSelectedClientIds(ids);
+    const params = new URLSearchParams(search.toString());
+    if (ids.length > 0) params.set('clients', ids.join(','));
+    else params.delete('clients');
+    const query = params.toString();
+    router.replace(query ? `/deals?${query}` : '/deals');
+  }
+
+  function toggleDeal(id: string) {
+    setOpenDealIds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  }
+
+  function keepDealOpen(id: string) {
+    setOpenDealIds((current) => (current.includes(id) ? current : [...current, id]));
   }
 
   async function createDeal(event: FormEvent) {
@@ -545,6 +582,11 @@ function DealsBody({ today }: { today: string }) {
                 {labels.dealStatus.ABSORBED} ({dealsQuery.data?.intake.absorbed ?? 0})
               </button>
             </div>
+            <DealClientFilter
+              clients={dealsQuery.data?.dealClients ?? []}
+              selectedIds={selectedClientIds}
+              onChange={selectClients}
+            />
           </div>
           {dealsQuery.data ? (
             <section
@@ -573,16 +615,26 @@ function DealsBody({ today }: { today: string }) {
               <TableSkeleton />
             </>
           ) : null}
-          {!dealsQuery.isPending && deals.length === 0 ? <p className="empty">{filterLabel ? 'אין עסקאות בטווח הזה' : 'עדיין אין עסקאות'}</p> : null}
+          {!dealsQuery.isPending && deals.length === 0 ? (
+            <p className="empty">
+              {selectedClientIds.length > 0 ? labels.dealCard.emptyClients : filterLabel ? 'אין עסקאות בטווח הזה' : 'עדיין אין עסקאות'}
+            </p>
+          ) : null}
           {deals.map((deal) => (
             <DealCard
               key={deal.id}
               deal={deal}
               today={today}
               focused={focus === deal.id}
+              open={openDealIds.includes(deal.id)}
               clawbackEnabled={clawbackEnabled}
+              onToggle={() => toggleDeal(deal.id)}
+              onKeepOpen={() => keepDealOpen(deal.id)}
               onChange={async () => undefined}
-              onEdit={() => setEditing(deal)}
+              onEdit={() => {
+                keepDealOpen(deal.id);
+                setEditing(deal);
+              }}
             />
           ))}
           <Pager page={dealPage} pageSize={PAGE_SIZE} total={dealsQuery.data?.total ?? 0} onPage={setDealPage} />
@@ -598,6 +650,7 @@ function DealsBody({ today }: { today: string }) {
           kinds={kinds}
           onClose={() => setEditing(null)}
           onSaved={async () => {
+            keepDealOpen(editing.id);
             setEditing(null);
           }}
         />
@@ -606,38 +659,76 @@ function DealsBody({ today }: { today: string }) {
   );
 }
 
-function scopeFigure(value: string | null | undefined, explanation: string | null | undefined) {
-  return {
-    label: explanation === labels.pensionOngoingHelp ? labels.pensionOngoing : labels.scopeFigure,
-    value,
-    explanation,
-  };
-}
-
-function ongoingFigure(value: string | null | undefined, explanation: string | null | undefined) {
-  return {
-    label: explanation === labels.pensionOngoingHelp ? labels.pensionOngoing : labels.kind.ongoing_deposits,
-    value,
-    explanation,
-  };
-}
-
 function FigureList({
   rows,
+  className = 'preview',
 }: {
-  rows: Array<{ label: string; value: string | null | undefined; explanation?: string | null }>;
+  rows: AmountRow[];
+  className?: string;
 }) {
   return (
-    <div className="preview">
-      {rows.map((row, index) => (
-        <p key={`${index}:${row.label}`}>
+    <div className={className}>
+      {rows.map((row) => (
+        <p key={row.key} data-amount={row.key}>
           <span>{row.label}</span>
           <strong>
-            {row.value ?? '—'}
+            <span className="deal-amount-value">{row.value}</span>
             {row.explanation ? <HelpTip text={row.explanation} /> : null}
           </strong>
+          {row.note ? <small className="deal-amount-note muted">{row.note}</small> : null}
         </p>
       ))}
+    </div>
+  );
+}
+
+function BreakdownLines({
+  breakdown,
+  message,
+}: {
+  breakdown: Array<{ text: string }>;
+  message?: string | null;
+}) {
+  const lines = visibleBreakdownLines(breakdown, message);
+  if (lines.length === 0) return null;
+  return (
+    <div className="preview">
+      {lines.map((line, index) => (
+        <p key={`${index}:${line.text}`}>{line.text}</p>
+      ))}
+    </div>
+  );
+}
+
+function CalculationDetails({
+  source,
+  breakdown,
+  message,
+  includeBreakdown = true,
+}: {
+  source: Deal | Preview;
+  breakdown: Array<{ text: string }>;
+  message?: string | null;
+  includeBreakdown?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const panelId = `quote-breakdown-${'id' in source && source.id ? source.id : 'preview'}`;
+  return (
+    <div className={open ? 'quote-breakdown is-open' : 'quote-breakdown'}>
+      <button
+        className="quote-breakdown-toggle"
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span>איך זה מחושב</span>
+        <ChevronDown className="quote-breakdown-chevron" aria-hidden="true" size={18} />
+      </button>
+      <div id={panelId} hidden={!open}>
+        <FigureList rows={detailDealAmounts(source)} />
+        {includeBreakdown ? <BreakdownLines breakdown={breakdown} message={message} /> : null}
+      </div>
     </div>
   );
 }
@@ -645,50 +736,52 @@ function FigureList({
 function PreviewCard({ preview }: { preview: Preview }) {
   return (
     <section className="quote-preview">
-      <h3>{labels.howCalculated}</h3>
       {preview.message ? <p className="preview">{preview.message}</p> : null}
-      <FigureList
-        rows={[
-          scopeFigure(preview.scopeLabel, preview.explanations.scope),
-          { label: labels.forecast.trailingGross, value: preview.trailingLabel, explanation: preview.explanations.trailingMonthly ?? labels.trailingHelp },
-          { label: labels.forecast.trailingNet, value: preview.trailingNetLabel, explanation: preview.explanations.trailingNet ?? labels.trailingVatOnly },
-          { label: labels.annualTrailing, value: preview.trailingAnnualLabel, explanation: preview.explanations.trailingAnnual },
-          ...(preview.ongoingAnnualLabel
-            ? [ongoingFigure(preview.ongoingAnnualLabel, preview.explanations.ongoingAnnual)]
-            : []),
-          { label: labels.agencyShare, value: preview.agencyShareLabel, explanation: preview.explanations.agencyShare },
-          { label: labels.myShare, value: preview.myShareLabel, explanation: preview.explanations.myShare },
-          { label: labels.received, value: preview.receivedLabel, explanation: preview.explanations.received },
-          { label: labels.remaining, value: preview.remainingLabel, explanation: preview.explanations.remaining },
-        ]}
-      />
+      <FigureList className="preview deal-card-amounts" rows={visibleDealAmounts(preview)} />
+      <CalculationDetails source={preview} breakdown={preview.breakdown} message={preview.message} includeBreakdown={false} />
       {preview.raiseLabel ? <p className="meta">{preview.raiseLabel}</p> : null}
-      {preview.breakdown.some((line) => line.text !== preview.message) ? (
-        <div className="preview">
-          {preview.breakdown
-            .filter((line) => line.text !== preview.message)
-            .map((line, index) => (
-              <p key={`${index}:${line.text}`}>{line.text}</p>
-            ))}
-        </div>
-      ) : null}
+      <BreakdownLines breakdown={preview.breakdown} message={preview.message} />
       {preview.entersAum ? null : <p>הסכום לא נכנס לשווי התיק</p>}
     </section>
   );
+}
+
+function dealSubtitle(deal: Deal): string {
+  const parts = [deal.manufacturerName, deal.productLabel, deal.variantLabel, deal.dealKindLabel, deal.inheritanceOrigin].filter(
+    (part): part is string => Boolean(part && part.trim()),
+  );
+  const deposit = deal.depositTypeLabel
+    ? [
+        deal.depositTypeLabel,
+        deal.oneTimeAmount != null ? formatIls(deal.oneTimeAmount) : null,
+        deal.monthlyDeposit != null ? `${formatIls(deal.monthlyDeposit)} ${labels.deposits.monthlyPerMonth}` : null,
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : deal.actualAmount != null
+      ? formatIls(deal.actualAmount)
+      : formatIls(deal.expectedAmount);
+  return [...parts, deposit].filter(Boolean).join(' · ');
 }
 
 function DealCard({
   deal,
   today,
   focused,
+  open,
   clawbackEnabled,
+  onToggle,
+  onKeepOpen,
   onChange,
   onEdit,
 }: {
   deal: Deal;
   today: string;
   focused: boolean;
+  open: boolean;
   clawbackEnabled: boolean;
+  onToggle: () => void;
+  onKeepOpen: () => void;
   onChange: () => Promise<void>;
   onEdit: () => void;
 }) {
@@ -716,6 +809,7 @@ function DealCard({
           body: JSON.stringify(absorbedOn ? { absorbedOn } : {}),
         },
       });
+      onKeepOpen();
       await onChange();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'הקליטה נכשלה');
@@ -729,6 +823,7 @@ function DealCard({
         path: `/api/deals/${deal.id}/reconciliation`,
         init: { method: 'POST', body: JSON.stringify({ status, ...(note ? { note } : {}) }) },
       });
+      onKeepOpen();
       await onChange();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'עדכון ההלימה נכשל');
@@ -749,6 +844,7 @@ function DealCard({
         init: { method: 'PATCH', body: JSON.stringify({ receivedAgorot: String(agorot) }) },
       });
       setReceived('');
+      onKeepOpen();
       await onChange();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'שמירת הסכום שהתקבל נכשלה');
@@ -764,6 +860,7 @@ function DealCard({
         init: { method: 'POST', body: JSON.stringify({ leftOn }) },
       })) as { applied: boolean; message: string };
       setNotice(result.message);
+      onKeepOpen();
       await onChange();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'עדכון העזיבה נכשל');
@@ -773,132 +870,108 @@ function DealCard({
   const chipClass = deal.reconciliationStatus === 'DISCREPANCY' ? 'chip warn' : deal.reconciliationStatus === 'MATCHED' ? 'chip ok' : 'chip';
 
   return (
-    <article id={`deal-${deal.id}`} className={`${focused ? 'card card-focus rise' : 'card rise'} deal-card${deal.dealStatus === 'SUBMITTED' ? ' deal-pending' : deal.dealStatus === 'ABSORBED' ? ' deal-absorbed' : ''}`}>
-      <div className="deal-card-head">
-        <strong>{deal.clientName}</strong>
-        <span>{formatDate(deal.dealDate)}</span>
-      </div>
-      <p className="meta">
-        {deal.manufacturerName} · {deal.productLabel}
-        {deal.variantLabel ? ` · ${deal.variantLabel}` : ''}
-        {deal.dealKindLabel ? ` · ${deal.dealKindLabel}` : ''}
-        {deal.inheritanceOrigin ? ` · ${deal.inheritanceOrigin}` : ''}
-        {deal.depositTypeLabel ? (
-          <strong>
-            {deal.depositTypeLabel}
-            {deal.oneTimeAmount != null ? ` ${formatIls(deal.oneTimeAmount)}` : ''}
-            {deal.monthlyDeposit != null ? ` · ${formatIls(deal.monthlyDeposit)} ${labels.deposits.monthlyPerMonth}` : ''}
-          </strong>
-        ) : (
-          <strong>{deal.actualAmount != null ? formatIls(deal.actualAmount) : formatIls(deal.expectedAmount)}</strong>
-        )}
-      </p>
-      <div className="chips">
-        <span className={deal.dealStatus === 'SUBMITTED' ? 'chip review' : deal.dealStatus === 'ABSORBED' ? 'chip ok' : 'chip'}>{deal.dealStatusLabel}</span>
-        <span className={chipClass}>{deal.reconciliationStatusLabel}</span>
-        {deal.raiseLabel ? <span className="chip">{deal.raiseLabel}</span> : null}
-      </div>
-      {deal.dealStatus === 'SUBMITTED' ? (
-        <div className="pending-actions">
-          <div>
-            <label htmlFor={`absorbed-on-${deal.id}`}>{labels.intake.absorbedOn}</label>
-            <DateField id={`absorbed-on-${deal.id}`} value={absorbedOn} onChange={setAbsorbedOn} ariaLabel={labels.intake.absorbedOn} />
-          </div>
-          <PendingButton className="btn btn-primary" type="button" onClick={() => void absorb()} pending={saveDeal.isPending}>
-            {labels.dealStatus.ABSORBED}
-          </PendingButton>
-        </div>
-      ) : null}
-      <FigureList
-        rows={[
-          scopeFigure(deal.scopeLabel, deal.explanations.scope),
-          { label: labels.forecast.trailingGross, value: deal.trailingLabel, explanation: deal.explanations.trailingMonthly ?? labels.trailingHelp },
-          { label: labels.forecast.trailingNet, value: deal.trailingNetLabel, explanation: deal.explanations.trailingNet ?? labels.trailingVatOnly },
-          { label: labels.annualTrailing, value: deal.trailingAnnualLabel, explanation: deal.explanations.trailingAnnual },
-          ...(deal.ongoingAnnualLabel
-            ? [ongoingFigure(deal.ongoingAnnualLabel, deal.explanations.ongoingAnnual)]
-            : []),
-          { label: labels.agencyShare, value: deal.agencyShareLabel, explanation: deal.explanations.agencyShare },
-          { label: labels.myShare, value: deal.myShareLabel, explanation: deal.explanations.myShare },
-          { label: labels.received, value: deal.receivedLabel, explanation: deal.explanations.received },
-          { label: labels.remaining, value: deal.remainingLabel, explanation: deal.explanations.remaining },
-        ]}
-      />
-      {deal.breakdown.length > 0 ? (
-        <details className="quote-breakdown">
-          <summary>איך זה מחושב</summary>
-          <div className="preview">
-            {deal.breakdown.map((line, index) => (
-              <p key={`${index}:${line.text}`}>{line.text}</p>
-            ))}
-          </div>
-        </details>
-      ) : null}
-      {deal.note ? <p>{deal.note}</p> : null}
-      {clawbackEnabled && clawback ? (
-        <p className="meta">
-          {clawback.kindLabel}: {clawback.amountLabel}
-          {clawback.explanation ? <HelpTip text={clawback.explanation} /> : null}
-          {clawback.leftOn ? ` · ${formatDate(clawback.leftOn)}` : ''}
-        </p>
-      ) : null}
-      {notice ? <p>{notice}</p> : null}
-      {deal.dealStatus === 'SUBMITTED' || deal.dealStatus === 'ABSORBED' ? (
-        <button className="btn btn-ghost" type="button" onClick={onEdit}>
-          עריכה
-        </button>
-      ) : null}
-      {deal.dealStatus === 'SUBMITTED' ? (
-        <>
-          <div className="pending-figures">
-            <p>
-              <span>{labels.intake.rowScope}</span>
-              <strong>{formatIls(deal.expectedNetScope)}</strong>
-              <small>{labels.basis.pendingDeals}</small>
-            </p>
-            <p>
-              <span>{labels.intake.rowTrailing}</span>
-              <strong>{formatIls(deal.expectedNetMonthlyOngoing)}</strong>
-              <small>{labels.basis.pendingDeals}</small>
-            </p>
-          </div>
-        </>
-      ) : null}
-      {deal.reconciliationStatus === 'PENDING_REVIEW' || deal.reconciliationStatus === 'DISCREPANCY' ? (
-        <>
-          <label htmlFor={`note-${deal.id}`}>הערה</label>
-          <textarea id={`note-${deal.id}`} value={note} onChange={(event) => setNote(event.target.value)} />
-          <div className="actions">
-            <PendingButton className="btn btn-ok" type="button" pending={saveDeal.isPending} onClick={() => void reconcile('MATCHED')}>
-              תואם
-            </PendingButton>
-            <PendingButton className="btn btn-danger" type="button" pending={saveDeal.isPending} onClick={() => void reconcile('DISCREPANCY')}>
-              פער
+    <article id={`deal-${deal.id}`} className={`${focused ? 'card card-focus rise' : 'card rise'} deal-card${open ? ' is-open' : ' is-collapsed'}${deal.dealStatus === 'SUBMITTED' ? ' deal-pending' : deal.dealStatus === 'ABSORBED' ? ' deal-absorbed' : ''}`}>
+      <button
+        className="deal-card-accordion"
+        type="button"
+        aria-expanded={open}
+        aria-controls={`deal-body-${deal.id}`}
+        onClick={onToggle}
+      >
+        <span className="deal-card-accordion-main">
+          <span className="deal-card-head">
+            <strong>{deal.clientName}</strong>
+            <span>{formatDate(deal.dealDate)}</span>
+          </span>
+          <span className="meta">{dealSubtitle(deal)}</span>
+          <span className="chips">
+            <span className={deal.dealStatus === 'SUBMITTED' ? 'chip review' : deal.dealStatus === 'ABSORBED' ? 'chip ok' : 'chip'}>{deal.dealStatusLabel}</span>
+            <span className={chipClass}>{deal.reconciliationStatusLabel}</span>
+            {deal.raiseLabel ? <span className="chip">{deal.raiseLabel}</span> : null}
+          </span>
+        </span>
+        <ChevronDown className="deal-card-chevron" aria-hidden="true" size={18} />
+      </button>
+      <FigureList className="preview deal-card-amounts" rows={visibleDealAmounts(deal)} />
+      <div className="deal-card-body" id={`deal-body-${deal.id}`} hidden={!open}>
+        {deal.dealStatus === 'SUBMITTED' ? (
+          <div className="pending-actions">
+            <div>
+              <label htmlFor={`absorbed-on-${deal.id}`}>{labels.intake.absorbedOn}</label>
+              <DateField id={`absorbed-on-${deal.id}`} value={absorbedOn} onChange={setAbsorbedOn} ariaLabel={labels.intake.absorbedOn} />
+            </div>
+            <PendingButton className="btn btn-primary" type="button" onClick={() => void absorb()} pending={saveDeal.isPending}>
+              {labels.dealStatus.ABSORBED}
             </PendingButton>
           </div>
-        </>
-      ) : null}
-      {deal.dealStatus !== 'CHURNED' ? (
-        <>
-          <form onSubmit={saveReceipt}>
-            <label htmlFor={`received-${deal.id}`}>{labels.received}</label>
-            <input id={`received-${deal.id}`} inputMode="decimal" value={received} onChange={(event) => setReceived(event.target.value)} />
-            <PendingButton className="btn btn-ghost" type="submit" pending={saveDeal.isPending}>
-              {labels.saveReceipt}
-            </PendingButton>
-          </form>
-          {clawbackEnabled ? (
-            <form onSubmit={markLeft}>
-              <label htmlFor={`left-${deal.id}`}>{labels.leaveDate}</label>
-              <DateField id={`left-${deal.id}`} value={leftOn} onChange={setLeftOn} required ariaLabel={labels.leaveDate} />
-              <PendingButton className="btn btn-danger" type="submit" pending={saveDeal.isPending}>
-                {labels.clientLeft}
+        ) : null}
+        <CalculationDetails source={deal} breakdown={deal.breakdown} />
+        {deal.note ? <p>{deal.note}</p> : null}
+        {clawbackEnabled && clawback ? (
+          <p className="meta">
+            {clawback.kindLabel}: {clawback.amountLabel}
+            {clawback.explanation ? <HelpTip text={clawback.explanation} /> : null}
+            {clawback.leftOn ? ` · ${formatDate(clawback.leftOn)}` : ''}
+          </p>
+        ) : null}
+        {notice ? <p>{notice}</p> : null}
+        {deal.dealStatus === 'SUBMITTED' || deal.dealStatus === 'ABSORBED' ? (
+          <button className="btn btn-ghost" type="button" onClick={onEdit}>
+            עריכה
+          </button>
+        ) : null}
+        {deal.dealStatus === 'SUBMITTED' ? (
+          <>
+            <div className="pending-figures">
+              <p>
+                <span>{labels.intake.rowScope}</span>
+                <strong>{formatIls(deal.expectedNetScope)}</strong>
+                <small>{labels.basis.pendingDeals}</small>
+              </p>
+              <p>
+                <span>{labels.intake.rowTrailing}</span>
+                <strong>{formatIls(deal.expectedNetMonthlyOngoing)}</strong>
+                <small>{labels.basis.pendingDeals}</small>
+              </p>
+            </div>
+          </>
+        ) : null}
+        {deal.reconciliationStatus === 'PENDING_REVIEW' || deal.reconciliationStatus === 'DISCREPANCY' ? (
+          <>
+            <label htmlFor={`note-${deal.id}`}>הערה</label>
+            <textarea id={`note-${deal.id}`} value={note} onChange={(event) => setNote(event.target.value)} />
+            <div className="actions">
+              <PendingButton className="btn btn-ok" type="button" pending={saveDeal.isPending} onClick={() => void reconcile('MATCHED')}>
+                תואם
+              </PendingButton>
+              <PendingButton className="btn btn-danger" type="button" pending={saveDeal.isPending} onClick={() => void reconcile('DISCREPANCY')}>
+                פער
+              </PendingButton>
+            </div>
+          </>
+        ) : null}
+        {deal.dealStatus !== 'CHURNED' ? (
+          <>
+            <form onSubmit={saveReceipt}>
+              <label htmlFor={`received-${deal.id}`}>{labels.received}</label>
+              <input id={`received-${deal.id}`} inputMode="decimal" value={received} onChange={(event) => setReceived(event.target.value)} />
+              <PendingButton className="btn btn-ghost" type="submit" pending={saveDeal.isPending}>
+                {labels.saveReceipt}
               </PendingButton>
             </form>
-          ) : null}
-        </>
-      ) : null}
-      {error ? <p className="error">{error}</p> : null}
+            {clawbackEnabled ? (
+              <form onSubmit={markLeft}>
+                <label htmlFor={`left-${deal.id}`}>{labels.leaveDate}</label>
+                <DateField id={`left-${deal.id}`} value={leftOn} onChange={setLeftOn} required ariaLabel={labels.leaveDate} />
+                <PendingButton className="btn btn-danger" type="submit" pending={saveDeal.isPending}>
+                  {labels.clientLeft}
+                </PendingButton>
+              </form>
+            ) : null}
+          </>
+        ) : null}
+        {error ? <p className="error">{error}</p> : null}
+      </div>
     </article>
   );
 }

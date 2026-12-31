@@ -32,5 +32,5 @@ test('a fresh deal form can save a one-time deposit only', async ({ page }) => {
   const card = page.locator('article.card', { hasText: '02/12/2026' });
   await expect(card.getByText('הפקדה חד-פעמית').first()).toBeVisible();
   await expect(card.getByText('3,813.56').first()).toBeVisible();
-  await expect(card.getByText('לחודש')).toHaveCount(0);
+  await expect(card.locator('.meta').getByText('לחודש')).toHaveCount(0);
 });

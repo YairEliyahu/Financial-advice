@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { runDatabaseScript } from './db';
+import { openDealCard } from './openDeal';
 import { assertNoLegacyProductName } from './textGuard';
 
 test.afterEach(async ({ page }) => {
@@ -74,6 +75,7 @@ async function saveSavingsDeal(page: Page, date: string): Promise<Locator> {
   await tap(form.getByRole('button', { name: 'שמירת עסקה' }));
   const card = page.locator('article.card', { hasText: `${day}/${month}/${year}` });
   await expect(card.getByText('3,813.56').first()).toBeVisible();
+  await openDealCard(card);
   return card;
 }
 
@@ -144,7 +146,8 @@ test('savings scope deal shows the net and the waterfall explanation', async ({ 
 
 test('trailing net extracts VAT only and is shown as an annual amount', async ({ page }) => {
   const card = await saveSavingsDeal(page, '2024-03-16');
-  const figures = card.locator('.preview').first();
+  await tap(card.locator('.quote-breakdown-toggle'));
+  const figures = card.locator('.quote-breakdown .preview').first();
   const annualRow = figures.locator('p').filter({ has: page.locator('span', { hasText: /^שכר בסיס \(נפרעים\) לשנה$/ }) });
   await expect(annualRow).toContainText('4,000.00');
   await expect(figures).not.toContainText('חלקי 12');
@@ -161,11 +164,12 @@ test('trailing net extracts VAT only and is shown as an annual amount', async ({
 
 test('entering a received amount updates the remaining balance', async ({ page }) => {
   const card = await saveSavingsDeal(page, '2024-04-02');
-  const figures = card.locator('.preview').first();
-  await expect(figures.locator('p', { hasText: 'יתרה' })).toContainText('10,000.00');
+  const figures = card.locator('.deal-card-amounts');
+  await expect(figures.locator('p', { hasText: 'התקבל' })).toHaveCount(0);
+  await expect(figures.locator('p', { hasText: 'יתרה לתשלום' })).toHaveCount(0);
   await card.locator('input[id^="received-"]').fill('1500');
   await tap(card.getByRole('button', { name: 'שמירת סכום שהתקבל' }));
-  await expect(figures.locator('p', { hasText: 'יתרה' })).toContainText('8,500.00');
+  await expect(figures.locator('p', { hasText: 'יתרה לתשלום' })).toContainText('8,500.00');
   await expect(figures.locator('p', { hasText: 'התקבל' })).toContainText('1,500.00');
 });
 
@@ -184,6 +188,7 @@ test('hedge fund variant is hidden from the deal form', async ({ page }) => {
 test('legacy deal without a snapshot shows the legacy help text', async ({ page }) => {
   await page.goto('/deals');
   const legacy = page.locator('article.card', { hasText: '1,234.56' });
+  await openDealCard(legacy);
   await tap(legacy.getByRole('button', { name: 'עריכה' }));
   await expect(page.getByRole('dialog')).toContainText('עסקה ישנה – החישוב נשמר לפני מנגנון ההסבר');
 });

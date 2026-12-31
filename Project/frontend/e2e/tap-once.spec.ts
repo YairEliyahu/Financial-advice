@@ -80,6 +80,7 @@ test('a double tap creates one client, one deal, and one note', async ({ page })
   await doubleClick(saveDeal);
   const card = page.locator('article.card', { hasText: shown }).filter({ hasText: 'לקוח בדיקה 1' });
   await expect(card).toHaveCount(1);
+  await card.locator('.deal-card-accordion').click();
   await card.getByRole('button', { name: 'נקלט', exact: true }).click();
   await expect(card.locator('.chip.ok')).toHaveText('נקלט');
 

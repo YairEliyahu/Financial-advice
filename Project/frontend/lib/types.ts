@@ -298,6 +298,8 @@ export interface Deal {
   myShareLabel: string | null;
   receivedLabel: string | null;
   remainingLabel: string | null;
+  receivedAgorot: string;
+  remainingAgorot: string;
   explanations: AmountExplanations;
   depositType: 'monthly' | 'one_time' | 'both' | null;
   depositTypeLabel: string | null;

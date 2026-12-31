@@ -8,7 +8,7 @@ test.afterEach(async ({ page }) => {
 });
 
 async function trailingShekels(page: Page): Promise<number> {
-  const row = page.locator('p', { hasText: 'שכר בסיס (נפרעים) כולל מע״מ' }).first();
+  const row = page.locator('.quote-preview .deal-card-amounts p', { hasText: 'עמלת נפרעים לחודש (נטו)' }).first();
   await expect(row).toBeVisible();
   const text = await row.innerText();
   const match = text.match(/([\d,]+(?:\.\d+)?)\s*₪/);

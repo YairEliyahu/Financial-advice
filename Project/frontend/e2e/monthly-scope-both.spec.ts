@@ -2,6 +2,7 @@ import path from 'node:path';
 import { expect, test, type Locator } from '@playwright/test';
 import { runDatabaseScript } from './db';
 import { fillDateById } from './fillDate';
+import { openDealCard } from './openDeal';
 import { assertNoLegacyProductName } from './textGuard';
 
 const shots = path.join(process.cwd(), 'e2e/artifacts');
@@ -39,6 +40,7 @@ for (const viewport of viewports) {
     const preview = form.locator('.quote-preview');
     await preview.scrollIntoViewIfNeeded();
     await expect(preview.getByText('1,507.12').first()).toBeVisible();
+    await tap(preview.locator('.quote-breakdown-toggle'));
     await expect(preview.getByText('3,952.00').first()).toBeVisible();
     await expect(form.getByText('היקף על הפקדה חד-פעמית / ניוד').first()).toBeVisible();
     await expect(form.getByText('היקף על הפקדה חודשית').first()).toBeVisible();
@@ -57,8 +59,9 @@ for (const viewport of viewports) {
     await expect(card).toBeVisible();
     await expect(card.getByText('הפקדה חודשית והפקדה חד-פעמית').first()).toBeVisible();
     await expect(card).not.toContainText('עמלת הפקדות');
+    await openDealCard(card);
 
-    await tap(card.locator('summary', { hasText: 'איך זה מחושב' }));
+    await tap(card.locator('.quote-breakdown-toggle'));
     await expect(card.getByText('היקף על הפקדה חד-פעמית / ניוד').first()).toBeVisible();
     await expect(card.getByText('היקף על הפקדה חודשית').first()).toBeVisible();
     await expect(card.getByText('סה״כ היקף נטו').first()).toBeVisible();

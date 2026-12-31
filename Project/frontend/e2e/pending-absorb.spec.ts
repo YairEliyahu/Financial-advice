@@ -1,6 +1,7 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { runDatabaseScript } from './db';
 import { fillDateById } from './fillDate';
+import { openDealCard } from './openDeal';
 import { assertNoLegacyProductName } from './textGuard';
 
 async function tap(target: Locator): Promise<void> {
@@ -43,6 +44,7 @@ test('a pending deal shows estimated scope and trailing, then נקלט clears it
 
   const card = page.locator('article.card', { hasText: 'ניוד לבדיקה' });
   await expect(card).toBeVisible();
+  await openDealCard(card);
   await expect(card.locator('.chip.review')).toHaveText('ממתין לביצוע');
   await expect(card.getByText('היקף צפוי')).toBeVisible();
   await expect(card.getByText('נפרעים צפוי')).toBeVisible();

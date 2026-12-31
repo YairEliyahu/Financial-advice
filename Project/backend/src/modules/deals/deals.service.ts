@@ -342,6 +342,7 @@ export async function listDeals(
     q?: string;
     manufacturerId?: string;
     dealStatus?: dealsModel.DealStatus;
+    clientIds?: string[];
     limit?: number;
     offset?: number;
     page?: number;
@@ -355,6 +356,7 @@ export async function listDeals(
       ...(filter.q ? { q: filter.q } : {}),
       ...(filter.manufacturerId ? { manufacturerId: filter.manufacturerId } : {}),
       ...(filter.dealStatus ? { dealStatus: filter.dealStatus } : {}),
+      ...(filter.clientIds && filter.clientIds.length > 0 ? { clientIds: filter.clientIds } : {}),
       limit: window.limit,
       offset: window.offset,
     });
@@ -363,6 +365,10 @@ export async function listDeals(
       ...(filter.range ? { range: filter.range } : {}),
       ...(filter.q ? { q: filter.q } : {}),
       ...(filter.manufacturerId ? { manufacturerId: filter.manufacturerId } : {}),
+      ...(filter.clientIds && filter.clientIds.length > 0 ? { clientIds: filter.clientIds } : {}),
+    });
+    const dealClients = await dealsModel.listDealClients(db, {
+      ...(filter.range ? { range: filter.range } : {}),
     });
     return {
       deals: page.deals.map((deal) => presentDeal(deal, lines.filter((line) => line.dealId === deal.id))),
@@ -370,6 +376,7 @@ export async function listDeals(
       limit: window.limit,
       offset: window.offset,
       intake,
+      dealClients,
     };
   });
 }
