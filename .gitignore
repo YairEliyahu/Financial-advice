@@ -33,3 +33,5 @@ ChatGPT Image*.png
 
 # client workbooks stay on disk and out of git
 Project/backend/data/import/*
+
+*.local.md
