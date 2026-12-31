@@ -43,7 +43,7 @@ describe.skipIf(!databaseUrl)('recruitment target uses the same raises as גיו
         [clientId, tenantId],
       );
       await db.query(
-        `INSERT INTO deal_kinds (id, tenant_id, name_he, counts_as_raise) VALUES ($1, $2, 'ניוד פנימי', false)`,
+        `INSERT INTO deal_kinds (id, tenant_id, name_he, counts_as_raise) VALUES ($1, $2, 'מינוי סוכן', false)`,
         [internalKindId, tenantId],
       );
       await db.query(

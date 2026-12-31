@@ -49,7 +49,6 @@ describe('clawback tiers', () => {
     expect(percentAt('סיכונים', '2024-06-15')).toBe('0');
     expect(gatheringCounts('ניוד')).toBe(true);
     expect(gatheringCounts('כסף חדש')).toBe(true);
-    expect(gatheringCounts('ניוד פנימי')).toBe(false);
     expect(percentAt('חיסכון', '2024-06-15', false)).toBe('0');
   });
 

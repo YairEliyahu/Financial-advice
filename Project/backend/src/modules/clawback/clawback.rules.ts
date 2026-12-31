@@ -40,8 +40,8 @@ export function productScopeForName(name: string): ClawbackScope | null {
   return null;
 }
 
-export function gatheringCounts(kindName: string | null): boolean {
-  return kindName !== 'ניוד פנימי';
+export function gatheringCounts(_kindName: string | null): boolean {
+  return true;
 }
 
 export function selectClawbackPercent(input: {

@@ -167,7 +167,7 @@ export function clientCountExplanation(count: number): string {
 }
 
 export function raisesExplanation(amount: string, period: string): string {
-  return `הגיוסים שנקלטו ב${period} הם ${amount}. ניוד פנימי ולקוחות של תיק הבסיס לא נכללים.`;
+  return `הגיוסים שנקלטו ב${period} הם ${amount}. לקוחות של תיק הבסיס לא נכללים.`;
 }
 
 export function netRaiseExplanation(input: { raises: string; withdrawals: string | null; net: string }): string {

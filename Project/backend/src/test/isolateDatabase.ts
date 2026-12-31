@@ -36,6 +36,7 @@ if (testDatabaseUrl) {
   const followupProspectsSql = await readFile(path.join(migrationsDir, '038_followup_prospects.sql'), 'utf8');
   const trailingPartnerSplitSql = await readFile(path.join(migrationsDir, '039_trailing_partner_split.sql'), 'utf8');
   const fixPortfolioTrailingSql = await readFile(path.join(migrationsDir, '040_fix_portfolio_trailing.sql'), 'utf8');
+  const niyudAsRaiseSql = await readFile(path.join(migrationsDir, '041_niyud_as_raise.sql'), 'utf8');
   const pool = new pg.Pool({ connectionString: testDatabaseUrl, connectionTimeoutMillis: 2000 });
   try {
     const client = await pool.connect();
@@ -212,6 +213,18 @@ if (testDatabaseUrl) {
         await client.query(fixPortfolioTrailingSql);
         await client.query(
           `INSERT INTO schema_migrations (filename) VALUES ('040_fix_portfolio_trailing.sql')
+           ON CONFLICT DO NOTHING`,
+        );
+      }
+      const niyudAsRaise = await client.query<{ ok: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM schema_migrations WHERE filename = '041_niyud_as_raise.sql'
+         ) AS ok`,
+      );
+      if (!niyudAsRaise.rows[0]?.ok) {
+        await client.query(niyudAsRaiseSql);
+        await client.query(
+          `INSERT INTO schema_migrations (filename) VALUES ('041_niyud_as_raise.sql')
            ON CONFLICT DO NOTHING`,
         );
       }

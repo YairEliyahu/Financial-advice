@@ -16,7 +16,7 @@ export const APPOINTMENT_HELP = 'נפרעים בחברות ביטוח בלבד';
 /** Same wording as labels.pensionAppointmentNote — kept here so the frontend can import this file without labels.js. */
 export const PENSION_APPOINTMENT_NOTE = 'מינוי סוכן על פנסיה: אין עמלה';
 
-export const DEAL_KIND_ORDER = ['כסף חדש', 'ניוד פנימי', APPOINTMENT_KIND, FOUR_SEASONS_KIND] as const;
+export const DEAL_KIND_ORDER = ['כסף חדש', 'ניוד', APPOINTMENT_KIND, FOUR_SEASONS_KIND] as const;
 
 export type TrailingPolicy = 'standard' | 'none' | 'insurer_only';
 

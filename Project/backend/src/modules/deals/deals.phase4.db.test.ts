@@ -120,7 +120,7 @@ describe.skipIf(!databaseUrl)('phase 4 deal api', () => {
     expect(catalog.rates, JSON.stringify(catalog)).toBeGreaterThan(0);
     const savings = catalog.products.find((item) => item.name_he === 'חיסכון');
     const phoenix = catalog.makers.find((item) => item.name_he === 'הפניקס');
-    const internal = catalog.kinds.find((item) => item.name_he === 'ניוד פנימי');
+    const internal = catalog.kinds.find((item) => item.name_he === 'ניוד');
     const base = catalog.decisions.find((item) => item.decision_key === 'clawback_base');
     expect(savings && phoenix && internal).toBeTruthy();
     expect(base).toMatchObject({ status: 'open', value: 'gross_incl_vat' });
@@ -137,7 +137,7 @@ describe.skipIf(!databaseUrl)('phase 4 deal api', () => {
         expectedAmount: '1000000',
       });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
-    expect(created.body.deal.countsAsRaise).toBe(false);
+    expect(created.body.deal.countsAsRaise).toBe(true);
     expect(created.body.deal.legacy).toBe(false);
     expect(created.body.deal.calculationSnapshot.amounts.scopeGrossAgorot).toBe('1000000');
     expect(created.body.deal.breakdown.map((line: { text: string }) => line.text).join('\n')).toContain('3,813.56');
